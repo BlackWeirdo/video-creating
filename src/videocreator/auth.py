@@ -18,6 +18,10 @@ LOCALHOST_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1"})
 SAFE_METHODS: frozenset[str] = frozenset({"GET", "HEAD", "OPTIONS", "TRACE"})
 PUBLIC_HEALTH_PATHS: frozenset[str] = frozenset({"/health", "/api/v1/health"})
 HMAC_WEBHOOK_PATHS: frozenset[str] = frozenset({"/api/v1/integrations/muse/webhook"})
+TOKEN_EXEMPT_PATHS: frozenset[str] = frozenset(
+    {"/health", "/api/v1/health", "/ui-unavailable", "/api/v1/integrations/muse/webhook"}
+)
+API_TOKEN_HEADER = "x-vc-token"
 PROXIED_PREFIXES: tuple[str, ...] = (
     "/api/v1/",
     "/api/editor/",
@@ -64,6 +68,40 @@ def _normalize_host_port(netloc: str, default_scheme: str) -> str:
 
 def _normalize_origin(origin: str) -> str:
     return origin.strip().rstrip("/").lower()
+
+
+def _extract_hostname(host_header: str) -> str:
+    cleaned = (host_header or "").strip()
+    if not cleaned:
+        return ""
+    parsed = urlparse(f"http://{cleaned}")
+    return (parsed.hostname or "").lower()
+
+
+def _is_allowed_localhost_host(request: Request) -> bool:
+    """Blocks DNS-rebinding attacks when bound to loopback by enforcing Host allow-listing."""
+    host_header = (request.headers.get("host") or request.url.netloc or "").strip()
+    hostname = _extract_hostname(host_header)
+    if not hostname:
+        return False
+    if hostname in LOCALHOST_HOSTS:
+        return True
+    # Allow Starlette in-process ASGI TestClient default host (`testserver`) only from `testclient`.
+    if (
+        hostname == "testserver"
+        and request.client is not None
+        and request.client.host == "testclient"
+    ):
+        return True
+    return False
+
+
+def _is_oauth_callback_get(request: Request) -> bool:
+    return (
+        request.method.upper() == "GET"
+        and request.url.path.startswith("/oauth/")
+        and request.url.path.endswith("/callback")
+    )
 
 
 def _is_cross_origin_mutation(
@@ -136,17 +174,27 @@ class NonLocalhostBasicAuthMiddleware(BaseHTTPMiddleware):
         config_file: Path,
         secrets_store: SecretsStore,
         bind_host: str | None = None,
+        api_token: str | None = None,
     ) -> None:
         super().__init__(app)
         self.config_file = config_file
         self.secrets_store = secrets_store
         self.bind_host = bind_host
+        self.api_token = (api_token or "").strip() or None
 
     async def dispatch(self, request: Request, call_next) -> Response:  # type: ignore[no-untyped-def]
+        settings = load_settings(self.config_file)
+        # The actual bind host (e.g. from --host) wins over config.toml.
+        host = (self.bind_host or settings.host).strip().lower()
+        is_localhost_bind = host in LOCALHOST_HOSTS
+
+        # Block DNS rebinding on ALL methods/routes (including GET & /health) when bound to loopback.
+        if is_localhost_bind and not _is_allowed_localhost_host(request):
+            return Response(content="Forbidden Host header", status_code=403)
+
         if request.url.path in PUBLIC_HEALTH_PATHS:
             return await call_next(request)
 
-        settings = load_settings(self.config_file)
         allowed_origins = {
             _normalize_origin(o) for o in settings.web_ui.allowed_origins if o.strip()
         } | get_trusted_ui_origins()
@@ -154,9 +202,18 @@ class NonLocalhostBasicAuthMiddleware(BaseHTTPMiddleware):
         if blocked:
             return Response(content=reason, status_code=403)
 
-        # The actual bind host (e.g. from --host) wins over config.toml.
-        host = self.bind_host or settings.host
-        if host.strip().lower() in LOCALHOST_HOSTS or request.url.path in HMAC_WEBHOOK_PATHS:
+        if request.url.path in HMAC_WEBHOOK_PATHS:
+            return await call_next(request)
+
+        if is_localhost_bind:
+            if (
+                self.api_token
+                and request.url.path not in TOKEN_EXEMPT_PATHS
+                and not _is_oauth_callback_get(request)
+            ):
+                given_token = (request.headers.get(API_TOKEN_HEADER) or "").strip()
+                if not given_token or not secrets.compare_digest(given_token, self.api_token):
+                    return Response(content="Unauthorized (missing or invalid API token)", status_code=401)
             return await call_next(request)
 
         expected_pw = self.secrets_store.get("UI_PASSWORD")

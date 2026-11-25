@@ -27,7 +27,12 @@ def _validate_oauth_platform(platform: str) -> Literal["threads", "tiktok", "you
 
 
 def _safe_err(exc: Exception, secrets: SecretsStore) -> str:
-    vals = sorted((v for v in secrets.all().values() if len(v) >= 6), key=len, reverse=True)
+    raw_vals: list[str] = []
+    for key in secrets.list_keys():
+        val = secrets.get(key)
+        if val and len(val) >= 6:
+            raw_vals.append(val)
+    vals = sorted(raw_vals, key=len, reverse=True)
     return quote(redact_text(str(exc), vals)[:240])
 
 

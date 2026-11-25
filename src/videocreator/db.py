@@ -78,11 +78,33 @@ def max_supported_migration_version(migrations_dir: Path | None = None) -> int:
 
 
 def _strip_explicit_tx(script: str) -> str:
-    """Removes top-level BEGIN;/COMMIT; lines so `migrate()` controls a single transaction."""
+    """Removes top-level BEGIN;/COMMIT; lines so `migrate()` controls a single transaction.
+
+    Preserves `BEGIN ... END;` blocks inside `CREATE TRIGGER` statements.
+    """
     out: list[str] = []
+    in_trigger = False
     for line in script.splitlines():
-        token = line.strip().rstrip(";").upper()
-        if token in ("BEGIN", "BEGIN TRANSACTION", "BEGIN IMMEDIATE", "COMMIT", "END"):
+        stripped = line.strip()
+        upper = stripped.upper()
+        token = upper.rstrip(";")
+        if upper.startswith("CREATE TRIGGER") or upper.startswith("CREATE TEMP TRIGGER"):
+            in_trigger = True
+        if in_trigger:
+            out.append(line)
+            if token == "END":
+                in_trigger = False
+            continue
+        if token in (
+            "BEGIN",
+            "BEGIN TRANSACTION",
+            "BEGIN IMMEDIATE",
+            "BEGIN DEFERRED",
+            "BEGIN EXCLUSIVE",
+            "COMMIT",
+            "COMMIT TRANSACTION",
+            "END TRANSACTION",
+        ):
             continue
         out.append(line)
     return "\n".join(out)

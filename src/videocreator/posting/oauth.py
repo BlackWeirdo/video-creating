@@ -54,6 +54,23 @@ def build_authorize_url(
         "expires_at": expires_utc.strftime(UTC_ISO_FORMAT),
     }
     with get_conn(paths.db_file) as conn:
+        # Opportunistically purge expired oauth_state:* rows so abandoned flows do not accumulate.
+        existing = conn.execute(
+            "SELECT key, value FROM settings WHERE key LIKE 'oauth_state:%'"
+        ).fetchall()
+        expired_keys: list[str] = []
+        for row in existing:
+            try:
+                exp = parse_iso_utc(json.loads(str(row["value"])).get("expires_at"))
+            except Exception:
+                exp = None
+            if exp is None or base_utc > exp:
+                expired_keys.append(str(row["key"]))
+        if expired_keys:
+            conn.executemany(
+                "DELETE FROM settings WHERE key = ?",
+                [(k,) for k in expired_keys],
+            )
         conn.execute(
             """
             INSERT INTO settings (key, value) VALUES (?, ?)

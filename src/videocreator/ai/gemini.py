@@ -64,20 +64,32 @@ class GeminiAPIProvider:
 
         return genai.Client(api_key=api_key)
 
-    def _call_with_retry(self, contents: list[object], schema: type[T]) -> T:
+    def _call_with_retry(
+        self,
+        contents: list[object],
+        schema: type[T],
+        *,
+        pinned_client: object | None = None,
+        pinned_key_id: int | None = None,
+    ) -> T:
         from google.genai import types  # type: ignore[import-untyped]
 
         settings = load_settings(self.config_file)
         check_budget(self.db_file, settings, kind=self.role, model=self.model)
 
         last_val_err: Exception | None = None
-        for key_attempt in range(2):
-            client = self._get_client()
-            key_id = self._last_key_id
+        max_key_attempts = 1 if pinned_client is not None else 2
+        for key_attempt in range(max_key_attempts):
+            if pinned_client is not None:
+                client = pinned_client
+                key_id = pinned_key_id
+            else:
+                client = self._get_client()
+                key_id = self._last_key_id
             try:
                 for val_attempt in range(2):
                     resp = call_api_with_retry(
-                        lambda: client.models.generate_content(
+                        lambda c=client: c.models.generate_content(  # type: ignore[attr-defined]
                             model=self.model,
                             contents=contents,
                             config=types.GenerateContentConfig(
@@ -128,7 +140,7 @@ class GeminiAPIProvider:
                         ) from val_exc
             except (ProviderQuotaExhausted, ProviderAuthError) as exc:
                 mark_pooled_key_cooldown(self.db_file, key_id, str(exc))
-                if key_id is not None and key_attempt == 0:
+                if pinned_client is None and key_id is not None and key_attempt == 0:
                     continue
                 raise
 
@@ -152,16 +164,44 @@ class GeminiAPIProvider:
             return self._call_with_retry([part, prompt], schema)
 
         client = self._get_client()
-        uploaded = client.files.upload(file=video_str)
+        upload_key_id = self._last_key_id
+        try:
+            uploaded = call_api_with_retry(
+                lambda: client.files.upload(file=video_str),
+                provider=self.name,
+                label="Gemini Files Upload",
+                auth_markers=("401", "403", "api_key_invalid"),
+                quota_markers=("429", "quota", "resource_exhausted"),
+                quota_label="rate/quota limit",
+                server_codes=("500", "502", "503", "504"),
+            )
+        except (ProviderQuotaExhausted, ProviderAuthError) as exc:
+            mark_pooled_key_cooldown(self.db_file, upload_key_id, str(exc))
+            raise
         try:
             for _ in range(90):
                 state = getattr(uploaded, "state", None)
                 state_name = getattr(state, "name", str(state or "")).upper()
+                if "FAILED" in state_name:
+                    raise AIError(f"Gemini file processing failed for {video_str} (state={state_name})")
                 if "PROCESSING" not in state_name:
                     break
                 time.sleep(2)
-                uploaded = client.files.get(name=uploaded.name)
-            return self._call_with_retry([uploaded, prompt], schema)
+                uploaded = call_api_with_retry(
+                    lambda: client.files.get(name=uploaded.name),
+                    provider=self.name,
+                    label="Gemini Files Poll",
+                    auth_markers=("401", "403", "api_key_invalid"),
+                    quota_markers=("429", "quota", "resource_exhausted"),
+                    quota_label="rate/quota limit",
+                    server_codes=("500", "502", "503", "504"),
+                )
+            return self._call_with_retry(
+                [uploaded, prompt],
+                schema,
+                pinned_client=client,
+                pinned_key_id=upload_key_id,
+            )
         finally:
             try:
                 client.files.delete(name=uploaded.name)

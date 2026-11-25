@@ -6,6 +6,7 @@ import ctypes
 import http.client
 import json
 import os
+import secrets as _secrets
 import subprocess
 import sys
 import threading
@@ -165,6 +166,7 @@ def start_nextjs_standalone(
     host: str = "127.0.0.1",
     server_path: Path | None = None,
     timeout_s: float = 20.0,
+    api_token: str | None = None,
 ) -> subprocess.Popen[Any] | None:
     """Launch the built Next.js standalone server and wait until it serves HTTP 200."""
     target_server = server_path or (REPO_ROOT / "web-next" / ".next" / "standalone" / "server.js")
@@ -181,6 +183,10 @@ def start_nextjs_standalone(
     env["HOSTNAME"] = bind_host
     env["VIDEOCREATOR_API_URL"] = backend_url
     env["NEXT_TELEMETRY_DISABLED"] = "1"
+    if api_token:
+        env["VIDEOCREATOR_API_TOKEN"] = api_token
+    else:
+        env.pop("VIDEOCREATOR_API_TOKEN", None)
 
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
     if boot_log_path is not None:
@@ -303,6 +309,7 @@ def _run_desktop_window(
     local_host: str = "127.0.0.1",
     url_host: str = "127.0.0.1",
     instance_info_path: Path | None = None,
+    api_token: str | None = None,
 ) -> int:
     """Runs the FastAPI backend + Next.js standalone UI and opens the desktop window."""
     server_cfg = uvicorn.Config(app, host=host, port=port, log_level="warning")
@@ -335,6 +342,7 @@ def _run_desktop_window(
             base_url,
             boot_log_path=boot_log_path,
             host=local_host,
+            api_token=api_token,
         )
         if ui_proc is not None:
             display_url = f"http://{url_host}:{chosen_ui_port}"
@@ -434,7 +442,14 @@ def main(argv: list[str] | None = None) -> int:
     base_url = f"http://{url_host}:{port}"
 
     try:
-        app = create_app(paths.data_dir, bind_host=host)
+        per_launch_token: str | None = None
+        if (
+            not args.headless
+            and not args.classic_ui
+            and host.lower() in ("127.0.0.1", "localhost", "::1")
+        ):
+            per_launch_token = _secrets.token_urlsafe(32)
+        app = create_app(paths.data_dir, bind_host=host, api_token=per_launch_token)
         if args.headless:
             uvicorn.run(app, host=host, port=port, log_level="info")
             return 0
@@ -450,6 +465,7 @@ def main(argv: list[str] | None = None) -> int:
             local_host=local_host,
             url_host=url_host,
             instance_info_path=instance_info_path,
+            api_token=per_launch_token,
         )
     except Exception as exc:
         import traceback

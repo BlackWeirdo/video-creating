@@ -40,6 +40,7 @@ def create_app(
     start_worker: bool = True,
     job_registry: JobRegistry = default_registry,
     bind_host: str | None = None,
+    api_token: str | None = None,
 ) -> FastAPI:
     paths: AppPaths = get_paths(data_dir)
     migrate(paths.db_file)
@@ -70,6 +71,7 @@ def create_app(
             paths.data_dir,
         )
         tg_task = None
+        sidecar_task = None
         if current_settings.role == "server" and start_worker:
             import asyncio
 
@@ -81,10 +83,13 @@ def create_app(
                 from videocreator.muse_gateway.errors import MuseGatewayError
                 from videocreator.muse_gateway.sidecar import ensure_muse_sidecar_running
 
-                try:
-                    await asyncio.to_thread(ensure_muse_sidecar_running, paths)
-                except MuseGatewayError as exc:
-                    logger.warning("Muse Gateway auto-start skipped: %s", exc)
+                async def _start_sidecar_bg() -> None:
+                    try:
+                        await asyncio.to_thread(ensure_muse_sidecar_running, paths)
+                    except (MuseGatewayError, OSError) as exc:
+                        logger.warning("Muse Gateway auto-start skipped: %s", exc)
+
+                sidecar_task = asyncio.create_task(_start_sidecar_bg(), name="muse-sidecar-autostart")
 
             worker.start()
             scheduler.start()
@@ -92,6 +97,12 @@ def create_app(
         try:
             yield
         finally:
+            if sidecar_task is not None and not sidecar_task.done():
+                sidecar_task.cancel()
+                try:
+                    await sidecar_task
+                except BaseException:
+                    pass
             if tg_task is not None and not tg_task.done():
                 tg_task.cancel()
                 try:
@@ -111,14 +122,23 @@ def create_app(
         version=__version__,
         lifespan=lifespan,
     )
+    eff_token = (
+        api_token
+        if api_token is not None
+        else (os.environ.get("VIDEOCREATOR_API_TOKEN") or "").strip() or None
+    )
     app.state.paths = paths
     app.state.secrets = secrets
     app.state.worker = worker
+    app.state.scheduler = scheduler
+    app.state.tg_service = tg_service
+    app.state.api_token = eff_token
     app.add_middleware(
         NonLocalhostBasicAuthMiddleware,
         config_file=paths.config_file,
         secrets_store=secrets,
         bind_host=bind_host,
+        api_token=eff_token,
     )
     app.add_middleware(
         CORSMiddleware,

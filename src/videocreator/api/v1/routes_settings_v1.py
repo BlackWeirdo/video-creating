@@ -1,7 +1,9 @@
 """Dashboard KPIs, Settings CRUD, masked Secrets management & AI Usage endpoints for `/api/v1`."""
 from __future__ import annotations
 
+from datetime import date, timedelta
 from typing import Any
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -27,6 +29,23 @@ router = APIRouter()
 class SecretsUpdateBody(BaseModel):
     secrets: dict[str, str] = Field(default_factory=dict)
     delete_keys: list[str] = Field(default_factory=list)
+
+
+def _validate_api_endpoint_url(url: str, label: str) -> str:
+    clean = (url or "").strip()
+    if not clean:
+        return ""
+    parsed = urlsplit(clean)
+    scheme = parsed.scheme.lower()
+    host = (parsed.hostname or "").lower()
+    if scheme == "https" and host:
+        return clean
+    if scheme == "http" and host in ("127.0.0.1", "localhost", "::1"):
+        return clean
+    raise HTTPException(
+        status_code=400,
+        detail=f"{label} phải dùng https:// (hoặc http://127.0.0.1 cho môi trường cục bộ).",
+    )
 
 
 def _deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
@@ -160,12 +179,28 @@ async def api_v1_update_settings(
     except MuseGatewayError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    cur_gateway_entry = str(((cur.get("muse_gateway") or {}).get("sidecar") or {}).get("gateway_entry") or "").strip()
+    new_gateway_entry = validated.muse_gateway.sidecar.gateway_entry.strip()
+    if new_gateway_entry and new_gateway_entry != cur_gateway_entry:
+        raise HTTPException(
+            status_code=403,
+            detail="Không cho phép đổi muse_gateway.sidecar.gateway_entry qua HTTP API (hãy chỉnh trực tiếp trong config.toml).",
+        )
+    validated.ai.claude_base_url = _validate_api_endpoint_url(
+        validated.ai.claude_base_url, "ai.claude_base_url"
+    )
+    validated.videogen.gateway_base_url = _validate_api_endpoint_url(
+        validated.videogen.gateway_base_url, "videogen.gateway_base_url"
+    )
+
     prev_remote_ack = bool((cur.get("muse_gateway") or {}).get("remote_hardened_confirmed"))
     save_settings(paths.config_file, validated)
     worker: JobWorker | None = getattr(request.app.state, "worker", None)
     if worker is not None:
-        worker.io_concurrency = int(validated.worker.io_concurrency)
-        worker.compute_concurrency = int(validated.worker.compute_concurrency)
+        await worker.reconfigure(
+            io_concurrency=int(validated.worker.io_concurrency),
+            compute_concurrency=int(validated.worker.compute_concurrency),
+        )
 
     with get_conn(paths.db_file) as conn:
         record_audit(
@@ -262,6 +297,10 @@ async def api_v1_ai_usage(
     paths: AppPaths = request.app.state.paths
     cfg = load_settings(paths.config_file)
     today = budget_day(paths.db_file)
+    try:
+        cutoff_day = (date.fromisoformat(today) - timedelta(days=days - 1)).isoformat()
+    except ValueError:
+        cutoff_day = today
     rows = query_all(
         paths.db_file,
         """
@@ -271,11 +310,12 @@ async def api_v1_ai_usage(
                ROUND(SUM(cost_usd), 6) AS cost_usd,
                COUNT(*) AS calls
         FROM ai_usage
+        WHERE day >= ?
         GROUP BY day, role, provider, model, route, kind
         ORDER BY day DESC, cost_usd DESC
         LIMIT ?
         """,
-        (days * 10,),
+        (cutoff_day, days * 20),
     )
     return JSONResponse(
         {

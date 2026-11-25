@@ -25,6 +25,7 @@ class ProducedItem:
     video_id: int | None
     batch_id: int | None = None
     localize_id: int | None = None
+    muse_task_id: int | None = None
 
 
 def already_processed_key(db_file: Path, rule_id: int, source_key: str) -> bool:
@@ -302,7 +303,7 @@ def _produce_from_muse_video(
 
     cfg = load_settings(paths.config_file).muse_gateway
     ratio = str(rule.get("aspect_ratio") or "9:16")
-    create_muse_task(
+    created_task = create_muse_task(
         paths.db_file,
         workspace_id=ws_id,
         kind="video",
@@ -318,6 +319,7 @@ def _produce_from_muse_video(
         source_key=source_key,
         source_summary=prompt_text[:120],
         video_id=None,
+        muse_task_id=int(created_task["id"]),
     )
 
 

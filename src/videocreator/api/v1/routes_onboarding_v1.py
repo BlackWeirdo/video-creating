@@ -22,6 +22,7 @@ from videocreator.onboarding import (
 )
 from videocreator.paths import AppPaths
 from videocreator.transfer import (
+    MIN_VCX_PASSWORD_LEN,
     ExportPasswordError,
     export_config_bundle,
     import_config_bundle,
@@ -138,7 +139,7 @@ async def api_v1_backup_restore(
                     )
                 out_f.write(chunk)
 
-        if paths.db_file.is_file() and len(password.strip()) >= 4:
+        if paths.db_file.is_file() and len(password.strip()) >= MIN_VCX_PASSWORD_LEN:
             paths.backups_dir.mkdir(parents=True, exist_ok=True)
             stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
             pre_restore_vcx = paths.backups_dir / f"pre-restore-{stamp}.vcx"

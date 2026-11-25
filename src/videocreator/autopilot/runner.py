@@ -30,7 +30,7 @@ def _count_today_runs(db_file: Path, rule_id: int, now_dt: datetime) -> int:
         SELECT COUNT(*) AS c FROM autopilot_runs
         WHERE rule_id = ?
           AND created_at >= ?
-          AND status IN ('scheduled', 'pending_review', 'completed')
+          AND status IN ('scheduled', 'pending_review', 'completed', 'queued', 'failed')
         """,
         (int(rule_id), day_start),
     )
@@ -107,6 +107,41 @@ def _execute_single_rule(
         if produced is None:
             _record_rule_result(paths.db_file, rule_id, now_iso=now_iso, status="no_new_items")
             return {"rule_id": rule_id, "status": "no_new_items", "video_id": None}
+
+        if produced.muse_task_id is not None and produced.video_id is None:
+            detail = f"muse_task #{produced.muse_task_id} queued (async)"
+            with get_conn(paths.db_file) as conn:
+                conn.execute(
+                    """
+                    INSERT INTO autopilot_runs (
+                        rule_id, workspace_id, source_key, source_summary,
+                        video_id, batch_id, localize_id, status, detail
+                    )
+                    VALUES (?, ?, ?, ?, NULL, NULL, NULL, 'queued', ?)
+                    """,
+                    (
+                        rule_id,
+                        ws_id,
+                        produced.source_key,
+                        produced.source_summary,
+                        detail,
+                    ),
+                )
+            _record_rule_result(
+                paths.db_file,
+                rule_id,
+                now_iso=now_iso,
+                status="queued",
+                error=None,
+                inc_generated=True,
+            )
+            return {
+                "rule_id": rule_id,
+                "status": "queued",
+                "video_id": None,
+                "muse_task_id": produced.muse_task_id,
+                "detail": detail,
+            }
 
         if produced.video_id is None:
             raise RuntimeError("Autopilot generation produced no video output")

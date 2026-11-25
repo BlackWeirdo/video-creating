@@ -10,6 +10,7 @@ from typing import Any
 from videocreator.config import load_settings
 from videocreator.db import query_all
 from videocreator.paths import AppPaths
+from videocreator.safe_paths import UnsafePathError, resolve_within
 from videocreator.tg.sender import send_text
 from videocreator.timeutil import UTC_ISO_FORMAT, parse_iso_utc, utc_now
 
@@ -72,22 +73,38 @@ def _backup_database(paths: AppPaths, stamp: str) -> Path:
     paths.backups_dir.mkdir(parents=True, exist_ok=True)
     db_backup_path = paths.backups_dir / f"backup_{stamp}_app.db"
     cfg_backup_path = paths.backups_dir / f"backup_{stamp}_config.toml"
+    src_conn: sqlite3.Connection | None = None
+    dst_conn: sqlite3.Connection | None = None
     try:
         src_conn = sqlite3.connect(str(paths.db_file))
         dst_conn = sqlite3.connect(str(db_backup_path))
         with dst_conn:
             src_conn.backup(dst_conn)
         dst_conn.close()
+        dst_conn = None
         src_conn.close()
+        src_conn = None
         if paths.config_file.exists():
             shutil.copy2(paths.config_file, cfg_backup_path)
     except Exception as exc:
+        if dst_conn is not None:
+            dst_conn.close()
+            dst_conn = None
+        if src_conn is not None:
+            src_conn.close()
+            src_conn = None
+        db_backup_path.unlink(missing_ok=True)
         logger.error("Nightly backup failed: %s", exc)
         try:
             send_text(paths, f"❌ Lỗi sao lưu tự động ban đêm: {exc}")
         except Exception as send_exc:
             logger.debug("Telegram backup failure alert skipped: %s", send_exc)
         raise
+    finally:
+        if dst_conn is not None:
+            dst_conn.close()
+        if src_conn is not None:
+            src_conn.close()
     return db_backup_path
 
 
@@ -135,13 +152,18 @@ def _prune_old_outputs(paths: AppPaths, cutoff_iso: str) -> int:
         (cutoff_iso,),
     )
     pruned = 0
+    footage_root = paths.footage_dir.resolve()
     for video in old_posted:
         rel = str(video["output_path"])
-        # Safety check: never touch anything inside footage/
-        if rel.startswith("footage"):
+        try:
+            output_file = resolve_within(paths.media_dir, rel)
+        except UnsafePathError:
+            logger.warning("Skipping unsafe output_path during pruning: %s", rel)
             continue
-        output_file = paths.media_dir / rel
-        if output_file.exists():
+        # Safety check: never touch anything inside footage/
+        if output_file == footage_root or output_file.is_relative_to(footage_root):
+            continue
+        if output_file.exists() and output_file.is_file():
             output_file.unlink(missing_ok=True)
             pruned += 1
     return pruned

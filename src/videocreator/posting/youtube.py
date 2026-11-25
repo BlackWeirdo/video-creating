@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import json
+import re
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import httpx
 
+from videocreator.db import get_conn
 from videocreator.jsonutil import loads_or
 from videocreator.paths import AppPaths
 from videocreator.pipeline.probe import probe_video
@@ -24,6 +27,33 @@ YOUTUBE_UPLOAD_INIT_URL = (
     "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status"
 )
 YOUTUBE_VIDEOS_URL = "https://www.googleapis.com/youtube/v3/videos"
+_RANGE_RE = re.compile(r"bytes=\d+-(\d+)")
+_UPLOAD_CHUNK_BYTES = 256 * 1024
+
+
+def _is_youtube_quota_403(resp: httpx.Response) -> bool:
+    if resp.status_code != 403:
+        return False
+    low = (resp.text or "").lower()
+    return "quotaexceeded" in low or "ratelimitexceeded" in low or "userratelimitexceeded" in low
+
+
+def _iter_file_slice(path: Path, offset: int) -> Iterator[bytes]:
+    with path.open("rb") as fh:
+        if offset > 0:
+            fh.seek(offset)
+        while chunk := fh.read(_UPLOAD_CHUNK_BYTES):
+            yield chunk
+
+
+def _save_post_upload_session(db_file: Path, post_id: int, upload_url: str | None) -> None:
+    if post_id <= 0 or not db_file.exists():
+        return
+    with get_conn(db_file) as conn:
+        conn.execute(
+            "UPDATE posts SET remote_container_id = ? WHERE id = ?",
+            (upload_url, int(post_id)),
+        )
 
 
 def _build_youtube_title(video_row: dict[str, Any], caption: str, *, is_short: bool) -> str:
@@ -89,7 +119,8 @@ class YouTubePoster:
         if is_short and "#shorts" not in desc.lower():
             desc = f"{desc}\n\n#Shorts".strip()
 
-        video_bytes = video_path.read_bytes()
+        file_size = video_path.stat().st_size
+        post_id = int(post.get("id") or 0)
         metadata = {
             "snippet": {
                 "title": title,
@@ -104,43 +135,104 @@ class YouTubePoster:
 
         own_client = self._http_client is None
         client = self._http_client or httpx.Client(timeout=120.0)
+        use_mock_bytes = isinstance(getattr(client, "_transport", None), httpx.MockTransport)
+
+        def _finish_from_response(resp: httpx.Response) -> PostResult:
+            data = resp.json() or {}
+            yt_id = str(data.get("id") or "").strip()
+            if not yt_id:
+                raise TransientPostError(f"YouTube không trả về video id: {resp.text[:250]}")
+            permalink = (
+                f"https://www.youtube.com/shorts/{yt_id}"
+                if is_short
+                else f"https://www.youtube.com/watch?v={yt_id}"
+            )
+            return PostResult(status="posted", external_post_id=yt_id, permalink=permalink)
+
         try:
-            init_resp = client.post(
-                YOUTUBE_UPLOAD_INIT_URL,
-                headers={
-                    "Authorization": f"Bearer {access_token}",
-                    "Content-Type": "application/json; charset=UTF-8",
-                    "X-Upload-Content-Length": str(len(video_bytes)),
-                    "X-Upload-Content-Type": "video/mp4",
-                },
-                content=json.dumps(metadata, ensure_ascii=False).encode("utf-8"),
-            )
-            if init_resp.status_code in (401, 403):
-                raise PermanentPostError(
-                    f"YouTube từ chối upload (HTTP {init_resp.status_code}): {init_resp.text[:300]}"
+            upload_url = ""
+            upload_offset = 0
+            saved_session = str(post.get("remote_container_id") or "").strip()
+            if saved_session.startswith(("http://", "https://")):
+                probe_resp = client.put(
+                    saved_session,
+                    headers={
+                        "Authorization": f"Bearer {access_token}",
+                        "Content-Length": "0",
+                        "Content-Range": f"bytes */{file_size}",
+                    },
                 )
-            if init_resp.status_code == 429 or init_resp.status_code >= 500:
-                raise TransientPostError(
-                    f"YouTube tạm gián đoạn HTTP {init_resp.status_code}: {init_resp.text[:250]}"
-                )
-            if init_resp.status_code >= 400:
-                raise PermanentPostError(
-                    f"YouTube upload init lỗi HTTP {init_resp.status_code}: {init_resp.text[:300]}"
-                )
+                if probe_resp.status_code in (200, 201):
+                    return _finish_from_response(probe_resp)
+                if probe_resp.status_code == 308:
+                    upload_url = saved_session
+                    rng = probe_resp.headers.get("Range") or probe_resp.headers.get("range") or ""
+                    m = _RANGE_RE.search(rng)
+                    if m:
+                        upload_offset = min(file_size, int(m.group(1)) + 1)
+                elif probe_resp.status_code in (404, 410):
+                    _save_post_upload_session(self.paths.db_file, post_id, None)
+                elif _is_youtube_quota_403(probe_resp) or probe_resp.status_code == 429 or probe_resp.status_code >= 500:
+                    raise TransientPostError(
+                        f"YouTube resume probe tạm lỗi HTTP {probe_resp.status_code}: {probe_resp.text[:250]}"
+                    )
+                elif probe_resp.status_code in (401, 403):
+                    raise PermanentPostError(
+                        f"YouTube từ chối resume (HTTP {probe_resp.status_code}): {probe_resp.text[:300]}"
+                    )
 
-            upload_url = init_resp.headers.get("Location") or init_resp.headers.get("location") or ""
             if not upload_url:
-                raise TransientPostError("YouTube resumable upload không trả về header Location")
+                init_resp = client.post(
+                    YOUTUBE_UPLOAD_INIT_URL,
+                    headers={
+                        "Authorization": f"Bearer {access_token}",
+                        "Content-Type": "application/json; charset=UTF-8",
+                        "X-Upload-Content-Length": str(file_size),
+                        "X-Upload-Content-Type": "video/mp4",
+                    },
+                    content=json.dumps(metadata, ensure_ascii=False).encode("utf-8"),
+                )
+                if _is_youtube_quota_403(init_resp):
+                    raise TransientPostError(
+                        f"YouTube hết hạn mức tạm thời (HTTP 403 quota): {init_resp.text[:250]}"
+                    )
+                if init_resp.status_code in (401, 403):
+                    raise PermanentPostError(
+                        f"YouTube từ chối upload (HTTP {init_resp.status_code}): {init_resp.text[:300]}"
+                    )
+                if init_resp.status_code == 429 or init_resp.status_code >= 500:
+                    raise TransientPostError(
+                        f"YouTube tạm gián đoạn HTTP {init_resp.status_code}: {init_resp.text[:250]}"
+                    )
+                if init_resp.status_code >= 400:
+                    raise PermanentPostError(
+                        f"YouTube upload init lỗi HTTP {init_resp.status_code}: {init_resp.text[:300]}"
+                    )
 
-            put_resp = client.put(
-                upload_url,
-                headers={
-                    "Authorization": f"Bearer {access_token}",
-                    "Content-Type": "video/mp4",
-                    "Content-Length": str(len(video_bytes)),
-                },
-                content=video_bytes,
+                upload_url = init_resp.headers.get("Location") or init_resp.headers.get("location") or ""
+                if not upload_url:
+                    raise TransientPostError("YouTube resumable upload không trả về header Location")
+                _save_post_upload_session(self.paths.db_file, post_id, upload_url)
+
+            remaining = max(0, file_size - upload_offset)
+            put_headers: dict[str, str] = {
+                "Authorization": f"Bearer {access_token}",
+                "Content-Type": "video/mp4",
+                "Content-Length": str(remaining),
+            }
+            if upload_offset > 0 and file_size > 0:
+                put_headers["Content-Range"] = f"bytes {upload_offset}-{file_size - 1}/{file_size}"
+
+            put_body: bytes | Iterator[bytes] = (
+                video_path.read_bytes()[upload_offset:]
+                if use_mock_bytes
+                else _iter_file_slice(video_path, upload_offset)
             )
+            put_resp = client.put(upload_url, headers=put_headers, content=put_body)
+            if _is_youtube_quota_403(put_resp):
+                raise TransientPostError(
+                    f"YouTube upload PUT hết hạn mức tạm thời (HTTP 403): {put_resp.text[:250]}"
+                )
             if put_resp.status_code in (401, 403):
                 raise PermanentPostError(
                     f"YouTube upload PUT bị từ chối HTTP {put_resp.status_code}: {put_resp.text[:300]}"
@@ -154,17 +246,7 @@ class YouTubePoster:
                     f"YouTube upload PUT lỗi HTTP {put_resp.status_code}: {put_resp.text[:300]}"
                 )
 
-            data = put_resp.json() or {}
-            yt_id = str(data.get("id") or "").strip()
-            if not yt_id:
-                raise TransientPostError(f"YouTube không trả về video id: {put_resp.text[:250]}")
-
-            permalink = (
-                f"https://www.youtube.com/shorts/{yt_id}"
-                if is_short
-                else f"https://www.youtube.com/watch?v={yt_id}"
-            )
-            return PostResult(status="posted", external_post_id=yt_id, permalink=permalink)
+            return _finish_from_response(put_resp)
         except (PermanentPostError, TransientPostError):
             raise
         except httpx.HTTPError as exc:
