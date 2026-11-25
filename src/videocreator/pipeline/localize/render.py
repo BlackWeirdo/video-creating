@@ -1,6 +1,7 @@
 """Localize render stage: segment assembly, multi-speaker TTS, BGM ducking & QC."""
 from __future__ import annotations
 
+import gc
 import json
 import shutil
 from pathlib import Path
@@ -11,7 +12,6 @@ from videocreator.db import get_conn, query_one, record_audit
 from videocreator.job_store import report_active_job_progress
 from videocreator.jsonutil import loads_or
 from videocreator.paths import AppPaths
-from videocreator.pipeline.assembly import save_render_cache
 from videocreator.pipeline.export import resolve_canvas_dimensions
 from videocreator.pipeline.ffmpeg import RenderError
 from videocreator.pipeline.localize.extract import run_localize_extract
@@ -28,13 +28,16 @@ from videocreator.pipeline.localize.segments import (
     cut_real_product_shot_segment,
 )
 from videocreator.pipeline.localize.voice import resolve_segment_voice_spec
+from videocreator.pipeline.ocr_hardsub import create_lama_session
 from videocreator.pipeline.probe import probe_video
-from videocreator.pipeline.render import finalize_master_export
 from videocreator.pipeline.render_status import claim_for_render, score_or_send_to_approval
 from videocreator.pipeline.render_steps import concat_segments
+from videocreator.pipeline.studio_publish import (
+    finalize_and_record_studio_video,
+    mark_studio_video_failed,
+)
 from videocreator.pipeline.styles import resolve_style_preset
 from videocreator.pipeline.subtitles import SubtitleEvent
-from videocreator.state import transition
 from videocreator.tts.synthesizer import (
     TTSUnavailableError,
     synthesize_speech_segments,
@@ -85,6 +88,8 @@ def run_localize_render(
         shutil.rmtree(work_dir, ignore_errors=True)
     work_dir.mkdir(parents=True, exist_ok=True)
 
+    video_id: int | None = None
+    lama_sess: Any | None = None
     try:
         src_mp4 = resolve_source_media(paths, proj)
         src_info = probe_video(src_mp4)
@@ -111,6 +116,9 @@ def run_localize_render(
         any_inpaint_needed = False
         any_cloned_used = False
         total_segs = max(1, len(segments))
+
+        if hardsub_mode == "ocr_inpaint":
+            lama_sess = create_lama_session(paths)
 
         for idx, seg in enumerate(segments, start=1):
             report_active_job_progress(
@@ -156,6 +164,7 @@ def run_localize_render(
                     anti_dup=dict(proj.get("anti_dup") or {}),
                     mode=mode,
                     work_dir=work_dir,
+                    lama_session=lama_sess,
                 )
                 if used_lama:
                     any_lama_used = True
@@ -191,6 +200,10 @@ def run_localize_render(
             )
             cursor_s += dur_s
 
+        if lama_sess is not None:
+            del lama_sess
+            lama_sess = None
+            gc.collect()
         cut_mp4 = concat_segments(seg_files, work_dir)
         cut_times_s = [float(sp["end_s"]) for sp in raw_sub_specs[:-1]]
 
@@ -325,7 +338,7 @@ def run_localize_render(
         report_active_job_progress(
             0.80, "Đang trộn nhạc nền ducking, phụ đề ASS, chuẩn hóa -14 LUFS & QC..."
         )
-        rel_out, rel_cover, actual_dur, preflight_map, qc_report = finalize_master_export(
+        rel_out, _, _, _, _, _ = finalize_and_record_studio_video(
             paths,
             video_id=video_id,
             cut_mp4=cut_mp4,
@@ -337,45 +350,10 @@ def run_localize_render(
             voice_path=voice_track.audio_path,
             cut_times_s=cut_times_s,
             mix_source_audio=False,
+            passed_score=8.8,
+            failed_score=5.5,
+            move_to_pending_approval=False,
         )
-        render_cache = save_render_cache(
-            paths,
-            video_id=video_id,
-            cut_mp4=cut_mp4,
-            voice_path=voice_track.audio_path,
-            sub_events=sub_events,
-            cut_times_s=cut_times_s,
-            music_asset_id=None,
-            aspect_ratio=aspect_ratio,
-            mix_source_audio=False,
-        )
-        transition(paths.db_file, video_id, "rendered", expected_from="rendering")
-        q_score = 8.8 if qc_report.get("passed") else 5.5
-        with get_conn(paths.db_file) as conn:
-            conn.execute(
-                """
-                UPDATE videos
-                SET output_path = ?,
-                    cover_path = ?,
-                    duration_s = ?,
-                    preflight_json = ?,
-                    qc_json = ?,
-                    render_cache_json = ?,
-                    quality_score = ?,
-                    error = NULL
-                WHERE id = ?
-                """,
-                (
-                    rel_out,
-                    rel_cover,
-                    round(actual_dur, 3),
-                    json.dumps(preflight_map, ensure_ascii=False),
-                    json.dumps(qc_report, ensure_ascii=False),
-                    json.dumps(render_cache, ensure_ascii=False),
-                    q_score,
-                    video_id,
-                ),
-            )
         score_or_send_to_approval(
             paths, video_id, should_score=False, score_provider=None, score_override=None
         )
@@ -424,9 +402,13 @@ def run_localize_render(
         assert done_proj is not None
         return done_proj
     except Exception as exc:
+        mark_studio_video_failed(paths.db_file, video_id, exc)
         set_project_status(paths.db_file, project_id, "failed", error=str(exc))
         raise
     finally:
+        if lama_sess is not None:
+            del lama_sess
+            gc.collect()
         shutil.rmtree(work_dir, ignore_errors=True)
 
 

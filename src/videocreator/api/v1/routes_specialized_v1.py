@@ -1,7 +1,7 @@
 """Specialized Studios endpoints (`/api/v1/novels`, `/api/v1/podcasts`, `/api/v1/lipsync`)."""
 from __future__ import annotations
 
-from pathlib import Path
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from videocreator.api.v1.deps import resolve_workspace_id
+from videocreator.api.v1.uploads import MAX_IMAGE_OR_VOICE_UPLOAD_BYTES, read_upload_bytes_checked
 from videocreator.db import get_conn
 from videocreator.jobs import enqueue_job
 from videocreator.paths import AppPaths
@@ -171,7 +172,8 @@ async def api_v1_render_novel(
 
     if body.sync:
         try:
-            done = render_novel_project(
+            done = await asyncio.to_thread(
+                render_novel_project,
                 paths,
                 project_id,
                 chapter_ids=body.chapter_ids,
@@ -274,8 +276,11 @@ async def api_v1_render_podcast(
         raise HTTPException(status_code=404, detail=f"Podcast project #{project_id} not found")
     if body.sync:
         try:
-            done = render_podcast_project(
-                paths, project_id, tts_provider=body.tts_provider
+            done = await asyncio.to_thread(
+                render_podcast_project,
+                paths,
+                project_id,
+                tts_provider=body.tts_provider,
             )
         except FileNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -352,13 +357,17 @@ async def api_v1_upload_lipsync_portrait(
     proj = get_lipsync_project(paths.db_file, project_id)
     if proj is None:
         raise HTTPException(status_code=404, detail=f"Lip-sync project #{project_id} not found")
-    suffix = Path(file.filename or "portrait.png").suffix.lower()
-    if suffix not in (".png", ".jpg", ".jpeg", ".webp"):
-        raise HTTPException(status_code=400, detail="Chỉ hỗ trợ ảnh .png / .jpg / .webp")
+    raw, suffix = await read_upload_bytes_checked(
+        file,
+        allowed_extensions=(".png", ".jpg", ".jpeg", ".webp"),
+        default_ext=".png",
+        max_bytes=MAX_IMAGE_OR_VOICE_UPLOAD_BYTES,
+        invalid_ext_message="Chỉ hỗ trợ ảnh .png / .jpg / .webp",
+    )
     dest_dir = paths.media_dir / "characters"
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / f"lipsync_{project_id}_portrait{suffix}"
-    dest.write_bytes(await file.read())
+    await asyncio.to_thread(dest.write_bytes, raw)
     rel = f"characters/{dest.name}"
     with get_conn(paths.db_file) as conn:
         conn.execute(
@@ -379,8 +388,11 @@ async def api_v1_render_lipsync(
         raise HTTPException(status_code=404, detail=f"Lip-sync project #{project_id} not found")
     if body.sync:
         try:
-            done = render_lipsync_project(
-                paths, project_id, tts_provider=body.tts_provider
+            done = await asyncio.to_thread(
+                render_lipsync_project,
+                paths,
+                project_id,
+                tts_provider=body.tts_provider,
             )
         except PermissionError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc

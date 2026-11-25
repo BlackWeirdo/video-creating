@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from videocreator.paths import find_ffmpeg_binary, find_rea_video_binary
+from videocreator.pipeline.ffmpeg import run_subprocess_hidden
 
 MIN_SHOT_DURATION_S = 0.7
 MAX_SHOT_DURATION_S = 8.0
@@ -121,15 +122,7 @@ def _detect_shots_ffmpeg(
         "-",
     ]
     try:
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout_s,
-            stdin=subprocess.DEVNULL,
-        )
+        proc = run_subprocess_hidden(cmd, timeout=timeout_s)
     except subprocess.TimeoutExpired as exc:
         raise ShotDetectionError(f"ffmpeg scene detection timed out after {timeout_s}s") from exc
 
@@ -182,7 +175,7 @@ def detect_shots(
 
     env = os.environ.copy()
     env["PYTHONUTF8"] = "1"
-    if ffmpeg_path.is_Absolute() if hasattr(ffmpeg_path, "is_Absolute") else ffmpeg_path.is_absolute():
+    if ffmpeg_path.is_absolute():
         if ffmpeg_path.parent.exists():
             env["PATH"] = f"{ffmpeg_path.parent}{os.pathsep}{env.get('PATH', '')}"
 
@@ -211,16 +204,7 @@ def detect_shots(
     ]
     try:
         try:
-            proc = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                env=env,
-                timeout=timeout_s,
-                stdin=subprocess.DEVNULL,
-            )
+            proc = run_subprocess_hidden(cmd, env=env, timeout=timeout_s)
         except subprocess.TimeoutExpired as exc:
             raise ShotDetectionError(
                 f"rea-video decompose timed out after {timeout_s}s"

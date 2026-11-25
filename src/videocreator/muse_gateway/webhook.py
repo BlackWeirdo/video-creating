@@ -12,7 +12,10 @@ from videocreator.muse_gateway.dispatcher import (
     run_downstream_hooks_for_task,
 )
 from videocreator.muse_gateway.media_import import import_completed_muse_task
-from videocreator.muse_gateway.store import get_muse_task_by_gateway_id, update_muse_task
+from videocreator.muse_gateway.store import (
+    claim_muse_task_for_import,
+    get_muse_task_by_gateway_id,
+)
 from videocreator.paths import AppPaths
 from videocreator.secrets_store import SecretsStore
 
@@ -54,10 +57,20 @@ def process_muse_webhook_event(
     client = MuseGatewayClient(cfg, secrets)
 
     if event == "task.succeeded" or remote_task.get("status") == "succeeded":
-        update_muse_task(paths.db_file, int(local_task["id"]), status="importing")
-        done = import_completed_muse_task(paths, client, local_task, remote_task)
-        run_downstream_hooks_for_task(paths, done)
-        return {"handled": True, "status": "succeeded", "task_id": done["id"]}
+        if not claim_muse_task_for_import(paths.db_file, int(local_task["id"])):
+            return {
+                "handled": False,
+                "reason": "already_claimed",
+                "task_id": local_task["id"],
+            }
+        try:
+            done = import_completed_muse_task(paths, client, local_task, remote_task)
+            run_downstream_hooks_for_task(paths, done)
+            return {"handled": True, "status": "succeeded", "task_id": done["id"]}
+        except Exception as exc:
+            failed = handle_remote_task_failure(paths, local_task, f"Webhook media import failed: {exc}")
+            run_downstream_hooks_for_task(paths, failed)
+            return {"handled": True, "status": failed["status"], "task_id": failed["id"]}
 
     err_msg = str(remote_task.get("error") or event or "Muse task failed")
     failed = handle_remote_task_failure(paths, local_task, err_msg)

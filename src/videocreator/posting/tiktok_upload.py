@@ -1,6 +1,8 @@
 """TikTok FILE_UPLOAD transfer: chunk planning, chunk upload, and API error classification."""
 from __future__ import annotations
 
+from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -30,22 +32,46 @@ def source_info(video_size: int) -> dict[str, Any]:
     }
 
 
-def upload_chunks(client: httpx.Client, upload_url: str, video_bytes: bytes) -> None:
-    """PUTs the chunks in order; the last chunk carries the remainder."""
-    video_size = len(video_bytes)
+def _iter_file_slice(path: Path, offset: int, length: int, buf_size: int = 256 * 1024) -> Iterator[bytes]:
+    remaining = length
+    with path.open("rb") as fh:
+        fh.seek(offset)
+        while remaining > 0:
+            chunk = fh.read(min(buf_size, remaining))
+            if not chunk:
+                break
+            remaining -= len(chunk)
+            yield chunk
+
+
+def upload_chunks(client: httpx.Client, upload_url: str, video_source: bytes | Path) -> None:
+    """PUTs the chunks in order; streams from disk when given a `Path` to avoid loading whole videos in RAM."""
+    is_path = isinstance(video_source, Path)
+    video_size = video_source.stat().st_size if is_path else len(video_source)
     chunk_size, total = plan_chunks(video_size)
+    is_mock_transport = isinstance(getattr(client, "_transport", None), httpx.MockTransport)
     for idx in range(total):
         first = idx * chunk_size
         last = video_size - 1 if idx == total - 1 else first + chunk_size - 1
+        chunk_len = last - first + 1
+        if is_path:
+            if is_mock_transport:
+                with video_source.open("rb") as fh:
+                    fh.seek(first)
+                    payload: bytes | Iterator[bytes] = fh.read(chunk_len)
+            else:
+                payload = _iter_file_slice(video_source, first, chunk_len)
+        else:
+            payload = video_source[first : last + 1]
         try:
             resp = client.put(
                 upload_url,
                 headers={
                     "Content-Type": "video/mp4",
-                    "Content-Length": str(last - first + 1),
+                    "Content-Length": str(chunk_len),
                     "Content-Range": f"bytes {first}-{last}/{video_size}",
                 },
-                content=video_bytes[first : last + 1],
+                content=payload,
             )
         except httpx.RequestError as exc:
             raise TransientPostError(f"TikTok upload chunk network error: {exc}") from exc

@@ -196,13 +196,28 @@ def make_suggestions(
     valid_trend_ids = set(analysis_by_tid)
     valid_shot_ids = {int(s["id"]) for s in lib_summary["shots"]}
 
+    ws_label = "thương hiệu của bạn"
+    first_ws_id = next((int(it["workspace_id"]) for it in analysed_items if it.get("workspace_id")), None)
+    ws_row = (
+        query_one(paths.db_file, "SELECT name, niche FROM workspaces WHERE id = ?", (first_ws_id,))
+        if first_ws_id
+        else query_one(paths.db_file, "SELECT name, niche FROM workspaces ORDER BY id ASC LIMIT 1")
+    )
+    if ws_row:
+        w_name = str(ws_row.get("name") or "").strip()
+        w_niche = str(ws_row.get("niche") or "").strip()
+        if w_name and w_niche and w_niche.lower() != "general":
+            ws_label = f"{w_name} (ngành hàng: {w_niche})"
+        elif w_name:
+            ws_label = w_name
+
     perf_block = (
         f"\nHIỆU SUẤT THỰC TẾ 72H TRÊN KÊNH (ưu tiên công thức đã chứng minh hiệu quả):\n{json.dumps(past_winners, ensure_ascii=False)}\n"
         if past_winners
         else ""
     )
     prompt = (
-        f"Bạn là đạo diễn nội dung video ngắn cho thương hiệu trang sức bạc thủ công.\n"
+        f"Bạn là đạo diễn nội dung video ngắn cho {ws_label}.\n"
         f"Dựa trên danh sách phân tích xu hướng bên dưới và KHO SHOT HIỆN CÓ, hãy đề xuất tối đa {max_suggestions} ý tưởng video bám sát cấu trúc xu hướng nhất.\n"
         "- Hãy ánh xạ từng nhịp (beat) của xu hướng vào các `shot_id` có thật trong `KHO SHOT HIỆN CÓ` (`recommended_shot_ids` và `beat_shot_map`).\n"
         "- Chỉ điền `missing_shots` khi kho shot thực sự không đủ cảnh để dựng thành video hoàn chỉnh; nếu đã có đủ shot để dựng (`total_shots > 0` và `recommended_shot_ids` không rỗng) thì để `missing_shots` là chuỗi rỗng `\"\"`.\n\n"

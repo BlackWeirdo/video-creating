@@ -2,12 +2,12 @@
 from __future__ import annotations
 
 import json
-import subprocess
 from pathlib import Path
 from typing import Any
 
 from videocreator.config import PlatformLimitConfig, Settings
 from videocreator.paths import find_ffmpeg_binary
+from videocreator.pipeline.ffmpeg import run_subprocess_hidden
 
 
 def _parse_fps(rate_str: str) -> float:
@@ -39,15 +39,7 @@ def inspect_master_streams(video_path: Path) -> dict[str, Any]:
         "json",
         str(video_path),
     ]
-    proc = subprocess.run(
-        cmd,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=30,
-        check=False,
-    )
+    proc = run_subprocess_hidden(cmd, timeout=30)
     if proc.returncode != 0:
         raise RuntimeError(f"ffprobe failed on {video_path}: {proc.stderr}")
 

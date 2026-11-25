@@ -60,7 +60,9 @@ class VeoVideoGenProvider:
             time.sleep(5.0)
             operation = client.operations.get(operation)
 
-        if not operation.done or not operation.response or not operation.response.generated_videos:
+        if not operation.done:
+            raise TimeoutError("Veo video generation timed out after 300s")
+        if not operation.response or not operation.response.generated_videos:
             raise RuntimeError("Veo video generation did not return a generated video")
 
         gen_video = operation.response.generated_videos[0]

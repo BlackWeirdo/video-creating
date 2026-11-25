@@ -118,7 +118,7 @@ def transcribe_media_segments(
                 del w_model
                 gc.collect()
         except Exception as exc:
-            logger.debug("faster-whisper fallback triggered for %s: %s", input_media.name, exc)
+            logger.warning("faster-whisper fallback triggered for %s: %s", input_media.name, exc)
 
     for ext in (".srt", ".vtt"):
         sidecar = input_media.with_suffix(ext)
@@ -144,6 +144,7 @@ def transcribe_media_segments(
                     "-",
                 ],
                 allow_creative_filters=True,
+                full_stderr=True,
             )
             cur_start: float | None = None
             for line in stderr_out.splitlines():

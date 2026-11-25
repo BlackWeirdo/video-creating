@@ -1,6 +1,7 @@
 """Shared streaming upload helpers with extension allowlists and byte-size ceilings."""
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import Collection
 from pathlib import Path
@@ -50,7 +51,7 @@ async def save_upload_to_temp(
                         status_code=413,
                         detail=too_large_message or f"Tệp tải lên vượt quá giới hạn {limit_mb} MB",
                     )
-                out_fh.write(chunk)
+                await asyncio.to_thread(out_fh.write, chunk)
     except BaseException:
         tmp_path.unlink(missing_ok=True)
         raise

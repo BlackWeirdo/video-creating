@@ -100,6 +100,7 @@ def _publish_one_post(
     *,
     posters: dict[str, Poster],
     staged_urls: dict[int, str],
+    refreshed_account_ids: set[int],
     r2_uploader: R2Uploader | None,
     now_utc: datetime,
 ) -> bool:
@@ -129,10 +130,13 @@ def _publish_one_post(
 
     video_path = paths.media_dir / str(video_row["output_path"])
     try:
-        try:
-            refresh_token_if_needed(paths, post_row, now_dt=now_utc)
-        except Exception as ref_exc:
-            logger.warning("Token refresh check failed for account %s: %s", post_row.get("account_id"), ref_exc)
+        acc_id = int(post_row.get("account_id") or 0)
+        if acc_id not in refreshed_account_ids:
+            refreshed_account_ids.add(acc_id)
+            try:
+                refresh_token_if_needed(paths, post_row, now_dt=now_utc)
+            except Exception as ref_exc:
+                logger.warning("Token refresh check failed for account %s: %s", post_row.get("account_id"), ref_exc)
 
         if platform in PUBLIC_URL_PLATFORMS:
             _staged_video_url(paths, video_row, video_path, staged_urls, r2_uploader)
@@ -180,10 +184,17 @@ def publish_due_posts(
 
     posters = poster_overrides or build_default_posters(paths)
     staged_urls: dict[int, str] = {}
+    refreshed_account_ids: set[int] = set()
     processed_count = 0
     for post_row in due_rows:
         if _publish_one_post(
-            paths, post_row, posters=posters, staged_urls=staged_urls, r2_uploader=r2_uploader, now_utc=now_utc
+            paths,
+            post_row,
+            posters=posters,
+            staged_urls=staged_urls,
+            refreshed_account_ids=refreshed_account_ids,
+            r2_uploader=r2_uploader,
+            now_utc=now_utc,
         ):
             processed_count += 1
     return processed_count

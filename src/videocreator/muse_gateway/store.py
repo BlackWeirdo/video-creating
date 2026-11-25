@@ -7,7 +7,7 @@ from collections import deque
 from pathlib import Path
 from typing import Any
 
-from videocreator.db import get_conn, query_all, query_one
+from videocreator.db import get_conn, get_write_conn, query_all, query_one
 from videocreator.db_rows import file_media_url, hydrate_row
 from videocreator.workspaces import require_workspace
 
@@ -196,6 +196,53 @@ def update_muse_task(db_file: Path, task_id: int, **fields: Any) -> dict[str, An
     return get_muse_task(db_file, task_id)
 
 
+def claim_muse_task_for_import(db_file: Path, task_id: int) -> bool:
+    """Atomically transitions a task from `submitted` to `importing`, returning True iff this caller won the claim."""
+    with get_write_conn(db_file) as conn:
+        cur = conn.execute(
+            """
+            UPDATE muse_tasks
+            SET status = 'importing',
+                updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+            WHERE id = ? AND status = 'submitted'
+            """,
+            (int(task_id),),
+        )
+        return int(cur.rowcount or 0) == 1
+
+
+def update_muse_task_if_status(
+    db_file: Path,
+    task_id: int,
+    allowed_statuses: tuple[str, ...],
+    **fields: Any,
+) -> dict[str, Any] | None:
+    """Atomically updates `muse_tasks` only if its current `status` is in `allowed_statuses`; returns updated row or None."""
+    if not allowed_statuses or not fields:
+        return None
+    sets = ["updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"]
+    params: list[Any] = []
+    for col, val in fields.items():
+        sets.append(f"{col} = ?")
+        if col in ("params_json", "refs_json") and not isinstance(val, str):
+            params.append(json.dumps(val, ensure_ascii=False))
+        elif col == "partial" and isinstance(val, bool):
+            params.append(1 if val else 0)
+        else:
+            params.append(val)
+    placeholders = ", ".join("?" for _ in allowed_statuses)
+    params.append(int(task_id))
+    params.extend(allowed_statuses)
+    with get_write_conn(db_file) as conn:
+        cur = conn.execute(
+            f"UPDATE muse_tasks SET {', '.join(sets)} WHERE id = ? AND status IN ({placeholders})",
+            params,
+        )
+        if int(cur.rowcount or 0) != 1:
+            return None
+    return get_muse_task(db_file, task_id)
+
+
 def wake_expired_muse_quota_tasks(db_file: Path, now_iso: str) -> int:
     with get_conn(db_file) as conn:
         cur = conn.execute(
@@ -239,6 +286,7 @@ def count_active_muse_tasks(
 
 __all__ = [
     "ACTIVE_MUSE_TASK_STATUSES",
+    "claim_muse_task_for_import",
     "count_active_muse_tasks",
     "create_muse_task",
     "get_muse_task",
@@ -247,5 +295,6 @@ __all__ = [
     "list_tasks_by_status",
     "select_fair_pending_tasks",
     "update_muse_task",
+    "update_muse_task_if_status",
     "wake_expired_muse_quota_tasks",
 ]

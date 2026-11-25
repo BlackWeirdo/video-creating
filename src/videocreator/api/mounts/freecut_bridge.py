@@ -1,6 +1,7 @@
 """FreeCut (MIT) static editor mount & `/api/editor/*` bridge endpoints."""
 from __future__ import annotations
 
+import asyncio
 import mimetypes
 from pathlib import Path
 from typing import Any
@@ -19,6 +20,7 @@ from videocreator.paths import AppPaths
 from videocreator.safe_paths import UnsafePathError, resolve_within
 
 router = APIRouter()
+MAX_FREECUT_UPLOAD_BYTES = 512 * 1024 * 1024  # 512 MB cap for FreeCut exports
 
 _FALLBACK_EDITOR_HTML = """<!doctype html>
 <html lang="vi">
@@ -115,9 +117,18 @@ async def api_editor_put_result(
     workspace_id: int = Query(default=1),
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
-    raw = await request.body()
+    chunks = bytearray()
+    async for chunk in request.stream():
+        if len(chunks) + len(chunk) > MAX_FREECUT_UPLOAD_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail="File xuất từ FreeCut vượt quá giới hạn 512 MB",
+            )
+        chunks.extend(chunk)
+    raw = bytes(chunks)
     try:
-        saved = save_editor_result(
+        saved = await asyncio.to_thread(
+            save_editor_result,
             paths,
             raw_bytes=raw,
             filename=name,

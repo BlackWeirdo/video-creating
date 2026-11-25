@@ -124,7 +124,21 @@ def generate_broll(
     )
 
     gen = provider or get_videogen_provider(paths, clean_source)
-    raw_clip = gen.generate_clip(prompt, seconds=seconds, image=image_path)
+    try:
+        raw_clip = gen.generate_clip(prompt, seconds=seconds, image=image_path)
+    except TimeoutError:
+        # Remote provider already accepted the paid job; charge estimated cost so daily budget stays accurate.
+        record_usage(
+            paths.db_file,
+            provider=gen.name,
+            model=clean_source,
+            kind="videogen",
+            route="api_timeout",
+            units_in=1,
+            units_out=seconds,
+            cost_usd=est_cost,
+        )
+        raise
 
     record_usage(
         paths.db_file,

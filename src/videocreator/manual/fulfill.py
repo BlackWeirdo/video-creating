@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import secrets as _secrets
 import shutil
 from pathlib import Path
 
@@ -63,71 +64,76 @@ def fulfill_manual_ticket(
 
     tags = ["ai_broll", "manual_broll"]
 
-    with get_write_conn(paths.db_file) as conn:
-        live_ticket = conn.execute(
-            "SELECT * FROM manual_tickets WHERE id = ?",
-            (ticket_id,),
-        ).fetchone()
-        if live_ticket is None:
-            raise LookupError(f"Manual ticket #{ticket_id} not found")
-        if str(live_ticket["status"]) not in ("open", "reminded"):
-            raise ValueError(f"Manual ticket #{ticket_id} is already '{live_ticket['status']}'")
+    # Copy large video bytes to a staged file BEFORE acquiring SQLite BEGIN IMMEDIATE write lock.
+    tmp_dest = abs_dest.with_name(f".{abs_dest.name}.{_secrets.token_hex(6)}.tmp")
+    shutil.copy2(file_path, tmp_dest)
+    try:
+        with get_write_conn(paths.db_file) as conn:
+            live_ticket = conn.execute(
+                "SELECT * FROM manual_tickets WHERE id = ?",
+                (ticket_id,),
+            ).fetchone()
+            if live_ticket is None:
+                raise LookupError(f"Manual ticket #{ticket_id} not found")
+            if str(live_ticket["status"]) not in ("open", "reminded"):
+                raise ValueError(f"Manual ticket #{ticket_id} is already '{live_ticket['status']}'")
 
-        shutil.copy2(file_path, abs_dest)
-
-        meta = {
-            "source": "manual_ticket",
-            "ticket_id": ticket_id,
-            "prompt": live_ticket["prompt"],
-            "width": info.width,
-            "height": info.height,
-        }
-        a_cur = conn.execute(
-            """
-            INSERT INTO assets (kind, path, duration_s, meta_json)
-            VALUES ('broll', ?, ?, ?)
-            """,
-            (rel_dest, round(info.duration_s, 3), json.dumps(meta, ensure_ascii=False)),
-        )
-        asset_id = int(a_cur.lastrowid or 0)
-
-        s_cur = conn.execute(
-            """
-            INSERT INTO shots (
-                footage_id, asset_id, idx, start_s, end_s,
-                description, tags_json, has_product, product_ids_json, quality
+            meta = {
+                "source": "manual_ticket",
+                "ticket_id": ticket_id,
+                "prompt": live_ticket["prompt"],
+                "width": info.width,
+                "height": info.height,
+            }
+            a_cur = conn.execute(
+                """
+                INSERT INTO assets (kind, path, duration_s, meta_json)
+                VALUES ('broll', ?, ?, ?)
+                """,
+                (rel_dest, round(info.duration_s, 3), json.dumps(meta, ensure_ascii=False)),
             )
-            VALUES (NULL, ?, 1, 0.0, ?, ?, ?, 0, '[]', 4)
-            """,
-            (
-                asset_id,
-                round(info.duration_s, 3),
-                str(live_ticket["prompt"]),
-                json.dumps(tags, ensure_ascii=False),
-            ),
-        )
-        shot_id = int(s_cur.lastrowid or 0)
+            asset_id = int(a_cur.lastrowid or 0)
 
-        cur = conn.execute(
-            """
-            UPDATE manual_tickets
-            SET status = 'closed',
-                result_asset_id = ?,
-                closed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-            WHERE id = ? AND status IN ('open', 'reminded')
-            """,
-            (asset_id, ticket_id),
-        )
-        if cur.rowcount == 0:
-            raise ValueError(f"Manual ticket #{ticket_id} could not be closed")
-        record_audit(
-            conn,
-            actor=actor,
-            action="manual_ticket.fulfilled",
-            object_type="manual_ticket",
-            object_id=ticket_id,
-            detail=f"asset_id={asset_id}, shot_id={shot_id}",
-        )
+            s_cur = conn.execute(
+                """
+                INSERT INTO shots (
+                    footage_id, asset_id, idx, start_s, end_s,
+                    description, tags_json, has_product, product_ids_json, quality
+                )
+                VALUES (NULL, ?, 1, 0.0, ?, ?, ?, 0, '[]', 4)
+                """,
+                (
+                    asset_id,
+                    round(info.duration_s, 3),
+                    str(live_ticket["prompt"]),
+                    json.dumps(tags, ensure_ascii=False),
+                ),
+            )
+            shot_id = int(s_cur.lastrowid or 0)
+
+            cur = conn.execute(
+                """
+                UPDATE manual_tickets
+                SET status = 'closed',
+                    result_asset_id = ?,
+                    closed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+                WHERE id = ? AND status IN ('open', 'reminded')
+                """,
+                (asset_id, ticket_id),
+            )
+            if cur.rowcount == 0:
+                raise ValueError(f"Manual ticket #{ticket_id} could not be closed")
+            record_audit(
+                conn,
+                actor=actor,
+                action="manual_ticket.fulfilled",
+                object_type="manual_ticket",
+                object_id=ticket_id,
+                detail=f"asset_id={asset_id}, shot_id={shot_id}",
+            )
+            tmp_dest.replace(abs_dest)
+    finally:
+        tmp_dest.unlink(missing_ok=True)
 
     record_usage(
         paths.db_file,

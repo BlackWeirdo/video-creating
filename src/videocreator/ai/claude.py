@@ -5,6 +5,7 @@ import base64
 from pathlib import Path
 from typing import Any
 
+import httpx
 from pydantic import ValidationError
 
 from videocreator.ai.base import (
@@ -49,6 +50,7 @@ class ClaudeAPIProvider:
         self.role = role
         self.model = model
         self._last_key_id: int | None = None
+        self._client_cache: dict[tuple[str, str], Any] = {}
 
     def _get_client(self):  # type: ignore[no-untyped-def]
         api_key, key_id = acquire_api_key(
@@ -63,13 +65,23 @@ class ClaudeAPIProvider:
                 self.name,
                 "ANTHROPIC_API_KEY is not configured in Settings / secrets.enc",
             )
+        base_url = load_settings(self.config_file).ai.claude_base_url.strip()
+        cache_key = (api_key, base_url)
+        cached = self._client_cache.get(cache_key)
+        if cached is not None:
+            return cached
         import anthropic
 
-        base_url = load_settings(self.config_file).ai.claude_base_url.strip()
-        client_kwargs: dict[str, Any] = {"api_key": api_key}
+        client_kwargs: dict[str, Any] = {
+            "api_key": api_key,
+            "max_retries": 0,
+            "timeout": httpx.Timeout(120.0, connect=10.0),
+        }
         if base_url:
             client_kwargs["base_url"] = base_url
-        return anthropic.Anthropic(**client_kwargs)
+        client = anthropic.Anthropic(**client_kwargs)
+        self._client_cache[cache_key] = client
+        return client
 
     def _send_messages(self, client: Any, content_blocks: list[dict[str, Any]], schema: type[T]) -> Any:
         if hasattr(client.messages, "parse"):
@@ -154,8 +166,6 @@ class ClaudeAPIProvider:
                 if key_id is not None and key_attempt == 0:
                     continue
                 raise
-
-        raise SchemaValidationError(f"Claude API validation failed: {last_val_err}")
 
         raise SchemaValidationError(f"Claude API validation failed: {last_val_err}")
 

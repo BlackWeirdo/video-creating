@@ -164,12 +164,12 @@ async def api_logs_tail(
     lines: int = Query(default=100, ge=1, le=2000),
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
-    entries = _read_log_tail(paths.log_file, lines)
+    entries = await asyncio.to_thread(_read_log_tail, paths.log_file, lines)
     return JSONResponse(
         {
             "lines": entries,
             "count": len(entries),
-            "path": str(paths.log_file),
+            "path": paths.log_file.name,
         }
     )
 
@@ -181,18 +181,21 @@ async def api_events(
     workspace_id: int | None = Query(default=None),
 ) -> StreamingResponse:
     paths: AppPaths = request.app.state.paths
+    # Validate workspace_id BEFORE opening the streaming response so invalid IDs return HTTP 404 cleanly.
+    validated_ws = (
+        resolve_workspace_id(paths.db_file, workspace_id) if workspace_id is not None else None
+    )
 
     async def _stream() -> AsyncIterator[str]:
         try:
             while True:
-                payload = json.dumps(
-                    _build_snapshot(
-                        paths,
-                        workspace_id=workspace_id,
-                        use_nav_cache=not once,
-                    ),
-                    ensure_ascii=False,
+                snapshot = await asyncio.to_thread(
+                    _build_snapshot,
+                    paths,
+                    workspace_id=validated_ws,
+                    use_nav_cache=not once,
                 )
+                payload = json.dumps(snapshot, ensure_ascii=False)
                 yield f"event: queue_snapshot\ndata: {payload}\n\n"
                 if once or await request.is_disconnected():
                     break

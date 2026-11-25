@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from videocreator.paths import find_ffmpeg_binary
+from videocreator.pipeline.ffmpeg import run_subprocess_hidden
 
 
 class ProbeError(RuntimeError):
@@ -82,10 +83,8 @@ def probe_duration(media_path: Path, timeout_s: float = 30.0) -> float:
         "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(media_path),
     ]
     try:
-        proc = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=timeout_s, stdin=subprocess.DEVNULL
-        )
-        return float(proc.stdout.strip())
+        proc = run_subprocess_hidden(cmd, timeout=timeout_s)
+        return float((proc.stdout or "").strip())
     except (subprocess.TimeoutExpired, OSError, ValueError) as exc:
         raise ProbeError(f"ffprobe could not read duration of {media_path.name}") from exc
 
@@ -106,15 +105,7 @@ def probe_video(video_path: Path, timeout_s: float = 30.0) -> VideoProbeInfo:
         str(video_path),
     ]
     try:
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout_s,
-            stdin=subprocess.DEVNULL,
-        )
+        proc = run_subprocess_hidden(cmd, timeout=timeout_s)
     except subprocess.TimeoutExpired as exc:
         raise ProbeError(f"ffprobe timed out on {video_path.name}") from exc
     except OSError as exc:

@@ -1,10 +1,10 @@
 """Midpoint thumbnail extraction for shots via FFmpeg."""
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 
 from videocreator.paths import find_ffmpeg_binary
+from videocreator.pipeline.ffmpeg import run_subprocess_hidden
 
 
 class ThumbnailError(RuntimeError):
@@ -38,15 +38,7 @@ def extract_thumbnail(
         "1",
         str(out_jpg),
     ]
-    proc = subprocess.run(
-        cmd,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=timeout_s,
-        stdin=subprocess.DEVNULL,
-    )
+    proc = run_subprocess_hidden(cmd, timeout=timeout_s)
     if proc.returncode != 0 or not out_jpg.exists():
         stderr_tail = (proc.stderr or "").strip()[-500:]
         raise ThumbnailError(

@@ -13,6 +13,7 @@ import tomli_w
 
 from videocreator.config import Settings, load_settings
 from videocreator.paths import AppPaths, REPO_ROOT
+from videocreator.pipeline.ffmpeg import no_window_creationflags
 
 logger = logging.getLogger("videocreator.engines.mpt_service")
 
@@ -78,14 +79,18 @@ class MPTServiceManager:
         shutil.rmtree(root / "resource" / "songs", ignore_errors=True)
         try:
             write_mpt_config(cfg, root)
-            self.proc = subprocess.Popen(
-                [str(root / ".venv" / "Scripts" / "python.exe"), "main.py"],
-                cwd=str(root),
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                stdin=subprocess.DEVNULL,
-                env={**os.environ, "PYTHONUTF8": "1"},
-            )
+            log_path = self.paths.logs_dir / "mpt.log"
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(log_path, "a", encoding="utf-8") as err_fh:
+                self.proc = subprocess.Popen(
+                    [str(root / ".venv" / "Scripts" / "python.exe"), "main.py"],
+                    cwd=str(root),
+                    stdout=subprocess.DEVNULL,
+                    stderr=err_fh,
+                    stdin=subprocess.DEVNULL,
+                    env={**os.environ, "PYTHONUTF8": "1"},
+                    creationflags=no_window_creationflags(),
+                )
             return True
         except Exception as exc:
             logger.warning("Failed to start MoneyPrinterTurbo (continuing without voice-over): %s", exc)

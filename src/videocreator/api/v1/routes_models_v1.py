@@ -1,6 +1,8 @@
 """On-demand Local AI Models Manager & Multi-Key Rotation Pool endpoints for `/api/v1`."""
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
@@ -69,7 +71,8 @@ async def api_v1_install_model(
     payload = body or ModelInstallBody()
     if payload.local_source_path or payload.sync:
         try:
-            model = install_local_model(
+            model = await asyncio.to_thread(
+                install_local_model,
                 paths,
                 model_id,
                 local_source_path=payload.local_source_path,
@@ -100,7 +103,7 @@ async def api_v1_verify_model(request: Request, model_id: str) -> JSONResponse:
     if info is None:
         raise HTTPException(status_code=404, detail=f"Model '{model_id}' not found")
     try:
-        verified = verify_model_smoke_test(paths, model_id)
+        verified = await asyncio.to_thread(verify_model_smoke_test, paths, model_id)
     except (FileNotFoundError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:

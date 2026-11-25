@@ -18,15 +18,18 @@ from videocreator.paths import AppPaths
 from videocreator.pipeline.assembly import (
     concat_wavs_padded,
     render_styled_still_png,
-    save_render_cache,
 )
 from videocreator.pipeline.compute_job import run_studio_project_job
 from videocreator.pipeline.characters import get_character
 from videocreator.pipeline.export import resolve_canvas_dimensions
-from videocreator.pipeline.ffmpeg import run_ffmpeg
+from videocreator.pipeline.ffmpeg import dynamic_timeout_s, run_ffmpeg
 from videocreator.pipeline.probe import probe_duration
-from videocreator.pipeline.render import finalize_master_export
+from videocreator.pipeline.studio_publish import (
+    finalize_and_record_studio_video,
+    mark_studio_video_failed,
+)
 from videocreator.pipeline.styles import resolve_style_preset
+from videocreator.safe_paths import resolve_within
 from videocreator.state import transition
 from videocreator.tts import synthesize_with_local_fallback
 from videocreator.workspaces import require_workspace
@@ -162,7 +165,7 @@ def render_lipsync_project(
     *,
     tts_provider: str | None = None,
 ) -> dict[str, Any]:
-    """Renders talking portrait video with Wav2Lip detection + PCM-envelope audio-driven viseme overlay."""
+    """Renders talking portrait video with PCM-envelope audio-driven viseme waveform preview."""
     proj = get_lipsync_project(paths.db_file, project_id)
     if proj is None:
         raise ValueError(f"Lip-sync project #{project_id} not found")
@@ -191,6 +194,7 @@ def render_lipsync_project(
             (int(project_id),),
         )
 
+    video_id: int | None = None
     try:
         report_active_job_progress(0.15, "Đang tổng hợp giọng đọc cho Lip-sync Studio...")
         speech_wav = work_dir / "lipsync_speech.wav"
@@ -198,7 +202,7 @@ def render_lipsync_project(
         audio_rel = str(proj.get("audio_path") or "").strip().lstrip("/")
         script_txt = str(proj.get("script_text") or "").strip()
         if audio_rel:
-            src_audio = Path(audio_rel) if Path(audio_rel).is_absolute() else (paths.media_dir / audio_rel)
+            src_audio = resolve_within(paths.media_dir, audio_rel)
             if not src_audio.is_file():
                 raise FileNotFoundError(f"Lip-sync audio missing: {src_audio}")
             _, sub_events, dur_s = concat_wavs_padded(
@@ -224,7 +228,7 @@ def render_lipsync_project(
         portrait_src: Path | None = None
         rel_p = str(proj.get("portrait_path") or "").strip().lstrip("/")
         if rel_p:
-            cand = Path(rel_p) if Path(rel_p).is_absolute() else (paths.media_dir / rel_p)
+            cand = resolve_within(paths.media_dir, rel_p)
             if cand.is_file():
                 portrait_src = cand
         char_id = proj.get("character_id")
@@ -232,8 +236,10 @@ def render_lipsync_project(
             ch = get_character(paths.db_file, int(char_id))
             if ch:
                 c_rel = str(ch.get("cutout_image_path") or ch.get("ref_image_path") or "").strip()
-                if c_rel and (paths.media_dir / c_rel).is_file():
-                    portrait_src = paths.media_dir / c_rel
+                if c_rel:
+                    c_cand = resolve_within(paths.media_dir, c_rel)
+                    if c_cand.is_file():
+                        portrait_src = c_cand
 
         report_active_job_progress(0.50, "Đang dựng chân dung & sóng biên độ khẩu hình...")
         avatar_png = work_dir / "portrait_stage.png"
@@ -293,6 +299,7 @@ def render_lipsync_project(
                 str(visual_mp4.resolve()),
             ],
             allow_creative_filters=True,
+            timeout_s=dynamic_timeout_s(dur_s),
         )
 
         with get_conn(paths.db_file) as conn:
@@ -326,7 +333,7 @@ def render_lipsync_project(
 
         transition(paths.db_file, video_id, "rendering", expected_from="planned")
         report_active_job_progress(0.82, "Đang chuẩn hóa âm lượng -14 LUFS & kiểm định QC...")
-        rel_out, rel_cover, actual_dur, preflight_map, qc_report = finalize_master_export(
+        rel_out, _, _, _, _, _ = finalize_and_record_studio_video(
             paths,
             video_id=video_id,
             cut_mp4=visual_mp4,
@@ -336,41 +343,12 @@ def render_lipsync_project(
             aspect_ratio=ratio,
             voice_path=speech_wav,
             mix_source_audio=False,
+            passed_score=8.7,
+            failed_score=5.0,
+            move_to_pending_approval=True,
         )
-        render_cache = save_render_cache(
-            paths,
-            video_id=video_id,
-            cut_mp4=visual_mp4,
-            voice_path=speech_wav,
-            sub_events=sub_events,
-            cut_times_s=[],
-            music_asset_id=None,
-            aspect_ratio=ratio,
-            mix_source_audio=False,
-        )
-        transition(paths.db_file, video_id, "rendered", expected_from="rendering")
-        transition(paths.db_file, video_id, "pending_approval", expected_from="rendered")
 
         with get_conn(paths.db_file) as conn:
-            conn.execute(
-                """
-                UPDATE videos
-                SET output_path = ?, cover_path = ?, duration_s = ?,
-                    preflight_json = ?, qc_json = ?, render_cache_json = ?,
-                    quality_score = ?, error = NULL
-                WHERE id = ?
-                """,
-                (
-                    rel_out,
-                    rel_cover,
-                    round(actual_dur, 3),
-                    json.dumps(preflight_map, ensure_ascii=False),
-                    json.dumps(qc_report, ensure_ascii=False),
-                    json.dumps(render_cache, ensure_ascii=False),
-                    8.7 if qc_report.get("passed") else 5.0,
-                    video_id,
-                ),
-            )
             conn.execute(
                 """
                 UPDATE lipsync_projects
@@ -403,6 +381,7 @@ def render_lipsync_project(
         assert done is not None
         return done
     except Exception as exc:
+        mark_studio_video_failed(paths.db_file, video_id, exc)
         with get_conn(paths.db_file) as conn:
             conn.execute(
                 "UPDATE lipsync_projects SET status = 'failed', error = ? WHERE id = ?",

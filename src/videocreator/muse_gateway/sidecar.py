@@ -99,24 +99,12 @@ def get_sidecar_runtime_status(paths: AppPaths) -> dict[str, Any]:
 def stop_muse_sidecar(paths: AppPaths, *, only_if_owned: bool = True) -> bool:
     st = _state_for(paths.data_dir)
     with st.lock:
-        proc = st.proc
-        if proc is None:
+        if st.proc is None:
             st.owned = False
             return False
         if only_if_owned and not st.owned:
             return False
-        if proc.poll() is None:
-            try:
-                proc.terminate()
-                proc.wait(timeout=4.0)
-            except (OSError, subprocess.SubprocessError):
-                try:
-                    proc.kill()
-                    proc.wait(timeout=2.0)
-                except (OSError, subprocess.SubprocessError):
-                    pass
-        st.proc = None
-        st.owned = False
+        stop_muse_sidecar_unlocked(st)
         return True
 
 
@@ -198,18 +186,19 @@ def ensure_muse_sidecar_running(paths: AppPaths, *, timeout_s: float = 45.0) -> 
             args.extend(["--serve", "--no-tray"])
 
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
-        log_fh = open(log_path, "a", encoding="utf-8")
         try:
-            proc = subprocess.Popen(
-                args,
-                cwd=str(app_dir),
-                env=env,
-                stdout=log_fh,
-                stderr=log_fh,
-                creationflags=creationflags,
-            )
-        finally:
-            log_fh.close()
+            with open(log_path, "a", encoding="utf-8") as log_fh:
+                proc = subprocess.Popen(
+                    args,
+                    cwd=str(app_dir),
+                    env=env,
+                    stdout=log_fh,
+                    stderr=log_fh,
+                    creationflags=creationflags,
+                )
+        except OSError as exc:
+            st.last_error = f"Không thể khởi chạy tiến trình Muse Gateway sidecar: {exc}"
+            raise MuseUnavailable(st.last_error) from exc
 
         st.proc = proc
         st.owned = True
@@ -228,7 +217,8 @@ def ensure_muse_sidecar_running(paths: AppPaths, *, timeout_s: float = 45.0) -> 
                     ready = True
                     break
             except MuseGatewayError:
-                time.sleep(0.25)
+                pass
+            time.sleep(0.25)
 
         if not ready:
             st.last_error = f"Muse Gateway sidecar quá hạn khởi động ({timeout_s}s)."

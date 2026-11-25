@@ -1,8 +1,11 @@
 """Local-only admin proxy for Muse Gateway `/api/*` with cookie/secret stripping & settings whitelist."""
 from __future__ import annotations
 
+import atexit
+import re
+import threading
 from typing import Any
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
 import httpx
 
@@ -41,6 +44,38 @@ FORBIDDEN_GATEWAY_SETTINGS_KEYS: frozenset[str] = frozenset(
 )
 VALID_POOL_STRATEGIES: frozenset[str] = frozenset({"round-robin", "fallback", "fusion"})
 VALID_USAGE_RANGES: frozenset[str] = frozenset({"today", "24h", "7d", "30d", "60d", "all"})
+_SAFE_GATEWAY_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
+_GW_POOL_LOCK = threading.Lock()
+_SHARED_GW_CLIENT: httpx.Client | None = None
+
+
+def _get_shared_gw_client() -> httpx.Client:
+    global _SHARED_GW_CLIENT
+    with _GW_POOL_LOCK:
+        if _SHARED_GW_CLIENT is None or _SHARED_GW_CLIENT.is_closed:
+            _SHARED_GW_CLIENT = httpx.Client(
+                trust_env=False,
+                limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+            )
+        return _SHARED_GW_CLIENT
+
+
+def _close_shared_gw_client() -> None:
+    global _SHARED_GW_CLIENT
+    with _GW_POOL_LOCK:
+        if _SHARED_GW_CLIENT is not None and not _SHARED_GW_CLIENT.is_closed:
+            _SHARED_GW_CLIENT.close()
+        _SHARED_GW_CLIENT = None
+
+
+atexit.register(_close_shared_gw_client)
+
+
+def _safe_gateway_segment(raw_id: str, label: str) -> str:
+    clean = (raw_id or "").strip()
+    if not clean or ".." in clean or not _SAFE_GATEWAY_ID_RE.match(clean):
+        raise MuseInputError(f"Invalid {label}")
+    return quote(clean, safe="")
 
 
 def _require_local_admin_base_url(paths: AppPaths) -> str:
@@ -74,12 +109,11 @@ def _admin_request(
 ) -> httpx.Response:
     base_url = _require_local_admin_base_url(paths)
     try:
-        resp = httpx.request(
+        resp = _get_shared_gw_client().request(
             method,
             f"{base_url}{path}",
             json=json_body,
             timeout=timeout_s,
-            trust_env=False,
         )
     except httpx.RequestError as exc:
         raise MuseUnavailable(f"Không kết nối được Muse Gateway ({base_url}): {exc}") from exc
@@ -183,15 +217,14 @@ def patch_muse_account(
     close_lane: int | None = None,
 ) -> dict[str, Any]:
     clean_id = (account_id or "").strip()
-    if not clean_id:
-        raise MuseInputError("account_id is required")
+    encoded_id = _safe_gateway_segment(clean_id, "account_id")
     if name is not None and name.strip():
-        _admin_request(paths, "PATCH", f"/api/sessions/{clean_id}", json_body={"name": name.strip()})
+        _admin_request(paths, "PATCH", f"/api/sessions/{encoded_id}", json_body={"name": name.strip()})
     if proxy is not None:
         _admin_request(
             paths,
             "PATCH",
-            f"/api/sessions/{clean_id}",
+            f"/api/sessions/{encoded_id}",
             json_body={"proxy": proxy.strip() or None},
         )
     pool_patch: dict[str, Any] = {}
@@ -213,8 +246,8 @@ def patch_muse_account(
 
 
 def delete_muse_account(paths: AppPaths, account_id: str) -> bool:
-    clean_id = (account_id or "").strip()
-    _admin_request(paths, "DELETE", f"/api/sessions/{clean_id}")
+    encoded_id = _safe_gateway_segment(account_id, "account_id")
+    _admin_request(paths, "DELETE", f"/api/sessions/{encoded_id}")
     return True
 
 

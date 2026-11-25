@@ -6,7 +6,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-from videocreator.pipeline.ffmpeg import run_ffmpeg
+from videocreator.pipeline.ffmpeg import dynamic_timeout_s, run_ffmpeg
 
 VALID_WAVEFORM_STYLES: frozenset[str] = frozenset({"bars", "line", "p2p", "cline", "spectrum"})
 _HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -214,6 +214,7 @@ def render_podcast_visual_mp4(
             str(visual_mp4.resolve()),
         ],
         allow_creative_filters=True,
+        timeout_s=dynamic_timeout_s(dur_s),
     )
     layout = {"size": av_size, "y": av_y, "host_a_x": av_ax, "host_b_x": av_bx}
     return visual_mp4, layout

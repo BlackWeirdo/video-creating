@@ -11,6 +11,7 @@ from videocreator.db import get_conn
 from videocreator.paths import AppPaths
 from videocreator.posting.base import (
     MetricsFetchError,
+    PendingPostError,
     PermanentPostError,
     PostResult,
     TransientPostError,
@@ -154,7 +155,7 @@ class InstagramReelsPoster:
                     f"Instagram container {container_id} failed ({status_code}): {status.get('status')}"
                 )
             time.sleep(self.poll_interval_s)
-        raise TransientPostError(
+        raise PendingPostError(
             f"Instagram container {container_id} still processing after polling window; will retry"
         )
 

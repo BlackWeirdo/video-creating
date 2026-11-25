@@ -12,7 +12,7 @@ from videocreator.paths import AppPaths
 from videocreator.secrets_store import SecretsStore
 from videocreator.tg.access import TelegramAction
 from videocreator.tg.approver_commands import CommandResult
-from videocreator.tg.sender import send_text
+from videocreator.tg.sender import schedule_background_task, send_text
 from videocreator.tg.topics import topic_thread_id
 from videocreator.workspaces import get_active_workspace_id
 
@@ -148,7 +148,7 @@ def notify_telegram_muse_result(paths: AppPaths, task_row: dict[str, Any]) -> No
     except RuntimeError:
         asyncio.run(coro)
         return
-    loop.create_task(coro)
+    schedule_background_task(loop, coro)
 
 
 __all__ = [

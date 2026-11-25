@@ -140,6 +140,8 @@ def collect_due_metrics(
         existing_map.setdefault(int(er["post_id"]), set()).add(str(er["checkpoint"]))
 
     collected = 0
+    refreshed_account_ids: set[int] = set()
+    default_readers: dict[str, Any] = {}
     for row in posted_rows:
         pid = int(row["post_id"])
         ext_post_id = str(row["external_post_id"] or "").strip()
@@ -158,16 +160,23 @@ def collect_due_metrics(
         account: Account = dict(row)
         reader: Any = (reader_overrides or {}).get(platform)
         if reader is None:
-            try:
-                from videocreator.posting.oauth_refresh import refresh_token_if_needed
+            acc_id = int(account.get("id") or account.get("account_id") or 0)
+            if acc_id not in refreshed_account_ids:
+                refreshed_account_ids.add(acc_id)
+                try:
+                    from videocreator.posting.oauth_refresh import refresh_token_if_needed
 
-                refresh_token_if_needed(paths, account, now_dt=base_utc, secrets_store=secrets)
-            except Exception as exc:
-                logger.debug("Token refresh before metrics skipped for account #%s: %s", account.get("id"), exc)
-            try:
-                reader = _default_metrics_reader(platform, secrets, paths)
-            except Exception as exc:
-                logger.debug("Could not initialize metrics reader for %s: %s", platform, exc)
+                    refresh_token_if_needed(paths, account, now_dt=base_utc, secrets_store=secrets)
+                except Exception as exc:
+                    logger.debug("Token refresh before metrics skipped for account #%s: %s", account.get("id"), exc)
+            if platform not in default_readers:
+                try:
+                    default_readers[platform] = _default_metrics_reader(platform, secrets, paths)
+                except Exception as exc:
+                    logger.debug("Could not initialize metrics reader for %s: %s", platform, exc)
+                    default_readers[platform] = None
+            reader = default_readers[platform]
+            if reader is None:
                 continue
 
         if reader is None or not hasattr(reader, "fetch_metrics"):

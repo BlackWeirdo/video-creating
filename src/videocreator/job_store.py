@@ -126,6 +126,50 @@ def retry_failed_job(db_file: Path, job_id: int) -> dict[str, Any]:
         return dict(fresh)
 
 
+def requeue_gracefully_stopped_jobs(db_file: Path, job_ids: set[int] | list[int]) -> int:
+    """Requeues in-flight jobs interrupted by a clean shutdown without penalizing their crash-loop attempts."""
+    ids = sorted({int(j) for j in job_ids if int(j) > 0})
+    if not ids:
+        return 0
+    placeholders = ", ".join("?" for _ in ids)
+    with get_write_conn(db_file) as conn:
+        cur = conn.execute(
+            f"""
+            UPDATE jobs
+            SET status = 'queued',
+                started_at = NULL,
+                attempts = CASE WHEN COALESCE(attempts, 0) > 0 THEN attempts - 1 ELSE 0 END
+            WHERE id IN ({placeholders}) AND status = 'running'
+            """,
+            ids,
+        )
+        return int(cur.rowcount or 0)
+
+
+def cancel_queued_job(db_file: Path, job_id: int) -> dict[str, Any]:
+    """Cancels a queued or waiting_quota job cleanly (refuses running/done jobs)."""
+    with get_write_conn(db_file) as conn:
+        row = conn.execute("SELECT * FROM jobs WHERE id = ?", (int(job_id),)).fetchone()
+        if row is None:
+            raise LookupError(f"Job {job_id} not found")
+        st = str(row["status"])
+        if st not in ("queued", "waiting_quota"):
+            raise ValueError(f"Không thể hủy tác vụ ở trạng thái '{st}'")
+        conn.execute(
+            """
+            UPDATE jobs
+            SET status = 'failed',
+                error = 'Đã hủy bởi người dùng',
+                finished_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+            WHERE id = ? AND status IN ('queued', 'waiting_quota')
+            """,
+            (int(job_id),),
+        )
+        fresh = conn.execute("SELECT * FROM jobs WHERE id = ?", (int(job_id),)).fetchone()
+        assert fresh is not None
+        return dict(fresh)
+
+
 def requeue_waiting_quota_jobs(db_file: Path) -> int:
     with get_write_conn(db_file) as conn:
         cur = conn.execute(
@@ -167,6 +211,19 @@ def claim_next_queued_job(
 ) -> dict[str, Any] | None:
     if lane is not None and lane not in VALID_LANES:
         raise ValueError(f"Invalid job lane: {lane}")
+    # Fast read-only pre-check avoids taking a BEGIN IMMEDIATE write lock when the queue is idle.
+    with get_conn(db_file) as read_conn:
+        if lane is not None:
+            has_any = read_conn.execute(
+                "SELECT 1 FROM jobs WHERE status = 'queued' AND lane = ? LIMIT 1",
+                (lane,),
+            ).fetchone()
+        else:
+            has_any = read_conn.execute(
+                "SELECT 1 FROM jobs WHERE status = 'queued' LIMIT 1"
+            ).fetchone()
+    if has_any is None:
+        return None
     with get_write_conn(db_file) as conn:
         if lane is not None:
             row = conn.execute(

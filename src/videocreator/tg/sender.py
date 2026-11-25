@@ -13,6 +13,25 @@ from videocreator.tg.quiet_hours import is_quiet_hours
 from videocreator.tg.topics import topic_thread_id
 
 logger = logging.getLogger("videocreator.telegram")
+_BACKGROUND_TASKS: set[asyncio.Task[Any]] = set()
+
+
+def schedule_background_task(
+    loop: asyncio.AbstractEventLoop, coro: Any, *, name: str | None = None
+) -> asyncio.Task[Any]:
+    """Creates an asyncio task held by a strong reference until completion, logging any failure."""
+    task = loop.create_task(coro, name=name) if name else loop.create_task(coro)
+    _BACKGROUND_TASKS.add(task)
+
+    def _on_done(done_task: asyncio.Task[Any]) -> None:
+        _BACKGROUND_TASKS.discard(done_task)
+        if not done_task.cancelled():
+            exc = done_task.exception()
+            if exc is not None:
+                logger.warning("Background Telegram task failed: %s", exc)
+
+    task.add_done_callback(_on_done)
+    return task
 
 
 def to_inline_markup(rows: KeyboardRows | None) -> Any:
@@ -81,5 +100,5 @@ def send_text(
         loop = asyncio.get_running_loop()
     except RuntimeError:
         return asyncio.run(coro)
-    loop.create_task(coro)
+    schedule_background_task(loop, coro)
     return []

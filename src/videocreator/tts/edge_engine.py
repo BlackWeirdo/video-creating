@@ -5,11 +5,11 @@ import asyncio
 import logging
 import re
 import shutil
-import subprocess
 import threading
 from pathlib import Path
 from typing import Any
 
+from videocreator.pipeline.ffmpeg import run_subprocess_hidden
 from videocreator.pipeline.probe import probe_duration
 from videocreator.tts.audio_fit import proportional_word_timings, trim_voice_silence
 from videocreator.tts.types import SynthesizedTrack, TTSUnavailableError, WordTiming
@@ -68,6 +68,8 @@ def run_coro_sync(coro: Any) -> Any:
     t = threading.Thread(target=_runner, daemon=True)
     t.start()
     t.join(timeout=90.0)
+    if t.is_alive():
+        raise TimeoutError("Edge TTS async call timed out after 90s")
     if "err" in box:
         raise box["err"]
     return box.get("res")
@@ -176,9 +178,10 @@ def synthesize_edge_python_or_cli(
     if not exe:
         raise TTSUnavailableError("Edge TTS không kết nối được máy chủ hoặc chưa cài đặt")
 
+    cli_mp3 = work_dir / f"{stem}_cli.mp3"
     raw_vtt = work_dir / f"{stem}.vtt"
     try:
-        proc = subprocess.run(
+        proc = run_subprocess_hidden(
             [
                 exe,
                 "--voice",
@@ -186,26 +189,21 @@ def synthesize_edge_python_or_cli(
                 "--text",
                 script_text,
                 "--write-media",
-                str(raw_mp3),
+                str(cli_mp3),
                 "--write-subtitles",
                 str(raw_vtt),
             ],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
             timeout=60,
-            check=False,
         )
     except Exception as exc:
         raise TTSUnavailableError(f"Edge TTS lỗi thực thi: {exc}") from exc
 
-    if proc.returncode != 0 or not raw_mp3.exists() or raw_mp3.stat().st_size < 256:
+    if proc.returncode != 0 or not cli_mp3.exists() or cli_mp3.stat().st_size < 256:
         raise TTSUnavailableError(
             f"Edge TTS thất bại: {(proc.stderr or proc.stdout or 'no output')[-300:]}"
         )
 
-    trim_voice_silence(raw_mp3, trimmed_wav)
+    trim_voice_silence(cli_mp3, trimmed_wav)
     dur = probe_duration(trimmed_wav)
     timings = (
         parse_vtt_timings(raw_vtt.read_text(encoding="utf-8", errors="replace"))

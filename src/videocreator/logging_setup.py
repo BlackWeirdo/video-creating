@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -37,13 +38,19 @@ def redact_text(text: str, extra_secrets: list[str] | None = None) -> str:
 class SecretRedactingFilter(logging.Filter):
     """Replaces any secret value present in log messages or arguments with '***'."""
 
+    _SYNC_INTERVAL_S = 1.0
+
     def __init__(self, secrets_store: SecretsStore | None = None) -> None:
         super().__init__()
         self.secrets_store = secrets_store
+        self._last_sync_at = 0.0
 
     def filter(self, record: logging.LogRecord) -> bool:
         if self.secrets_store is not None:
-            self.secrets_store._sync_redaction_cache()
+            now = time.monotonic()
+            if (now - self._last_sync_at) >= self._SYNC_INTERVAL_S:
+                self._last_sync_at = now
+                self.secrets_store._sync_redaction_cache()
         try:
             rendered = record.getMessage()
         except Exception:
@@ -90,6 +97,7 @@ def setup_logging(
         encoding="utf-8",
     )
     file_handler.setFormatter(fmt)
+    file_handler.addFilter(redactor)
 
     logger.addHandler(file_handler)
     logger.addFilter(redactor)

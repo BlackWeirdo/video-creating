@@ -11,6 +11,7 @@ from videocreator.db import get_conn
 from videocreator.paths import AppPaths
 from videocreator.posting.base import (
     MetricsFetchError,
+    PendingPostError,
     PermanentPostError,
     PostResult,
     TransientPostError,
@@ -99,7 +100,7 @@ class ThreadsPoster:
                     )
                 time.sleep(POLL_SLEEP_S)
             else:
-                raise TransientPostError(
+                raise PendingPostError(
                     f"Threads container {container_id} still IN_PROGRESS after {MAX_POLLS} polls"
                 )
 

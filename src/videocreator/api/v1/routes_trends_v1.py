@@ -399,7 +399,7 @@ async def api_v1_trend_send_to_localize(
     job_id: int | None = None
     if payload.sync_extract:
         try:
-            proj = run_localize_extract(paths, int(proj["id"]))
+            proj = await asyncio.to_thread(run_localize_extract, paths, int(proj["id"]))
         except Exception:
             pass
     else:
@@ -441,7 +441,7 @@ async def api_v1_trends_send_to_batch(
 
     job_id: int | None = None
     if body.sync:
-        batch = run_batch_run(paths, int(batch["id"]))
+        batch = await asyncio.to_thread(run_batch_run, paths, int(batch["id"]))
     else:
         job_id = enqueue_job(
             paths.db_file,

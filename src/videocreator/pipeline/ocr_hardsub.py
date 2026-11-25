@@ -285,6 +285,33 @@ def align_ocr_and_whisper_segments(
     return merged, ("ocr+whisper" if valid_whisper else "ocr")
 
 
+def create_lama_session(paths: AppPaths) -> Any | None:
+    """Creates a reusable CPU `onnxruntime.InferenceSession` for LaMa inpainting, or `None` if unavailable."""
+    lama_info = get_local_model(paths, "paddle_lama_inpaint")
+    if not (lama_info and lama_info.get("status") == "ready" and lama_info.get("installed_on_disk")):
+        return None
+    try:
+        import onnxruntime as ort
+    except Exception:
+        return None
+    onnx_path = Path(str(lama_info["local_path"]))
+    if onnx_path.is_dir():
+        found = next(onnx_path.glob("*.onnx"), None)
+        if found is None:
+            return None
+        onnx_path = found
+    if not onnx_path.is_file():
+        return None
+    sess_opts = ort.SessionOptions()
+    sess_opts.intra_op_num_threads = 4
+    sess_opts.inter_op_num_threads = 1
+    return ort.InferenceSession(
+        str(onnx_path),
+        sess_options=sess_opts,
+        providers=["CPUExecutionProvider"],
+    )
+
+
 def inpaint_segment_with_lama(
     paths: AppPaths,
     src_mp4: Path,
@@ -292,90 +319,80 @@ def inpaint_segment_with_lama(
     *,
     boxes: list[dict[str, float]],
     work_dir: Path,
+    lama_session: Any | None = None,
 ) -> bool:
     """Inpaints subtitle bounding boxes on `src_mp4` using `lama_fp32.onnx` (`Carve/LaMa-ONNX`) on CPU."""
-    lama_info = get_local_model(paths, "paddle_lama_inpaint")
-    if not (lama_info and lama_info.get("status") == "ready" and lama_info.get("installed_on_disk")):
-        return False
     if not boxes:
         return False
 
     try:
         import cv2
-        import onnxruntime as ort
     except Exception:
         return False
 
-    onnx_path = Path(str(lama_info["local_path"]))
-    if onnx_path.is_dir():
-        onnx_path = next(onnx_path.glob("*.onnx"))
+    own_session = lama_session is None
+    sess = lama_session if lama_session is not None else create_lama_session(paths)
+    if sess is None:
+        return False
 
     cap = cv2.VideoCapture(str(src_mp4))
     if not cap.isOpened():
+        if own_session:
+            del sess
+            gc.collect()
         return False
-
-    width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
-    height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
-    fps = float(cap.get(cv2.CAP_PROP_FPS) or 30.0)
-    if width < 32 or height < 32:
-        cap.release()
-        return False
-
-    # Build full-frame mask & crop ROI with generous context around union box
-    full_mask = np.zeros((height, width), dtype=np.uint8)
-    for b in boxes:
-        x1 = max(0, int(width * float(b.get("x", 0.06))))
-        y1 = max(0, int(height * float(b.get("y", 0.74))))
-        x2 = min(width, x1 + max(16, int(width * float(b.get("w", 0.88)))))
-        y2 = min(height, y1 + max(16, int(height * float(b.get("h", 0.16)))))
-        full_mask[y1:y2, x1:x2] = 255
-
-    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
-    full_mask = cv2.dilate(full_mask, kernel, iterations=1)
-    ys, xs = np.nonzero(full_mask)
-    if ys.size == 0:
-        cap.release()
-        return False
-
-    ctx_pad = max(32, int(0.08 * max(width, height)))
-    rx1 = max(0, int(xs.min()) - ctx_pad)
-    ry1 = max(0, int(ys.min()) - ctx_pad)
-    rx2 = min(width, int(xs.max()) + ctx_pad)
-    ry2 = min(height, int(ys.max()) + ctx_pad)
-    rw, rh = rx2 - rx1, ry2 - ry1
-
-    roi_mask = full_mask[ry1:ry2, rx1:rx2]
-    mask_512 = (cv2.resize(roi_mask, (512, 512), interpolation=cv2.INTER_NEAREST) > 127).astype(np.float32)[
-        None, None, :, :
-    ]
-    soft_alpha = (cv2.GaussianBlur(roi_mask.astype(np.float32) / 255.0, (11, 11), 0))[:, :, None]
 
     raw_avi = work_dir / f"_lama_{dst_mp4.stem}.avi"
-    writer = cv2.VideoWriter(
-        str(raw_avi),
-        cv2.VideoWriter_fourcc(*"MJPG"),
-        fps if 5.0 <= fps <= 120.0 else 30.0,
-        (width, height),
-    )
-    if not writer.isOpened():
-        cap.release()
-        return False
-
-    sess_opts = ort.SessionOptions()
-    sess_opts.intra_op_num_threads = 4
-    sess_opts.inter_op_num_threads = 1
-    sess = ort.InferenceSession(
-        str(onnx_path),
-        sess_options=sess_opts,
-        providers=["CPUExecutionProvider"],
-    )
-
-    last_patch_bgr: np.ndarray | None = None
+    writer: Any | None = None
     frame_idx = 0
-    # Run ONNX every 3rd frame (10 Hz on 30fps video) and reuse smooth patch on intermediate frames for CPU speed
-    key_step = 3
-
     try:
+        width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
+        height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
+        fps = float(cap.get(cv2.CAP_PROP_FPS) or 30.0)
+        if width < 32 or height < 32:
+            return False
+
+        # Build full-frame mask & crop ROI with generous context around union box
+        full_mask = np.zeros((height, width), dtype=np.uint8)
+        for b in boxes:
+            x1 = max(0, int(width * float(b.get("x", 0.06))))
+            y1 = max(0, int(height * float(b.get("y", 0.74))))
+            x2 = min(width, x1 + max(16, int(width * float(b.get("w", 0.88)))))
+            y2 = min(height, y1 + max(16, int(height * float(b.get("h", 0.16)))))
+            full_mask[y1:y2, x1:x2] = 255
+
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+        full_mask = cv2.dilate(full_mask, kernel, iterations=1)
+        ys, xs = np.nonzero(full_mask)
+        if ys.size == 0:
+            return False
+
+        ctx_pad = max(32, int(0.08 * max(width, height)))
+        rx1 = max(0, int(xs.min()) - ctx_pad)
+        ry1 = max(0, int(ys.min()) - ctx_pad)
+        rx2 = min(width, int(xs.max()) + ctx_pad)
+        ry2 = min(height, int(ys.max()) + ctx_pad)
+        rw, rh = rx2 - rx1, ry2 - ry1
+
+        roi_mask = full_mask[ry1:ry2, rx1:rx2]
+        mask_512 = (cv2.resize(roi_mask, (512, 512), interpolation=cv2.INTER_NEAREST) > 127).astype(np.float32)[
+            None, None, :, :
+        ]
+        soft_alpha = (cv2.GaussianBlur(roi_mask.astype(np.float32) / 255.0, (11, 11), 0))[:, :, None]
+
+        writer = cv2.VideoWriter(
+            str(raw_avi),
+            cv2.VideoWriter_fourcc(*"MJPG"),
+            fps if 5.0 <= fps <= 120.0 else 30.0,
+            (width, height),
+        )
+        if not writer.isOpened():
+            return False
+
+        last_patch_bgr: np.ndarray | None = None
+        # Run ONNX every 3rd frame (10 Hz on 30fps video) and reuse smooth patch on intermediate frames for CPU speed
+        key_step = 3
+
         while True:
             ok, frame_bgr = cap.read()
             if not ok or frame_bgr is None:
@@ -400,9 +417,11 @@ def inpaint_segment_with_lama(
             frame_idx += 1
     finally:
         cap.release()
-        writer.release()
-        del sess
-        gc.collect()
+        if writer is not None:
+            writer.release()
+        if own_session:
+            del sess
+            gc.collect()
 
     if frame_idx == 0 or not raw_avi.is_file():
         raw_avi.unlink(missing_ok=True)

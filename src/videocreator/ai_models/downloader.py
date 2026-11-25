@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import shutil
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
@@ -262,18 +263,26 @@ def install_local_model(
                 candidates.append(primary_url)
 
                 base_done = completed_bytes
+                last_state_pct = -1.0
+                last_state_ts = 0.0
 
                 def _progress_cb(
                     cur_written: int, cur_total: int, _base: int = base_done, _idx: int = idx
                 ) -> None:
+                    nonlocal last_state_pct, last_state_ts
                     denom = total_catalog_bytes if total_catalog_bytes > 0 else max(1, cur_total)
                     pct_raw = (
                         (_base + cur_written) / denom
                         if denom > 0
                         else (_idx + 0.5) / len(files_spec)
                     )
-                    pct = min(0.92, max(0.05, pct_raw * 0.92))
-                    set_model_state(paths, model_id, status="downloading", progress=round(pct, 3))
+                    pct = round(min(0.92, max(0.05, pct_raw * 0.92)), 3)
+                    now_m = time.monotonic()
+                    if (pct - last_state_pct) < 0.01 and (now_m - last_state_ts) < 1.0:
+                        return
+                    last_state_pct = pct
+                    last_state_ts = now_m
+                    set_model_state(paths, model_id, status="downloading", progress=pct)
 
                 dl_path, f_digest = download_file_verified(
                     model_id=model_id,

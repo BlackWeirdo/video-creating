@@ -17,6 +17,7 @@ from videocreator.db_rows import file_media_url
 from videocreator.jsonutil import loads_or, parse_int_list, parse_str_list
 from videocreator.paths import AppPaths
 from videocreator.pipeline.footage_import import ALLOWED_VIDEO_EXTENSIONS, import_footage_file
+from videocreator.pipeline.probe import ProbeError
 from videocreator.products import product_name_map
 
 router = APIRouter()
@@ -143,7 +144,7 @@ async def api_v1_upload_footage(
             workspace_id=ws_id,
             actor="api",
         )
-    except ValueError as exc:
+    except (ValueError, ProbeError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     finally:
         tmp_path.unlink(missing_ok=True)
@@ -178,7 +179,7 @@ async def api_v1_import_local_footage(
             workspace_id=ws_id,
             actor="api",
         )
-    except ValueError as exc:
+    except (ValueError, ProbeError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     row = query_one(paths.db_file, "SELECT * FROM footage WHERE id = ?", (fid,))
     assert row is not None

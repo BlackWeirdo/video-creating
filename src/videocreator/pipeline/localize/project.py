@@ -9,6 +9,7 @@ from videocreator.db import get_conn, query_all, query_one, record_audit
 from videocreator.db_rows import hydrate_row
 from videocreator.jsonutil import loads_or
 from videocreator.paths import AppPaths
+from videocreator.safe_paths import resolve_within
 from videocreator.trends.download import fetch_reference_video
 from videocreator.tts.syllables import count_syllables, max_syllables_for_duration
 from videocreator.workspaces import require_workspace
@@ -350,9 +351,7 @@ def update_localize_project(
 def resolve_source_media(paths: AppPaths, proj: dict[str, Any]) -> Path:
     src_rel = str(proj.get("source_media_path") or "").strip()
     if src_rel:
-        cand = Path(src_rel)
-        if not cand.is_absolute():
-            cand = paths.media_dir / src_rel
+        cand = resolve_within(paths.media_dir, src_rel)
         if cand.exists():
             return cand
 
@@ -364,7 +363,7 @@ def resolve_source_media(paths: AppPaths, proj: dict[str, Any]) -> Path:
             (int(vid_id),),
         )
         if v_row and v_row.get("output_path"):
-            p = paths.media_dir / str(v_row["output_path"])
+            p = resolve_within(paths.media_dir, str(v_row["output_path"]))
             if p.exists():
                 return p
 
@@ -376,7 +375,7 @@ def resolve_source_media(paths: AppPaths, proj: dict[str, Any]) -> Path:
             (int(trend_id),),
         )
         if ref_row and ref_row.get("path"):
-            p = paths.media_dir / str(ref_row["path"])
+            p = resolve_within(paths.media_dir, str(ref_row["path"]))
             if p.exists():
                 return p
         dl = fetch_reference_video(paths, int(trend_id), ignore_daily_cap=True)

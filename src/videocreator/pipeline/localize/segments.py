@@ -83,6 +83,7 @@ def cut_localized_segment(
     anti_dup: dict[str, Any],
     mode: str,
     work_dir: Path,
+    lama_session: Any | None = None,
 ) -> bool:
     """Cut & process hardsubs on a single segment. Return `True` if LaMa ONNX ran."""
     anti_steps = anti_dup_filter_steps(anti_dup, mode)
@@ -134,6 +135,7 @@ def cut_localized_segment(
                 inpainted_clip,
                 boxes=active_boxes,
                 work_dir=work_dir,
+                lama_session=lama_session,
             )
             raw_clip.unlink(missing_ok=True)
             if ok_lama and inpainted_clip.is_file():

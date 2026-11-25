@@ -1,6 +1,8 @@
 """Workspace Multi-Track Timeline Editor & Media Library endpoints for `/api/v1`."""
 from __future__ import annotations
 
+import asyncio
+import json
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -129,7 +131,7 @@ async def api_v1_render_editor_project(
             conn.execute(
                 "UPDATE editor_projects SET tracks_json = ?, status = 'rendering', error = NULL WHERE id = ?",
                 (
-                    __import__("json").dumps(tracks, ensure_ascii=False),
+                    json.dumps(tracks, ensure_ascii=False),
                     int(project_id),
                 ),
             )
@@ -144,7 +146,9 @@ async def api_v1_render_editor_project(
             status_code=202,
         )
     try:
-        done = render_editor_project(paths, project_id, style_preset=payload.style_preset)
+        done = await asyncio.to_thread(
+            render_editor_project, paths, project_id, style_preset=payload.style_preset
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except FileNotFoundError as exc:

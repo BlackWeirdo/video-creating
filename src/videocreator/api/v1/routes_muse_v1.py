@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
@@ -9,6 +10,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from videocreator.ai.budget import budget_day
+from videocreator.api.v1.uploads import read_upload_bytes_checked
 from videocreator.api.v1.deps import resolve_workspace_id
 from videocreator.config import load_settings
 from videocreator.db import query_one
@@ -36,24 +38,15 @@ from videocreator.muse_gateway.store import (
     create_muse_task,
     get_muse_task,
     list_muse_tasks,
-    update_muse_task,
+    update_muse_task_if_status,
 )
-from videocreator.muse_gateway.storyboard import (
-    assemble_storyboard,
-    create_storyboard,
-    delete_storyboard,
-    get_storyboard,
-    list_storyboards,
-    regenerate_storyboard_segment,
-    start_storyboard_generation,
-    update_storyboard,
-)
-from videocreator.muse_gateway.studio_bridge import create_trend_motion_remix_task
 from videocreator.paths import AppPaths
 from videocreator.secrets_store import SecretsStore
 from videocreator.timeutil import utc_now_iso
 
 router = APIRouter()
+logger = logging.getLogger("videocreator.api.muse")
+MAX_MUSE_REF_UPLOAD_BYTES = 20 * 1024 * 1024
 
 
 def map_muse_http_error(exc: Exception) -> HTTPException:
@@ -74,7 +67,8 @@ def map_muse_http_error(exc: Exception) -> HTTPException:
         return HTTPException(status_code=400, detail=str(exc))
     if isinstance(exc, MuseGatewayError):
         return HTTPException(status_code=502, detail=str(exc))
-    return HTTPException(status_code=500, detail=str(exc))
+    logger.exception("Unhandled Muse API error")
+    return HTTPException(status_code=500, detail="Lỗi nội bộ khi xử lý yêu cầu Muse Gateway")
 
 
 class MusePairBody(BaseModel):
@@ -105,36 +99,6 @@ class MuseTaskContinueBody(BaseModel):
     prompt: str
     duration: int | None = None
     ratio: str | None = None
-
-
-class MuseTrendRemixBody(BaseModel):
-    workspace_id: int | None = None
-    prompt: str = ""
-    rights_confirmed: bool = False
-    duration_sec: int = 10
-    ratio: str = "9:16"
-
-
-class MuseStoryboardCreateBody(BaseModel):
-    workspace_id: int | None = None
-    title: str
-    segments: list[dict[str, Any]]
-    ratio: str = "9:16"
-    model: str | None = None
-    continuity: bool = True
-    narration: dict[str, Any] = Field(default_factory=dict)
-    style_preset: str = "tiktok_karaoke"
-    shared_refs: list[dict[str, Any]] = Field(default_factory=list)
-
-
-class MuseStoryboardPatchBody(BaseModel):
-    title: str | None = None
-    style_preset: str | None = None
-    narration: dict[str, Any] | None = None
-
-
-class MuseSegmentRegenBody(BaseModel):
-    prompt: str | None = None
 
 
 def _collect_muse_status(paths: AppPaths, workspace_id: int | None) -> dict[str, Any]:
@@ -393,6 +357,12 @@ async def api_v1_muse_cancel_task(request: Request, task_id: int) -> JSONRespons
     row = get_muse_task(paths.db_file, task_id)
     if row is None:
         raise HTTPException(status_code=404, detail=f"Muse task #{task_id} not found")
+    cancellable = ("pending", "submitted", "waiting_quota")
+    if row["status"] not in cancellable:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Không thể hủy Muse task #{task_id} ở trạng thái '{row['status']}'",
+        )
 
     warning = ""
     if row["status"] == "submitted" and row.get("gateway_task_id"):
@@ -408,9 +378,20 @@ async def api_v1_muse_cancel_task(request: Request, task_id: int) -> JSONRespons
 
         await asyncio.to_thread(_cancel_remote)
 
-    updated = update_muse_task(
-        paths.db_file, task_id, status="cancelled", finished_at=utc_now_iso()
+    updated = update_muse_task_if_status(
+        paths.db_file,
+        task_id,
+        cancellable,
+        status="cancelled",
+        finished_at=utc_now_iso(),
     )
+    if updated is None:
+        fresh = get_muse_task(paths.db_file, task_id)
+        cur_st = fresh["status"] if fresh else "unknown"
+        raise HTTPException(
+            status_code=409,
+            detail=f"Muse task #{task_id} đã chuyển sang trạng thái '{cur_st}' và không thể hủy",
+        )
     return JSONResponse({"task": updated, "warning": warning})
 
 
@@ -420,9 +401,16 @@ async def api_v1_muse_retry_task(request: Request, task_id: int) -> JSONResponse
     row = get_muse_task(paths.db_file, task_id)
     if row is None:
         raise HTTPException(status_code=404, detail=f"Muse task #{task_id} not found")
-    updated = update_muse_task(
+    retryable = ("failed", "cancelled", "waiting_quota")
+    if row["status"] not in retryable:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Chỉ có thể thử lại Muse task ở trạng thái failed/cancelled/waiting_quota (hiện tại: '{row['status']}')",
+        )
+    updated = update_muse_task_if_status(
         paths.db_file,
         task_id,
+        retryable,
         status="pending",
         attempt=int(row.get("attempt") or 0) + 1,
         gateway_task_id=None,
@@ -431,6 +419,11 @@ async def api_v1_muse_retry_task(request: Request, task_id: int) -> JSONResponse
         retry_after=None,
         finished_at=None,
     )
+    if updated is None:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Muse task #{task_id} đã thay đổi trạng thái và không thể thử lại",
+        )
     return JSONResponse({"task": updated})
 
 
@@ -509,7 +502,7 @@ async def api_v1_muse_upload_ref(
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     ws_id = resolve_workspace_id(paths.db_file, workspace_id)
-    raw = await file.read()
+    raw, _ = await read_upload_bytes_checked(file, max_bytes=MAX_MUSE_REF_UPLOAD_BYTES)
     try:
         res = await asyncio.to_thread(
             stage_uploaded_muse_ref,
@@ -519,125 +512,5 @@ async def api_v1_muse_upload_ref(
             workspace_id=ws_id,
         )
         return JSONResponse(res, status_code=201)
-    except Exception as exc:
-        raise map_muse_http_error(exc) from exc
-
-
-@router.post("/muse/trends/{trend_id}/remix", status_code=201)
-async def api_v1_muse_trend_remix(
-    request: Request, trend_id: int, body: MuseTrendRemixBody
-) -> JSONResponse:
-    paths: AppPaths = request.app.state.paths
-    ws_id = resolve_workspace_id(paths.db_file, body.workspace_id)
-    try:
-        task = await asyncio.to_thread(
-            create_trend_motion_remix_task,
-            paths,
-            workspace_id=ws_id,
-            trend_id=trend_id,
-            prompt=body.prompt,
-            rights_confirmed=body.rights_confirmed,
-            duration_sec=body.duration_sec,
-            ratio=body.ratio,
-        )
-        return JSONResponse({"task": task}, status_code=201)
-    except Exception as exc:
-        raise map_muse_http_error(exc) from exc
-
-
-@router.get("/muse/storyboards")
-async def api_v1_muse_list_storyboards(
-    request: Request, workspace_id: int | None = Query(default=None)
-) -> JSONResponse:
-    paths: AppPaths = request.app.state.paths
-    ws_id = resolve_workspace_id(paths.db_file, workspace_id)
-    return JSONResponse({"storyboards": list_storyboards(paths.db_file, workspace_id=ws_id)})
-
-
-@router.post("/muse/storyboards", status_code=201)
-async def api_v1_muse_create_storyboard(
-    request: Request, body: MuseStoryboardCreateBody
-) -> JSONResponse:
-    paths: AppPaths = request.app.state.paths
-    ws_id = resolve_workspace_id(paths.db_file, body.workspace_id)
-    try:
-        sb = create_storyboard(
-            paths,
-            workspace_id=ws_id,
-            title=body.title,
-            segments=body.segments,
-            ratio=body.ratio,
-            model=body.model,
-            continuity=body.continuity,
-            narration=body.narration,
-            style_preset=body.style_preset,
-            shared_refs=body.shared_refs,
-        )
-        return JSONResponse({"storyboard": sb}, status_code=201)
-    except Exception as exc:
-        raise map_muse_http_error(exc) from exc
-
-
-@router.get("/muse/storyboards/{sb_id}")
-async def api_v1_muse_get_storyboard(request: Request, sb_id: int) -> JSONResponse:
-    paths: AppPaths = request.app.state.paths
-    sb = get_storyboard(paths.db_file, sb_id)
-    if sb is None:
-        raise HTTPException(status_code=404, detail=f"Storyboard #{sb_id} not found")
-    return JSONResponse({"storyboard": sb})
-
-
-@router.patch("/muse/storyboards/{sb_id}")
-async def api_v1_muse_patch_storyboard(
-    request: Request, sb_id: int, body: MuseStoryboardPatchBody
-) -> JSONResponse:
-    paths: AppPaths = request.app.state.paths
-    sb = update_storyboard(
-        paths, sb_id, title=body.title, style_preset=body.style_preset, narration=body.narration
-    )
-    if sb is None:
-        raise HTTPException(status_code=404, detail=f"Storyboard #{sb_id} not found")
-    return JSONResponse({"storyboard": sb})
-
-
-@router.delete("/muse/storyboards/{sb_id}")
-async def api_v1_muse_delete_storyboard(request: Request, sb_id: int) -> JSONResponse:
-    paths: AppPaths = request.app.state.paths
-    if not delete_storyboard(paths.db_file, sb_id):
-        raise HTTPException(status_code=404, detail=f"Storyboard #{sb_id} not found")
-    return JSONResponse({"deleted": True})
-
-
-@router.post("/muse/storyboards/{sb_id}/generate")
-async def api_v1_muse_generate_storyboard(request: Request, sb_id: int) -> JSONResponse:
-    paths: AppPaths = request.app.state.paths
-    try:
-        sb = await asyncio.to_thread(start_storyboard_generation, paths, sb_id)
-        return JSONResponse({"storyboard": sb})
-    except Exception as exc:
-        raise map_muse_http_error(exc) from exc
-
-
-@router.post("/muse/storyboards/{sb_id}/assemble")
-async def api_v1_muse_assemble_storyboard(request: Request, sb_id: int) -> JSONResponse:
-    paths: AppPaths = request.app.state.paths
-    try:
-        sb = await asyncio.to_thread(assemble_storyboard, paths, sb_id)
-        return JSONResponse({"storyboard": sb})
-    except Exception as exc:
-        raise map_muse_http_error(exc) from exc
-
-
-@router.post("/muse/storyboards/{sb_id}/segments/{seg_idx}/regenerate")
-async def api_v1_muse_regen_storyboard_segment(
-    request: Request, sb_id: int, seg_idx: int, body: MuseSegmentRegenBody | None = None
-) -> JSONResponse:
-    paths: AppPaths = request.app.state.paths
-    payload = body or MuseSegmentRegenBody()
-    try:
-        sb = await asyncio.to_thread(
-            regenerate_storyboard_segment, paths, sb_id, seg_idx, prompt=payload.prompt
-        )
-        return JSONResponse({"storyboard": sb})
     except Exception as exc:
         raise map_muse_http_error(exc) from exc

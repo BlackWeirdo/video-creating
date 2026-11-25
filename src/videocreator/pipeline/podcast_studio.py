@@ -1,6 +1,7 @@
 """Podcast Audio-Spectrum Studio CRUD and episode render orchestration (Stage R4)."""
 from __future__ import annotations
 
+import gc
 import json
 import logging
 import shutil
@@ -12,10 +13,7 @@ from videocreator.db import get_conn, query_all, query_one, record_audit
 from videocreator.db_rows import hydrate_row
 from videocreator.job_store import report_active_job_progress
 from videocreator.paths import AppPaths
-from videocreator.pipeline.assembly import (
-    concat_podcast_turns_padded,
-    save_render_cache,
-)
+from videocreator.pipeline.assembly import concat_podcast_turns_padded
 from videocreator.pipeline.compute_job import run_studio_project_job
 from videocreator.pipeline.export import resolve_canvas_dimensions
 from videocreator.pipeline.podcast_visuals import (
@@ -24,9 +22,13 @@ from videocreator.pipeline.podcast_visuals import (
     render_podcast_visual_mp4,
 )
 from videocreator.pipeline.probe import probe_duration
-from videocreator.pipeline.render import finalize_master_export
+from videocreator.pipeline.studio_publish import (
+    finalize_and_record_studio_video,
+    mark_studio_video_failed,
+)
 from videocreator.pipeline.styles import resolve_style_preset
 from videocreator.pipeline.subtitles import SubtitleEvent
+from videocreator.safe_paths import resolve_within
 from videocreator.state import transition
 from videocreator.tts import synthesize_with_local_fallback
 from videocreator.workspaces import require_workspace
@@ -175,9 +177,7 @@ def _build_podcast_speech_track(
 
     audio_rel = str(proj.get("audio_source_path") or "").strip().lstrip("/")
     if audio_rel:
-        src_audio = (
-            Path(audio_rel) if Path(audio_rel).is_absolute() else (paths.media_dir / audio_rel)
-        )
+        src_audio = resolve_within(paths.media_dir, audio_rel)
         if not src_audio.is_file():
             raise FileNotFoundError(f"Podcast audio missing: {src_audio}")
         _, sub_events, turn_windows, _ = concat_podcast_turns_padded(
@@ -189,42 +189,54 @@ def _build_podcast_speech_track(
     turns = list(proj.get("dialogue") or [])
     total_turns = max(1, len(turns))
     turn_wavs: list[tuple[Path, str, str, str]] = []
-    for idx, turn in enumerate(turns):
-        txt = str(turn.get("text") or "").strip()
-        if not txt:
-            continue
-        speaker = str(
-            turn.get("speaker") or (host_a_name if idx % 2 == 0 else host_b_name)
-        ).strip()
-        report_active_job_progress(
-            0.10 + 0.45 * (idx / total_turns),
-            f"Đang tổng hợp giọng lượt {idx + 1}/{total_turns} ({speaker})...",
-        )
-        if (
-            speaker.lower() == host_b_name.lower()
-            and host_b_name.lower() != host_a_name.lower()
-        ):
-            slot = "B"
-        elif (
-            speaker.lower() == host_a_name.lower()
-            and host_b_name.lower() != host_a_name.lower()
-        ):
-            slot = "A"
-        else:
-            slot = "A" if idx % 2 == 0 else "B"
-        default_v = str(proj["host_a_voice"] if slot == "A" else proj["host_b_voice"])
-        voice = str(turn.get("voice") or default_v).strip()
-        est_dur = max(2.2, len(txt.split()) * 0.35)
-        wav_p = synthesize_with_local_fallback(
-            paths,
-            lines=[(txt, est_dur)],
-            lang=legacy_lang,
-            voice=voice,
-            work_dir=work_dir / f"turn_{idx:02d}",
-            tts_provider=tts_provider,
-            used_providers_out=used_tts_providers,
-        )
-        turn_wavs.append((wav_p, speaker, txt, slot))
+    tts_cache: dict[str, Any] = {}
+    try:
+        for idx, turn in enumerate(turns):
+            txt = str(turn.get("text") or "").strip()
+            if not txt:
+                continue
+            speaker = str(
+                turn.get("speaker") or (host_a_name if idx % 2 == 0 else host_b_name)
+            ).strip()
+            report_active_job_progress(
+                0.10 + 0.45 * (idx / total_turns),
+                f"Đang tổng hợp giọng lượt {idx + 1}/{total_turns} ({speaker})...",
+            )
+            if (
+                speaker.lower() == host_b_name.lower()
+                and host_b_name.lower() != host_a_name.lower()
+            ):
+                slot = "B"
+            elif (
+                speaker.lower() == host_a_name.lower()
+                and host_b_name.lower() != host_a_name.lower()
+            ):
+                slot = "A"
+            else:
+                slot = "A" if idx % 2 == 0 else "B"
+            default_v = str(proj["host_a_voice"] if slot == "A" else proj["host_b_voice"])
+            voice = str(turn.get("voice") or default_v).strip()
+            est_dur = max(2.2, len(txt.split()) * 0.35)
+            wav_p = synthesize_with_local_fallback(
+                paths,
+                lines=[(txt, est_dur)],
+                lang=legacy_lang,
+                voice=voice,
+                work_dir=work_dir / f"turn_{idx:02d}",
+                tts_provider=tts_provider,
+                used_providers_out=used_tts_providers,
+                tts_cache=tts_cache,
+            )
+            turn_wavs.append((wav_p, speaker, txt, slot))
+    finally:
+        vn = tts_cache.pop("vieneu", None)
+        if vn is not None:
+            try:
+                vn.close()
+            except Exception:
+                pass
+            del vn
+            gc.collect()
 
     if not turn_wavs:
         raise ValueError("Không có lượt hội thoại hợp lệ để dựng Podcast")
@@ -265,6 +277,7 @@ def render_podcast_project(
             (int(project_id),),
         )
 
+    video_id: int | None = None
     try:
         speech_wav, sub_events, turn_windows, used_tts_providers = _build_podcast_speech_track(
             paths,
@@ -296,8 +309,8 @@ def render_podcast_project(
             hex_col=hex_col,
             host_a_name=str(proj.get("host_a_name") or "Host A").strip(),
             host_b_name=str(proj.get("host_b_name") or "Host B").strip(),
-            av_a_file=(paths.media_dir / av_a_rel) if av_a_rel else None,
-            av_b_file=(paths.media_dir / av_b_rel) if av_b_rel else None,
+            av_a_file=resolve_within(paths.media_dir, av_a_rel) if av_a_rel else None,
+            av_b_file=resolve_within(paths.media_dir, av_b_rel) if av_b_rel else None,
             turn_windows=turn_windows,
         )
 
@@ -337,7 +350,7 @@ def render_podcast_project(
 
         transition(paths.db_file, video_id, "rendering", expected_from="planned")
         report_active_job_progress(0.84, "Đang chuẩn hóa âm lượng -14 LUFS & kiểm định QC...")
-        rel_out, rel_cover, actual_dur, preflight_map, qc_report = finalize_master_export(
+        rel_out, _, _, _, _, _ = finalize_and_record_studio_video(
             paths,
             video_id=video_id,
             cut_mp4=visual_mp4,
@@ -347,41 +360,12 @@ def render_podcast_project(
             aspect_ratio=ratio,
             voice_path=speech_wav,
             mix_source_audio=False,
+            passed_score=8.7,
+            failed_score=5.0,
+            move_to_pending_approval=True,
         )
-        render_cache = save_render_cache(
-            paths,
-            video_id=video_id,
-            cut_mp4=visual_mp4,
-            voice_path=speech_wav,
-            sub_events=sub_events,
-            cut_times_s=[],
-            music_asset_id=None,
-            aspect_ratio=ratio,
-            mix_source_audio=False,
-        )
-        transition(paths.db_file, video_id, "rendered", expected_from="rendering")
-        transition(paths.db_file, video_id, "pending_approval", expected_from="rendered")
 
         with get_conn(paths.db_file) as conn:
-            conn.execute(
-                """
-                UPDATE videos
-                SET output_path = ?, cover_path = ?, duration_s = ?,
-                    preflight_json = ?, qc_json = ?, render_cache_json = ?,
-                    quality_score = ?, error = NULL
-                WHERE id = ?
-                """,
-                (
-                    rel_out,
-                    rel_cover,
-                    round(actual_dur, 3),
-                    json.dumps(preflight_map, ensure_ascii=False),
-                    json.dumps(qc_report, ensure_ascii=False),
-                    json.dumps(render_cache, ensure_ascii=False),
-                    8.7 if qc_report.get("passed") else 5.0,
-                    video_id,
-                ),
-            )
             conn.execute(
                 """
                 UPDATE podcast_projects
@@ -406,6 +390,7 @@ def render_podcast_project(
         assert done is not None
         return done
     except Exception as exc:
+        mark_studio_video_failed(paths.db_file, video_id, exc)
         with get_conn(paths.db_file) as conn:
             conn.execute(
                 "UPDATE podcast_projects SET status = 'failed', error = ? WHERE id = ?",

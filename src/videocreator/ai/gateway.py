@@ -124,15 +124,19 @@ class GatewayVideoGenProvider:
             out_path = self.work_dir / f"gateway_{self.model_key}_{int(time.time() * 1000)}.mp4"
             if hasattr(client, "stream"):
                 total = 0
+                oversized = False
                 with client.stream("GET", str(video_url)) as dl_resp:
                     dl_resp.raise_for_status()
                     with out_path.open("wb") as fh:
                         for chunk in dl_resp.iter_bytes():
                             total += len(chunk)
                             if total > MAX_GATEWAY_VIDEO_BYTES:
-                                out_path.unlink(missing_ok=True)
-                                raise RuntimeError("Gateway video exceeds maximum allowed size")
+                                oversized = True
+                                break
                             fh.write(chunk)
+                if oversized:
+                    out_path.unlink(missing_ok=True)
+                    raise RuntimeError("Gateway video exceeds maximum allowed size")
             else:
                 dl_resp = client.get(str(video_url))
                 dl_resp.raise_for_status()

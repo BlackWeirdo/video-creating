@@ -104,7 +104,7 @@ def _read_optional(path: Path, max_chars: int = 24000) -> str:
 
 def _write_plan_from_schema(session_dir: Path, plan_obj: StudioPlanGenSchema) -> None:
     payload: dict[str, Any] = {
-        "title": plan_obj.title.strip() or "Video trang sức bạc",
+        "title": plan_obj.title.strip() or "Video ngắn Studio",
         "formula": plan_obj.formula.strip() or "trend-studio",
         "scenes": [s.model_dump() for s in plan_obj.scenes],
     }

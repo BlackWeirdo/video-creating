@@ -5,12 +5,14 @@ import asyncio
 import gc
 import inspect
 import logging
+import threading
+import time
 import traceback
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from videocreator.db import get_conn
+from videocreator.db import get_conn, get_write_conn
 from videocreator.job_store import (
     VALID_LANES,
     bind_active_job_context,
@@ -18,6 +20,7 @@ from videocreator.job_store import (
     complete_job,
     is_queue_paused,
     recover_interrupted_jobs,
+    requeue_gracefully_stopped_jobs,
     reset_active_job_context,
     set_queue_paused,
     update_job_progress,
@@ -26,6 +29,42 @@ from videocreator.job_store import (
 from videocreator.workspaces import DEFAULT_WORKSPACE_ID, require_workspace
 
 logger = logging.getLogger("videocreator.jobs")
+
+_WAKE_LOCK = threading.Lock()
+_WAKE_LISTENERS: dict[Path, list[tuple[asyncio.AbstractEventLoop, asyncio.Event]]] = {}
+_QUOTA_WAKE_INTERVAL_S = 30.0
+
+
+def _register_wake_event(db_file: Path, loop: asyncio.AbstractEventLoop, ev: asyncio.Event) -> None:
+    key = db_file.resolve()
+    with _WAKE_LOCK:
+        _WAKE_LISTENERS.setdefault(key, []).append((loop, ev))
+
+
+def _unregister_wake_event(db_file: Path, ev: asyncio.Event) -> None:
+    key = db_file.resolve()
+    with _WAKE_LOCK:
+        items = _WAKE_LISTENERS.get(key)
+        if not items:
+            return
+        remaining = [(lp, e) for lp, e in items if e is not ev]
+        if remaining:
+            _WAKE_LISTENERS[key] = remaining
+        else:
+            _WAKE_LISTENERS.pop(key, None)
+
+
+def notify_job_queued(db_file: Path) -> None:
+    """Wakes any idle JobWorker loops watching `db_file` without polling delay."""
+    key = db_file.resolve()
+    with _WAKE_LOCK:
+        listeners = list(_WAKE_LISTENERS.get(key) or [])
+    for lp, ev in listeners:
+        try:
+            if not lp.is_closed():
+                lp.call_soon_threadsafe(ev.set)
+        except RuntimeError:
+            pass
 
 JobHandler = Callable[[int | None], Any]
 
@@ -129,6 +168,7 @@ def enqueue_job(
     lane: str | None = None,
     workspace_id: int = DEFAULT_WORKSPACE_ID,
     registry: JobRegistry = default_registry,
+    dedupe_active: bool = False,
 ) -> int:
     """Queues a job with priority and execution lane (`io` or `compute`)."""
     require_workspace(db_file, workspace_id)
@@ -140,15 +180,38 @@ def enqueue_job(
         if priority is not None
         else (PRIORITY_USER if kind in USER_FACING_KINDS else PRIORITY_BACKGROUND)
     )
-    with get_conn(db_file) as conn:
-        cur = conn.execute(
-            """
-            INSERT INTO jobs (kind, ref_id, status, priority, lane, workspace_id)
-            VALUES (?, ?, 'queued', ?, ?, ?)
-            """,
-            (kind, ref_id, prio, chosen_lane, int(workspace_id)),
-        )
-        return int(cur.lastrowid or 0)
+    if dedupe_active and ref_id is not None:
+        with get_write_conn(db_file) as conn:
+            existing = conn.execute(
+                """
+                SELECT id FROM jobs
+                WHERE kind = ? AND ref_id = ? AND status IN ('queued', 'running')
+                ORDER BY id DESC LIMIT 1
+                """,
+                (kind, int(ref_id)),
+            ).fetchone()
+            if existing is not None:
+                return int(existing["id"])
+            cur = conn.execute(
+                """
+                INSERT INTO jobs (kind, ref_id, status, priority, lane, workspace_id)
+                VALUES (?, ?, 'queued', ?, ?, ?)
+                """,
+                (kind, ref_id, prio, chosen_lane, int(workspace_id)),
+            )
+            job_id = int(cur.lastrowid or 0)
+    else:
+        with get_conn(db_file) as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO jobs (kind, ref_id, status, priority, lane, workspace_id)
+                VALUES (?, ?, 'queued', ?, ?, ?)
+                """,
+                (kind, ref_id, prio, chosen_lane, int(workspace_id)),
+            )
+            job_id = int(cur.lastrowid or 0)
+    notify_job_queued(db_file)
+    return job_id
 
 
 def get_job(db_file: Path, job_id: int) -> dict[str, Any] | None:
@@ -162,9 +225,10 @@ async def run_one_job(
     registry: JobRegistry = default_registry,
     *,
     lane: str | None = None,
+    active_job_ids: set[int] | None = None,
 ) -> bool:
-    """Claims and executes the next queued job (optionally filtered by lane)."""
-    job = claim_next_queued_job(db_file, lane=lane)
+    """Claims and executes the next queued job (optionally filtered by lane) without blocking the event loop."""
+    job = await asyncio.to_thread(claim_next_queued_job, db_file, lane=lane)
     if job is None:
         return False
 
@@ -175,7 +239,7 @@ async def run_one_job(
     if handler is None:
         msg = f"No handler registered for job kind '{kind}'"
         logger.error("Job %d failed: %s", job_id, msg)
-        complete_job(db_file, job_id, status="failed", error=msg)
+        await asyncio.to_thread(complete_job, db_file, job_id, status="failed", error=msg)
         return True
 
     logger.info(
@@ -185,24 +249,33 @@ async def run_one_job(
         job.get("lane", "io"),
         ref_id,
     )
+    if active_job_ids is not None:
+        active_job_ids.add(job_id)
     token = bind_active_job_context(db_file, job_id)
     try:
         if float(job.get("progress") or 0.0) <= 0.0 and not str(job.get("step") or "").strip():
-            update_job_progress(db_file, job_id, progress=0.05, step=f"Đang khởi chạy {kind}...")
+            await asyncio.to_thread(
+                update_job_progress, db_file, job_id, progress=0.05, step=f"Đang khởi chạy {kind}..."
+            )
         if inspect.iscoroutinefunction(handler):
             result = await handler(ref_id)
         else:
             result = await asyncio.to_thread(handler, ref_id)
         log_tail = str(result)[:2000] if isinstance(result, str) else None
-        complete_job(db_file, job_id, status="done", log_tail=log_tail)
+        await asyncio.to_thread(complete_job, db_file, job_id, status="done", log_tail=log_tail)
         logger.info("Finished job id=%d kind=%s", job_id, kind)
     except QuotaWaitRequested as exc:
         logger.warning("Job id=%d waiting for quota: %s", job_id, exc)
-        complete_job(db_file, job_id, status="waiting_quota", error=str(exc))
+        await asyncio.to_thread(complete_job, db_file, job_id, status="waiting_quota", error=str(exc))
+    except asyncio.CancelledError:
+        logger.info("Job id=%d cancelled during graceful shutdown; requeueing", job_id)
+        await asyncio.to_thread(requeue_gracefully_stopped_jobs, db_file, {job_id})
+        raise
     except Exception as exc:
         tb_tail = "".join(traceback.format_exception(exc))[-2000:]
         logger.error("Job id=%d kind=%s failed: %s", job_id, kind, exc)
-        complete_job(
+        await asyncio.to_thread(
+            complete_job,
             db_file,
             job_id,
             status="failed",
@@ -210,6 +283,8 @@ async def run_one_job(
             log_tail=tb_tail,
         )
     finally:
+        if active_job_ids is not None:
+            active_job_ids.discard(job_id)
         reset_active_job_context(token)
         if job.get("lane") == "compute":
             gc.collect()
@@ -236,8 +311,11 @@ class JobWorker:
         self.io_concurrency = int(io_concurrency)
         self.compute_concurrency = int(compute_concurrency)
         self._stop_event = asyncio.Event()
+        self._wake_event = asyncio.Event()
         self._tasks: list[asyncio.Task[None]] = []
         self._active_executions = 0
+        self._active_job_ids: set[int] = set()
+        self._last_quota_wake_monotonic = 0.0
 
     @property
     def active_executions(self) -> int:
@@ -262,12 +340,26 @@ class JobWorker:
 
     def resume(self) -> None:
         set_queue_paused(self.db_file, False)
+        notify_job_queued(self.db_file)
+
+    async def reconfigure(self, *, io_concurrency: int, compute_concurrency: int) -> None:
+        """Applies updated lane concurrency immediately if the worker is currently running."""
+        new_io = max(1, int(io_concurrency))
+        new_compute = max(1, int(compute_concurrency))
+        changed = new_io != self.io_concurrency or new_compute != self.compute_concurrency
+        self.io_concurrency = new_io
+        self.compute_concurrency = new_compute
+        if changed and any(not t.done() for t in self._tasks):
+            await self.stop()
+            self.start()
 
     def start(self) -> None:
         if any(not t.done() for t in self._tasks):
             return
         recover_interrupted_jobs(self.db_file)
         self._stop_event.clear()
+        self._wake_event.clear()
+        _register_wake_event(self.db_file, asyncio.get_running_loop(), self._wake_event)
         self._tasks = []
         for idx in range(self.io_concurrency):
             self._tasks.append(
@@ -286,6 +378,8 @@ class JobWorker:
 
     async def stop(self) -> None:
         self._stop_event.set()
+        self._wake_event.set()
+        _unregister_wake_event(self.db_file, self._wake_event)
         if not self._tasks:
             return
         try:
@@ -293,35 +387,56 @@ class JobWorker:
                 asyncio.gather(*self._tasks, return_exceptions=True), timeout=5.0
             )
         except asyncio.TimeoutError:
+            in_flight = set(self._active_job_ids)
             for task in self._tasks:
                 if not task.done():
                     task.cancel()
             await asyncio.gather(*self._tasks, return_exceptions=True)
+            if in_flight:
+                await asyncio.to_thread(requeue_gracefully_stopped_jobs, self.db_file, in_flight)
         self._tasks = []
 
     async def _lane_loop(self, lane: str, *, wake_quota: bool = False) -> None:
         while not self._stop_event.is_set():
             try:
                 if wake_quota:
-                    wake_expired_quota_jobs(self.db_file)
-                if not self.is_paused:
+                    now_m = time.monotonic()
+                    if now_m - self._last_quota_wake_monotonic >= _QUOTA_WAKE_INTERVAL_S:
+                        self._last_quota_wake_monotonic = now_m
+                        await asyncio.to_thread(wake_expired_quota_jobs, self.db_file)
+                paused = await asyncio.to_thread(is_queue_paused, self.db_file)
+                if not paused:
                     self._active_executions += 1
                     try:
                         processed = await run_one_job(
-                            self.db_file, self.registry, lane=lane
+                            self.db_file,
+                            self.registry,
+                            lane=lane,
+                            active_job_ids=self._active_job_ids,
                         )
                     finally:
                         self._active_executions = max(0, self._active_executions - 1)
                     if processed:
                         continue
+            except asyncio.CancelledError:
+                raise
             except Exception as exc:
                 logger.error("Unexpected worker loop error (lane=%s): %s", lane, exc, exc_info=True)
+            self._wake_event.clear()
+            stop_wait = asyncio.create_task(self._stop_event.wait())
+            wake_wait = asyncio.create_task(self._wake_event.wait())
             try:
-                await asyncio.wait_for(
-                    self._stop_event.wait(), timeout=self.poll_interval_s
+                _done, pending = await asyncio.wait(
+                    (stop_wait, wake_wait),
+                    timeout=max(self.poll_interval_s, 1.0),
+                    return_when=asyncio.FIRST_COMPLETED,
                 )
-            except asyncio.TimeoutError:
-                pass
+                for p in pending:
+                    p.cancel()
+            except asyncio.CancelledError:
+                stop_wait.cancel()
+                wake_wait.cancel()
+                raise
 
     def run_next_once(self, *, lane: str | None = None) -> bool:
         """Synchronous convenience wrapper for executing a single job tick in tests."""

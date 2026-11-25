@@ -253,24 +253,31 @@ def concat_podcast_turns_padded(
         out_wf.setframerate(sample_rate)
 
         for idx, (wav_path, speaker, text, host_slot) in enumerate(turn_tracks):
-            norm_wav = wav_path.with_name(f"{wav_path.stem}_48k.wav")
-            run_ffmpeg(
-                [
-                    "-i",
-                    str(wav_path.resolve()),
-                    "-ar",
-                    str(sample_rate),
-                    "-ac",
-                    "1",
-                    "-c:a",
-                    "pcm_s16le",
-                    str(norm_wav.resolve()),
-                ]
-            )
-            with wave.open(str(norm_wav), "rb") as in_wf:
-                frames = in_wf.readframes(in_wf.getnframes())
-                n_frames = len(frames) // 2
-                out_wf.writeframes(frames)
+            norm_wav = dest_wav.parent / f"_norm_{idx:03d}_{wav_path.stem}_48k.wav"
+            try:
+                run_ffmpeg(
+                    [
+                        "-i",
+                        str(wav_path.resolve()),
+                        "-ar",
+                        str(sample_rate),
+                        "-ac",
+                        "1",
+                        "-c:a",
+                        "pcm_s16le",
+                        str(norm_wav.resolve()),
+                    ]
+                )
+                n_frames = 0
+                with wave.open(str(norm_wav), "rb") as in_wf:
+                    while True:
+                        chunk = in_wf.readframes(65536)
+                        if not chunk:
+                            break
+                        out_wf.writeframes(chunk)
+                        n_frames += len(chunk) // 2
+            finally:
+                norm_wav.unlink(missing_ok=True)
 
             start_s = cursor_frames / sample_rate
             cursor_frames += n_frames

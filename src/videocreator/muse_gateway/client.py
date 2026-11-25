@@ -1,8 +1,12 @@
 """Synchronous HTTP client for Muse Gateway `/v1/*` public endpoints and safe media downloads."""
 from __future__ import annotations
 
+import atexit
+import re
+import threading
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -24,6 +28,38 @@ from videocreator.muse_gateway.security import (
 from videocreator.secrets_store import SecretsStore
 
 MAX_MUSE_MEDIA_DOWNLOAD_BYTES = 300 * 1024 * 1024  # 300 MB
+_SAFE_TASK_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
+_POOL_LOCK = threading.Lock()
+_SHARED_MUSE_CLIENT: httpx.Client | None = None
+
+
+def _get_shared_muse_client() -> httpx.Client:
+    global _SHARED_MUSE_CLIENT
+    with _POOL_LOCK:
+        if _SHARED_MUSE_CLIENT is None or _SHARED_MUSE_CLIENT.is_closed:
+            _SHARED_MUSE_CLIENT = httpx.Client(
+                trust_env=False,
+                limits=httpx.Limits(max_connections=32, max_keepalive_connections=16),
+            )
+        return _SHARED_MUSE_CLIENT
+
+
+def _close_shared_muse_client() -> None:
+    global _SHARED_MUSE_CLIENT
+    with _POOL_LOCK:
+        if _SHARED_MUSE_CLIENT is not None and not _SHARED_MUSE_CLIENT.is_closed:
+            _SHARED_MUSE_CLIENT.close()
+        _SHARED_MUSE_CLIENT = None
+
+
+atexit.register(_close_shared_muse_client)
+
+
+def _encode_task_id(gateway_task_id: str) -> str:
+    clean = (gateway_task_id or "").strip()
+    if not clean or ".." in clean or not _SAFE_TASK_ID_RE.match(clean):
+        raise MuseInputError("Invalid gateway_task_id")
+    return quote(clean, safe="")
 
 
 def _extract_error_message(resp: httpx.Response) -> str:
@@ -80,45 +116,38 @@ class MuseGatewayClient:
         timeout_s: float | None = None,
     ) -> httpx.Response:
         url = f"{self.base_url}{path}"
-        client = self._external_client
-        own = client is None
-        if client is None:
-            client = httpx.Client(timeout=timeout_s or self.timeout_s, trust_env=False)
+        client = self._external_client or _get_shared_muse_client()
         try:
-            try:
-                resp = client.request(
-                    method,
-                    url,
-                    headers=self._headers(include_auth=include_auth),
-                    json=json_body,
-                    timeout=timeout_s or self.timeout_s,
-                )
-            except httpx.RequestError as exc:
-                raise MuseUnavailable(f"Không kết nối được Muse Gateway ({self.base_url}): {exc}") from exc
+            resp = client.request(
+                method,
+                url,
+                headers=self._headers(include_auth=include_auth),
+                json=json_body,
+                timeout=timeout_s or self.timeout_s,
+            )
+        except httpx.RequestError as exc:
+            raise MuseUnavailable(f"Không kết nối được Muse Gateway ({self.base_url}): {exc}") from exc
 
-            if resp.status_code in (401, 403):
-                raise MuseAuthError(
-                    f"Muse Gateway từ chối xác thực ({resp.status_code}): {_extract_error_message(resp)}"
-                )
-            if resp.status_code == 429:
-                raise MuseQuotaWait(
-                    f"Muse Gateway giới hạn tần suất (429): {_extract_error_message(resp)}",
-                    retry_after_s=1800,
-                )
-            if resp.status_code == 400:
-                raise MuseInputError(_extract_error_message(resp))
-            if resp.status_code >= 500:
-                raise MuseUnavailable(
-                    f"Muse Gateway lỗi máy chủ ({resp.status_code}): {_extract_error_message(resp)}"
-                )
-            if resp.status_code >= 400:
-                raise MuseGatewayError(
-                    f"Muse Gateway HTTP {resp.status_code}: {_extract_error_message(resp)}"
-                )
-            return resp
-        finally:
-            if own:
-                client.close()
+        if resp.status_code in (401, 403):
+            raise MuseAuthError(
+                f"Muse Gateway từ chối xác thực ({resp.status_code}): {_extract_error_message(resp)}"
+            )
+        if resp.status_code == 429:
+            raise MuseQuotaWait(
+                f"Muse Gateway giới hạn tần suất (429): {_extract_error_message(resp)}",
+                retry_after_s=1800,
+            )
+        if resp.status_code == 400:
+            raise MuseInputError(_extract_error_message(resp))
+        if resp.status_code >= 500:
+            raise MuseUnavailable(
+                f"Muse Gateway lỗi máy chủ ({resp.status_code}): {_extract_error_message(resp)}"
+            )
+        if resp.status_code >= 400:
+            raise MuseGatewayError(
+                f"Muse Gateway HTTP {resp.status_code}: {_extract_error_message(resp)}"
+            )
+        return resp
 
     def health(self) -> dict[str, Any]:
         resp = self._request("GET", "/api/health", include_auth=False, timeout_s=8.0)
@@ -168,10 +197,8 @@ class MuseGatewayClient:
         return data
 
     def get_task(self, gateway_task_id: str) -> dict[str, Any]:
-        clean_id = (gateway_task_id or "").strip()
-        if not clean_id:
-            raise MuseInputError("gateway_task_id is required")
-        resp = self._request("GET", f"/v1/tasks/{clean_id}", timeout_s=20.0)
+        encoded_id = _encode_task_id(gateway_task_id)
+        resp = self._request("GET", f"/v1/tasks/{encoded_id}", timeout_s=20.0)
         data = resp.json()
         if not isinstance(data, dict):
             raise MuseGatewayError("Invalid task response")
@@ -186,7 +213,8 @@ class MuseGatewayClient:
 
     def cancel_task(self, gateway_task_id: str) -> dict[str, Any]:
         clean_id = (gateway_task_id or "").strip()
-        resp = self._request("DELETE", f"/v1/tasks/{clean_id}", timeout_s=15.0)
+        encoded_id = _encode_task_id(clean_id)
+        resp = self._request("DELETE", f"/v1/tasks/{encoded_id}", timeout_s=15.0)
         data = resp.json()
         return data if isinstance(data, dict) else {"id": clean_id, "status": "cancelled"}
 
@@ -278,37 +306,30 @@ class MuseGatewayClient:
         trusted_url = assert_trusted_media_url(media_url, self.base_url)
         dest_path.parent.mkdir(parents=True, exist_ok=True)
         tmp_part = dest_path.with_suffix(dest_path.suffix + ".part")
-        client = self._external_client
-        own = client is None
-        if client is None:
-            client = httpx.Client(timeout=120.0, trust_env=False)
+        client = self._external_client or _get_shared_muse_client()
         try:
-            try:
-                with client.stream(
-                    "GET", trusted_url, headers=self._headers(include_auth=False)
-                ) as resp:
-                    if resp.status_code >= 400:
-                        raise MuseGatewayError(
-                            f"Media download failed ({resp.status_code}) for {trusted_url}"
-                        )
-                    total = 0
-                    with tmp_part.open("wb") as fh:
-                        for chunk in resp.iter_bytes(chunk_size=256 * 1024):
-                            total += len(chunk)
-                            if total > max_bytes:
-                                raise MuseInputError(
-                                    f"Muse media file exceeds max size ({max_bytes} bytes)"
-                                )
-                            fh.write(chunk)
-            except httpx.RequestError as exc:
-                tmp_part.unlink(missing_ok=True)
-                raise MuseUnavailable(f"Lỗi tải media từ Muse Gateway: {exc}") from exc
-            except BaseException:
-                tmp_part.unlink(missing_ok=True)
-                raise
-        finally:
-            if own:
-                client.close()
+            with client.stream(
+                "GET", trusted_url, headers=self._headers(include_auth=False), timeout=120.0
+            ) as resp:
+                if resp.status_code >= 400:
+                    raise MuseGatewayError(
+                        f"Media download failed ({resp.status_code}) for {trusted_url}"
+                    )
+                total = 0
+                with tmp_part.open("wb") as fh:
+                    for chunk in resp.iter_bytes(chunk_size=256 * 1024):
+                        total += len(chunk)
+                        if total > max_bytes:
+                            raise MuseInputError(
+                                f"Muse media file exceeds max size ({max_bytes} bytes)"
+                            )
+                        fh.write(chunk)
+        except httpx.RequestError as exc:
+            tmp_part.unlink(missing_ok=True)
+            raise MuseUnavailable(f"Lỗi tải media từ Muse Gateway: {exc}") from exc
+        except BaseException:
+            tmp_part.unlink(missing_ok=True)
+            raise
         tmp_part.replace(dest_path)
         return dest_path
 

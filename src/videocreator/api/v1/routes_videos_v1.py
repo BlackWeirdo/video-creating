@@ -268,7 +268,12 @@ async def api_v1_render_video(
             }
         )
     job_id = enqueue_job(
-        paths.db_file, "render", ref_id=video_id, lane="compute", workspace_id=ws_id
+        paths.db_file,
+        "render",
+        ref_id=video_id,
+        lane="compute",
+        workspace_id=ws_id,
+        dedupe_active=True,
     )
     return JSONResponse({"mode": "queued", "job_id": job_id, "video_id": video_id})
 

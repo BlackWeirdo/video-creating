@@ -25,6 +25,7 @@ from videocreator.muse_gateway.errors import (
 from videocreator.muse_gateway.media_import import import_completed_muse_task
 from videocreator.muse_gateway.refs import resolve_task_refs_to_data_urls
 from videocreator.muse_gateway.store import (
+    claim_muse_task_for_import,
     list_tasks_by_status,
     select_fair_pending_tasks,
     update_muse_task,
@@ -260,7 +261,8 @@ def run_muse_dispatcher_tick(
                     continue
 
                 if rem_status == "succeeded":
-                    update_muse_task(paths.db_file, tid, status="importing")
+                    if not claim_muse_task_for_import(paths.db_file, tid):
+                        continue
                     try:
                         done = import_completed_muse_task(paths, client, row, rem)
                         completed_now += 1

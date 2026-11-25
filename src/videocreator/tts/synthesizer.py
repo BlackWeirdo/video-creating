@@ -30,6 +30,7 @@ def synthesize_speech_segments(
     max_atempo: float = 1.35,
     ref_audio: Path | None = None,
     paths: AppPaths | None = None,
+    tts_instance: Any | None = None,
 ) -> tuple[SynthesizedTrack, list[str]]:
     """Synthesizes continuous voice-over from `(text, shot_duration_s)` tuples and fits duration."""
     non_empty = [(t.strip(), float(d)) for t, d in lines if t and t.strip()]
@@ -50,7 +51,11 @@ def synthesize_speech_segments(
             if lang == "vi":
                 vn_preset = "NamMinh" in voice and "Minh Quân" or "Trúc Ly"
                 raw_track = synthesize_vieneu_single(
-                    script_text, work_dir=work_dir, voice=vn_preset, paths=paths
+                    script_text,
+                    work_dir=work_dir,
+                    voice=vn_preset,
+                    paths=paths,
+                    tts_instance=tts_instance,
                 )
                 prov = "vieneu"
             else:
@@ -62,6 +67,7 @@ def synthesize_speech_segments(
             voice=voice,
             ref_audio=ref_audio,
             paths=paths,
+            tts_instance=tts_instance,
         )
     elif prov == "muse":
         try:
@@ -130,6 +136,7 @@ def synthesize_with_local_fallback(
     work_dir: Path,
     tts_provider: str | None = None,
     used_providers_out: list[str] | None = None,
+    tts_cache: dict[str, Any] | None = None,
 ) -> Path:
     """Synthesizes mono 48kHz PCM WAV via Edge TTS, VieNeu CPU, or consented Channel Voice with honest `test_tone` fallback."""
     from videocreator.pipeline.channel_voices import resolve_voice_id_to_tts_spec
@@ -147,6 +154,17 @@ def synthesize_with_local_fallback(
     )
 
     if prov in ("edge", "vieneu", "muse"):
+        vieneu_inst = None
+        if tts_cache is not None and prov == "vieneu":
+            vieneu_inst = tts_cache.get("vieneu")
+            if vieneu_inst is None:
+                try:
+                    from vieneu.v3nano import V3NanoVieNeuTTS
+
+                    vieneu_inst = V3NanoVieNeuTTS(onnx_dir=str(resolve_vieneu_model_dir(paths)))
+                    tts_cache["vieneu"] = vieneu_inst
+                except Exception:
+                    vieneu_inst = None
         try:
             track, _ = synthesize_speech_segments(
                 lines,
@@ -157,6 +175,7 @@ def synthesize_with_local_fallback(
                 max_atempo=1.15,
                 ref_audio=ref_audio,
                 paths=paths,
+                tts_instance=vieneu_inst,
             )
             if used_providers_out is not None:
                 used_providers_out.append(track.provider)

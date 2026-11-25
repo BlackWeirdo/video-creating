@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from videocreator.pipeline.ffmpeg import ALLOWED_FILTERS, run_ffmpeg
+from videocreator.pipeline.ffmpeg import ALLOWED_FILTERS, dynamic_timeout_s, run_ffmpeg
 from videocreator.pipeline.probe import probe_video
 from videocreator.pipeline.thumbs import extract_thumbnail
 
@@ -16,6 +16,27 @@ ASPECT_DIMENSIONS: dict[str, tuple[int, int]] = {
     "16:9": (1920, 1080),
     "1:1": (1080, 1080),
 }
+
+
+def _append_sfx_inputs(
+    args: list[str],
+    valid_sfx: list[tuple[Path, float]],
+    start_idx: int,
+) -> tuple[list[str], list[str], int]:
+    sfx_chains: list[str] = []
+    sfx_labels: list[str] = []
+    next_idx = start_idx
+    for s_i, (s_path, s_at) in enumerate(valid_sfx):
+        args.extend(["-i", str(s_path.resolve())])
+        delay_ms = max(0, int(round(s_at * 1000)))
+        lbl = f"[sfx{s_i}]"
+        sfx_labels.append(lbl)
+        sfx_chains.append(
+            f"[{next_idx}:a]aformat=sample_rates=48000:channel_layouts=stereo,"
+            f"volume=0.35,adelay={delay_ms}|{delay_ms}{lbl};"
+        )
+        next_idx += 1
+    return sfx_chains, sfx_labels, next_idx
 
 
 def resolve_canvas_dimensions(aspect_ratio: str | None) -> tuple[int, int]:
@@ -100,17 +121,7 @@ def normalize_to_master(
             music_idx = next_idx
             next_idx += 1
             args.extend(["-stream_loop", "-1", "-i", str(music_path.resolve())])
-
-            for s_i, (s_path, s_at) in enumerate(valid_sfx):
-                args.extend(["-i", str(s_path.resolve())])
-                delay_ms = max(0, int(round(s_at * 1000)))
-                lbl = f"[sfx{s_i}]"
-                sfx_labels.append(lbl)
-                sfx_chains.append(
-                    f"[{next_idx}:a]aformat=sample_rates=48000:channel_layouts=stereo,"
-                    f"volume=0.35,adelay={delay_ms}|{delay_ms}{lbl};"
-                )
-                next_idx += 1
+            sfx_chains, sfx_labels, next_idx = _append_sfx_inputs(args, valid_sfx, next_idx)
 
             bed_prep = (
                 f"[{music_idx}:a]atrim=0:{total_dur:.3f},asetpts=PTS-STARTPTS,"
@@ -138,16 +149,7 @@ def normalize_to_master(
                     f"loudnorm=I=-14:TP=-1.5:LRA=11[aout]"
                 )
         else:
-            for s_i, (s_path, s_at) in enumerate(valid_sfx):
-                args.extend(["-i", str(s_path.resolve())])
-                delay_ms = max(0, int(round(s_at * 1000)))
-                lbl = f"[sfx{s_i}]"
-                sfx_labels.append(lbl)
-                sfx_chains.append(
-                    f"[{next_idx}:a]aformat=sample_rates=48000:channel_layouts=stereo,"
-                    f"volume=0.35,adelay={delay_ms}|{delay_ms}{lbl};"
-                )
-                next_idx += 1
+            sfx_chains, sfx_labels, next_idx = _append_sfx_inputs(args, valid_sfx, next_idx)
             graph = (
                 f"{src_part}{''.join(sfx_chains)}"
                 f"[2:a][1:a]{src_label}{''.join(sfx_labels)}"
@@ -158,19 +160,7 @@ def normalize_to_master(
     elif has_music and with_source:
         assert music_path is not None
         args.extend(["-stream_loop", "-1", "-i", str(music_path.resolve())])
-        next_idx = 2
-        sfx_chains = []
-        sfx_labels = []
-        for s_i, (s_path, s_at) in enumerate(valid_sfx):
-            args.extend(["-i", str(s_path.resolve())])
-            delay_ms = max(0, int(round(s_at * 1000)))
-            lbl = f"[sfx{s_i}]"
-            sfx_labels.append(lbl)
-            sfx_chains.append(
-                f"[{next_idx}:a]aformat=sample_rates=48000:channel_layouts=stereo,"
-                f"volume=0.35,adelay={delay_ms}|{delay_ms}{lbl};"
-            )
-            next_idx += 1
+        sfx_chains, sfx_labels, _ = _append_sfx_inputs(args, valid_sfx, 2)
         graph = (
             f"{src_part}"
             f"[1:a]atrim=0:{total_dur:.3f},asetpts=PTS-STARTPTS,"
@@ -185,19 +175,7 @@ def normalize_to_master(
         assert music_path is not None
         args.extend(["-stream_loop", "-1", "-i", str(music_path.resolve())])
         if valid_sfx:
-            sfx_chains = []
-            sfx_labels = []
-            next_idx = 2
-            for s_i, (s_path, s_at) in enumerate(valid_sfx):
-                args.extend(["-i", str(s_path.resolve())])
-                delay_ms = max(0, int(round(s_at * 1000)))
-                lbl = f"[sfx{s_i}]"
-                sfx_labels.append(lbl)
-                sfx_chains.append(
-                    f"[{next_idx}:a]aformat=sample_rates=48000:channel_layouts=stereo,"
-                    f"volume=0.35,adelay={delay_ms}|{delay_ms}{lbl};"
-                )
-                next_idx += 1
+            sfx_chains, sfx_labels, _ = _append_sfx_inputs(args, valid_sfx, 2)
             graph = (
                 f"[1:a]atrim=0:{total_dur:.3f},asetpts=PTS-STARTPTS,"
                 f"aformat=sample_rates=48000:channel_layouts=stereo,"
@@ -278,7 +256,7 @@ def normalize_to_master(
         ]
     )
 
-    run_ffmpeg(args, cwd=cwd)
+    run_ffmpeg(args, cwd=cwd, timeout_s=dynamic_timeout_s(total_dur))
     master_info = probe_video(dest_master)
     return master_info.duration_s
 

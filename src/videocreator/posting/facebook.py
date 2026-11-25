@@ -6,6 +6,7 @@ that is still missing. A timed-out `finish` can therefore never publish the reel
 """
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, Literal
 
@@ -143,18 +144,28 @@ class FacebookPagePoster:
         )
 
     def _upload(self, video_id: str, token: str, video_path: Path) -> None:
-        """Step 2: sends the master file itself (no public URL needed, so no R2 copy for Facebook)."""
-        body = video_path.read_bytes()
+        """Step 2: streams the master file itself (no public URL needed, so no R2 copy for Facebook)."""
+        file_size = video_path.stat().st_size
+
+        def _stream_file() -> Iterator[bytes]:
+            with video_path.open("rb") as fh:
+                while True:
+                    chunk = fh.read(256 * 1024)
+                    if not chunk:
+                        break
+                    yield chunk
+
         try:
             resp = httpx.post(
                 f"{RUPLOAD_BASE}/{video_id}",
                 headers={
                     "Authorization": f"OAuth {token}",
                     "offset": "0",
-                    "file_size": str(len(body)),
+                    "file_size": str(file_size),
+                    "Content-Length": str(file_size),
                     "Content-Type": "application/octet-stream",
                 },
-                content=body,
+                content=_stream_file(),
                 timeout=UPLOAD_TIMEOUT_S,
             )
         except httpx.RequestError as exc:

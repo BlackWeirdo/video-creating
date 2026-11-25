@@ -11,15 +11,19 @@ from videocreator.db import get_conn, query_all, query_one, record_audit
 from videocreator.db_rows import hydrate_row
 from videocreator.job_store import report_active_job_progress
 from videocreator.paths import AppPaths
-from videocreator.pipeline.assembly import load_shot_source, save_render_cache
+from videocreator.pipeline.assembly import load_shot_source
 from videocreator.pipeline.compute_job import compute_job_scope
 from videocreator.pipeline.export import resolve_canvas_dimensions
 from videocreator.pipeline.ffmpeg import run_ffmpeg
 from videocreator.pipeline.probe import probe_duration, probe_video
-from videocreator.pipeline.render import finalize_master_export
 from videocreator.pipeline.render_steps import concat_segments
+from videocreator.pipeline.studio_publish import (
+    finalize_and_record_studio_video,
+    mark_studio_video_failed,
+)
 from videocreator.pipeline.styles import resolve_style_preset
 from videocreator.pipeline.subtitles import SubtitleEvent
+from videocreator.safe_paths import resolve_within
 from videocreator.state import transition
 from videocreator.workspaces import require_workspace
 
@@ -228,6 +232,7 @@ def render_editor_project(
             (int(project_id),),
         )
 
+    video_id: int | None = None
     try:
         seg_files: list[str] = []
         cut_times: list[float] = []
@@ -244,9 +249,9 @@ def render_editor_project(
                 st = max(0.0, float(clip.get("start_s", shot_row.get("start_s") or 0.0)))
             else:
                 rel_p = str(clip.get("source_path") or "").strip().lstrip("/")
-                src_file = Path(rel_p)
-                if not src_file.is_absolute():
-                    src_file = paths.media_dir / rel_p
+                if not rel_p:
+                    raise ValueError("Timeline clip requires shot_id or source_path")
+                src_file = resolve_within(paths.media_dir, rel_p)
                 st = max(0.0, float(clip.get("start_s") or 0.0))
 
             if not src_file.exists():
@@ -320,7 +325,7 @@ def render_editor_project(
             a_rel = str(ac.get("source_path") or "").strip().lstrip("/")
             if not a_rel:
                 continue
-            cand = Path(a_rel) if Path(a_rel).is_absolute() else (paths.media_dir / a_rel)
+            cand = resolve_within(paths.media_dir, a_rel)
             if not cand.exists():
                 continue
             if str(ac.get("kind") or "music") == "voice" and voice_path is None:
@@ -348,7 +353,7 @@ def render_editor_project(
 
         transition(paths.db_file, video_id, "rendering", expected_from="planned")
         report_active_job_progress(0.75, "Đang ghép timeline master -14 LUFS & kiểm định QC...")
-        rel_out, rel_cover, actual_dur, preflight_map, qc_report = finalize_master_export(
+        rel_out, _, _, _, _, _ = finalize_and_record_studio_video(
             paths,
             video_id=video_id,
             cut_mp4=cut_mp4,
@@ -360,40 +365,11 @@ def render_editor_project(
             voice_path=voice_path,
             cut_times_s=cut_times,
             mix_source_audio=True,
+            passed_score=8.6,
+            failed_score=5.0,
+            move_to_pending_approval=True,
         )
-        render_cache = save_render_cache(
-            paths,
-            video_id=video_id,
-            cut_mp4=cut_mp4,
-            voice_path=voice_path,
-            sub_events=sub_events,
-            cut_times_s=cut_times,
-            music_asset_id=None,
-            aspect_ratio=ratio,
-            mix_source_audio=True,
-        )
-        transition(paths.db_file, video_id, "rendered", expected_from="rendering")
-        transition(paths.db_file, video_id, "pending_approval", expected_from="rendered")
         with get_conn(paths.db_file) as conn:
-            conn.execute(
-                """
-                UPDATE videos
-                SET output_path = ?, cover_path = ?, duration_s = ?,
-                    preflight_json = ?, qc_json = ?, render_cache_json = ?,
-                    quality_score = ?, error = NULL
-                WHERE id = ?
-                """,
-                (
-                    rel_out,
-                    rel_cover,
-                    round(actual_dur, 3),
-                    json.dumps(preflight_map, ensure_ascii=False),
-                    json.dumps(qc_report, ensure_ascii=False),
-                    json.dumps(render_cache, ensure_ascii=False),
-                    8.6 if qc_report.get("passed") else 5.0,
-                    video_id,
-                ),
-            )
             conn.execute(
                 """
                 UPDATE editor_projects
@@ -415,6 +391,7 @@ def render_editor_project(
         assert done is not None
         return done
     except Exception as exc:
+        mark_studio_video_failed(paths.db_file, video_id, exc)
         with get_conn(paths.db_file) as conn:
             conn.execute(
                 "UPDATE editor_projects SET status = 'failed', error = ? WHERE id = ?",

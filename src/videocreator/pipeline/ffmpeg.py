@@ -1,11 +1,50 @@
 """Safe FFmpeg subprocess runner and product-accuracy filter whitelist (Phase 05)."""
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from pathlib import Path
+from typing import Any
 
 from videocreator.paths import find_ffmpeg_binary
+
+
+def no_window_creationflags() -> int:
+    """Returns `subprocess.CREATE_NO_WINDOW` on Windows (0 on POSIX) so `pythonw.exe` spawns no console flash."""
+    return getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+
+
+def dynamic_timeout_s(duration_s: float, *, min_s: int = 300, factor: float = 4.0) -> int:
+    """Scales FFmpeg subprocess timeout linearly with media duration so long podcasts/videos do not time out."""
+    return max(int(min_s), int(round(max(0.0, float(duration_s)) * factor)))
+
+
+def run_subprocess_hidden(
+    cmd: list[str],
+    *,
+    cwd: Path | str | None = None,
+    env: dict[str, str] | None = None,
+    timeout: float | None = None,
+    text: bool = True,
+    stdin: Any = subprocess.DEVNULL,
+    check: bool = False,
+) -> subprocess.CompletedProcess[Any]:
+    """Executes a subprocess with hidden console window on Windows and explicit UTF-8 decoding when `text=True`."""
+    kwargs: dict[str, Any] = {
+        "cwd": str(cwd) if cwd is not None else None,
+        "env": env,
+        "capture_output": True,
+        "timeout": timeout,
+        "stdin": stdin,
+        "check": check,
+        "creationflags": no_window_creationflags(),
+    }
+    if text:
+        kwargs["text"] = True
+        kwargs["encoding"] = "utf-8"
+        kwargs["errors"] = "replace"
+    return subprocess.run(cmd, **kwargs)
 
 # BR-PRD-01: Strict whitelist of allowed FFmpeg filters.
 # Color grading (eq, curves, lut3d, hue, colorbalance), AI sharpening/upscaling,
@@ -158,15 +197,7 @@ def validate_command_filters(
 def check_libass_available() -> bool:
     """Checks that the installed `ffmpeg` binary supports the `subtitles` / `ass` filter."""
     ffmpeg_bin = find_ffmpeg_binary("ffmpeg")
-    proc = subprocess.run(
-        [ffmpeg_bin, "-hide_banner", "-filters"],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=15,
-        check=False,
-    )
+    proc = run_subprocess_hidden([ffmpeg_bin, "-hide_banner", "-filters"], timeout=15)
     out = proc.stdout or ""
     return " subtitles " in out or " ass " in out
 
@@ -177,22 +208,14 @@ def run_ffmpeg(
     cwd: Path | None = None,
     timeout_s: int = 300,
     allow_creative_filters: bool = False,
+    full_stderr: bool = False,
 ) -> str:
     """Validates filter whitelist and executes `ffmpeg -y <args>` in `cwd`."""
     validate_command_filters(args, allow_creative_filters=allow_creative_filters)
     ffmpeg_bin = find_ffmpeg_binary("ffmpeg")
-    cmd = [ffmpeg_bin, "-hide_banner", "-y", *args]
+    cmd = [ffmpeg_bin, "-hide_banner", "-nostats", "-y", *args]
     try:
-        proc = subprocess.run(
-            cmd,
-            cwd=str(cwd) if cwd else None,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout_s,
-            check=False,
-        )
+        proc = run_subprocess_hidden(cmd, cwd=cwd, timeout=timeout_s)
     except subprocess.TimeoutExpired as exc:
         raise RenderError(f"FFmpeg timed out after {timeout_s}s") from exc
 
@@ -200,7 +223,8 @@ def run_ffmpeg(
         stderr_tail = (proc.stderr or proc.stdout or "Unknown FFmpeg error").strip()[-1200:]
         raise RenderError(f"FFmpeg exited with code {proc.returncode}: {stderr_tail}")
 
-    return (proc.stderr or "").strip()[-1000:]
+    raw_stderr = (proc.stderr or "").strip()
+    return raw_stderr if full_stderr else raw_stderr[-1000:]
 
 
 

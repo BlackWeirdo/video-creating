@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from videocreator.paths import find_ffmpeg_binary
+from videocreator.pipeline.ffmpeg import dynamic_timeout_s, run_subprocess_hidden
 from videocreator.pipeline.probe import probe_video
 
 _BLACK_DUR_RE = re.compile(r"black_duration:\s*([\d.]+)")
@@ -42,27 +43,25 @@ def run_video_qc(video_path: Path, *, expect_voice: bool = False) -> dict[str, A
     cmd = [
         ffmpeg_bin,
         "-hide_banner",
+        "-nostats",
         "-i",
         str(video_path.resolve()),
         "-vf",
         "blackdetect=d=0.4:pix_th=0.10,freezedetect=n=-60dB:d=1.5",
     ]
     if info.has_audio:
-        cmd.extend(["-af", "silencedetect=n=-50dB:d=1.2,ebur128=peak=true"])
+        cmd.extend(["-af", "silencedetect=n=-50dB:d=1.2,ebur128=peak=true:framelog=quiet"])
     cmd.extend(["-f", "null", "-"])
 
-    proc = subprocess.run(
-        cmd,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=90,
-        check=False,
-    )
-    stderr = proc.stderr or ""
-    if proc.returncode != 0:
-        issues.append(f"FFmpeg QC lỗi exit={proc.returncode}")
+    qc_timeout = dynamic_timeout_s(info.duration_s, min_s=90, factor=3.0)
+    try:
+        proc = run_subprocess_hidden(cmd, timeout=qc_timeout)
+        stderr = proc.stderr or ""
+        if proc.returncode != 0:
+            issues.append(f"FFmpeg QC lỗi exit={proc.returncode}")
+    except subprocess.TimeoutExpired:
+        stderr = ""
+        issues.append(f"FFmpeg QC quá thời gian cho phép ({qc_timeout}s)")
 
     black_durs = [float(m.group(1)) for m in _BLACK_DUR_RE.finditer(stderr)]
     freeze_durs = [float(m.group(1)) for m in _FREEZE_DUR_RE.finditer(stderr)]

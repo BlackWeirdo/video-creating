@@ -7,11 +7,11 @@ from __future__ import annotations
 
 import array
 import math
-import subprocess
 from pathlib import Path
 from typing import Any, Literal
 
 from videocreator.paths import find_ffmpeg_binary
+from videocreator.pipeline.ffmpeg import run_subprocess_hidden
 
 SAMPLE_RATE = 4000
 HOP_SAMPLES = 40  # 10 ms per envelope frame (100 Hz envelope rate)
@@ -24,7 +24,7 @@ ENERGETIC_KEYWORDS = ("upbeat", "fast", "dance", "trap", "house", "phonk", "pop"
 def _decode_mono_pcm(audio_path: Path, max_seconds: float = 90.0) -> array.array[int]:
     """Decodes up to `max_seconds` of `audio_path` as 4000 Hz mono signed 16-bit PCM using FFmpeg."""
     ffmpeg_bin = find_ffmpeg_binary("ffmpeg")
-    proc = subprocess.run(
+    proc = run_subprocess_hidden(
         [
             ffmpeg_bin,
             "-v",
@@ -43,9 +43,8 @@ def _decode_mono_pcm(audio_path: Path, max_seconds: float = 90.0) -> array.array
             "s16le",
             "-",
         ],
-        capture_output=True,
         timeout=25,
-        check=False,
+        text=False,
     )
     if proc.returncode != 0 or len(proc.stdout) < SAMPLE_RATE * 2:
         return array.array("h")

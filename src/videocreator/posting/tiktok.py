@@ -78,12 +78,10 @@ class TikTokPoster:
                         external_post_id=existing_publish_id,
                         permalink=None,
                     )
-                video_bytes = video_path.read_bytes()
                 return self._publish_inbox(
                     client,
                     token=token,
-                    video_bytes=video_bytes,
-                    video_size=len(video_bytes),
+                    video_path=video_path,
                     post_id=post_id,
                 )
             return self._publish_direct(
@@ -101,10 +99,10 @@ class TikTokPoster:
         client: httpx.Client,
         *,
         token: str,
-        video_bytes: bytes,
-        video_size: int,
+        video_path: Path,
         post_id: int,
     ) -> PostResult:
+        video_size = video_path.stat().st_size
         resp = _post_tiktok(
             client,
             f"{TIKTOK_API_BASE}/post/publish/inbox/video/init/",
@@ -123,7 +121,7 @@ class TikTokPoster:
         if not publish_id or not upload_url:
             raise PermanentPostError(f"TikTok inbox init missing publish_id/upload_url: {data}")
 
-        upload_chunks(client, upload_url, video_bytes)
+        upload_chunks(client, upload_url, video_path)
         self._save_publish_id(post_id, publish_id)
         return PostResult(
             status="needs_user_action",
@@ -144,8 +142,7 @@ class TikTokPoster:
     ) -> PostResult:
         publish_id = existing_publish_id
         if not publish_id:
-            video_bytes = video_path.read_bytes()
-            video_size = len(video_bytes)
+            video_size = video_path.stat().st_size
             # Query creator_info first per TikTok Direct Post guidelines
             r_info = _post_tiktok(
                 client,
@@ -190,7 +187,7 @@ class TikTokPoster:
             if not publish_id or not upload_url:
                 raise PermanentPostError(f"TikTok direct init missing publish_id/upload_url: {init_data}")
 
-            upload_chunks(client, upload_url, video_bytes)
+            upload_chunks(client, upload_url, video_path)
             self._save_publish_id(post_id, publish_id)
 
         for _ in range(MAX_POLLS):

@@ -87,7 +87,7 @@ class BotUpdateHandlers:
                 await message.reply_text(err_msg or "Không có quyền.")
                 return False
         if cmd_name == "pending":
-            pending = list_pending_approval_videos(self.paths.db_file)
+            pending = await asyncio.to_thread(list_pending_approval_videos, self.paths.db_file)
             if not pending:
                 await message.reply_text("Hiện không có video nào đang chờ duyệt.")
             for video in pending:
@@ -116,7 +116,8 @@ class BotUpdateHandlers:
             await message.reply_text(reply_text[:4096])
             return ok
 
-        ok, reply_text, keyboard = execute_command(
+        ok, reply_text, keyboard = await asyncio.to_thread(
+            execute_command,
             self.paths,
             chat_id=chat_id,
             user_id=user_id,
@@ -138,7 +139,8 @@ class BotUpdateHandlers:
             await query.answer()
             await self.run_command(query.message, context.bot, chat_id, user_id, user_name, data.split(":", 1)[1])
             return
-        allowed, reply_msg, state_changed, new_keyboard = route_callback(
+        allowed, reply_msg, state_changed, new_keyboard = await asyncio.to_thread(
+            route_callback,
             self.paths,
             chat_id=chat_id,
             user_id=user_id,
@@ -158,7 +160,8 @@ class BotUpdateHandlers:
         if not message or not message.text:
             return
         chat_id, user_id, user_name = sender_identity(update.effective_chat, update.effective_user)
-        handled, response_text = handle_pending_reply_input(
+        handled, response_text = await asyncio.to_thread(
+            handle_pending_reply_input,
             self.paths,
             chat_id=chat_id,
             user_id=user_id,

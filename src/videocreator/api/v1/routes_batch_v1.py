@@ -1,6 +1,7 @@
 """Batch & Product A/B Studio endpoints for `/api/v1`."""
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -81,7 +82,7 @@ async def api_v1_create_batch(
 
     job_id: int | None = None
     if body.sync:
-        batch = run_batch_run(paths, int(batch["id"]))
+        batch = await asyncio.to_thread(run_batch_run, paths, int(batch["id"]))
     else:
         job_id = enqueue_job(
             paths.db_file,
@@ -114,7 +115,9 @@ async def api_v1_retry_batch(
         raise HTTPException(status_code=404, detail=f"Batch #{batch_id} not found")
     payload = body or BatchRetryBody()
     if payload.sync:
-        updated = run_batch_run(paths, batch_id, failed_only=payload.failed_only)
+        updated = await asyncio.to_thread(
+            run_batch_run, paths, batch_id, failed_only=payload.failed_only
+        )
         return JSONResponse({"batch": updated, "job_id": None})
 
     job_id = enqueue_job(

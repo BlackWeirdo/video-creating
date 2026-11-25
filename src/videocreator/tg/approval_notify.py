@@ -17,7 +17,7 @@ from videocreator.products import product_name_map
 from videocreator.secrets_store import SecretsStore
 from videocreator.tg.messages import build_approval_message
 from videocreator.tg.quiet_hours import is_quiet_hours
-from videocreator.tg.sender import to_inline_markup
+from videocreator.tg.sender import schedule_background_task, to_inline_markup
 from videocreator.tg.topics import topic_thread_id
 
 logger = logging.getLogger("videocreator.telegram")
@@ -105,24 +105,26 @@ async def _send_video_to_chats(
     return sent_ids
 
 
-async def notify_pending_async(paths: AppPaths, video_id: int) -> list[int]:
-    """Sends a `pending_approval` video with the 6-button Round 2 control keyboard (`FR-TG-13`)."""
+def _prepare_approval_payload(
+    paths: AppPaths, video_id: int
+) -> tuple[str, list[int], Path, str, Any] | None:
+    """Sync helper (DB + FFmpeg 720p preview transcode) intended for `asyncio.to_thread`."""
     secrets = SecretsStore(paths.secrets_file)
     token = secrets.get("TELEGRAM_BOT_TOKEN")
     settings = load_settings(paths.config_file)
     if not token or not settings.telegram.allowed_chat_ids:
-        return []
+        return None
     if is_quiet_hours(settings):
         logger.info("Deferred pending_approval video #%d notification during quiet hours", video_id)
-        return []
+        return None
 
     row = query_one(paths.db_file, "SELECT * FROM videos WHERE id = ?", (video_id,))
     if row is None or not row.get("output_path"):
-        return []
+        return None
 
     master_path = paths.media_dir / str(row["output_path"])
     if not master_path.exists():
-        return []
+        return None
 
     product_map = product_name_map(paths.db_file)
     item = enrich_approval_video(paths.db_file, row, product_map)
@@ -141,17 +143,30 @@ async def notify_pending_async(paths: AppPaths, video_id: int) -> list[int]:
     )
     video_to_send = ensure_telegram_preview_video(paths, master_path, video_id)
     keyboard = to_inline_markup(kb_rows)
+    return token, list(settings.telegram.allowed_chat_ids), video_to_send, caption, keyboard
+
+
+def _save_tg_message_id(paths: AppPaths, video_id: int, message_id: int) -> None:
+    with get_conn(paths.db_file) as conn:
+        conn.execute(
+            "UPDATE videos SET tg_message_id = ? WHERE id = ?",
+            (message_id, video_id),
+        )
+
+
+async def notify_pending_async(paths: AppPaths, video_id: int) -> list[int]:
+    """Sends a `pending_approval` video with the 6-button Round 2 control keyboard (`FR-TG-13`)."""
+    prepared = await asyncio.to_thread(_prepare_approval_payload, paths, video_id)
+    if prepared is None:
+        return []
+    token, allowed_chat_ids, video_to_send, caption, keyboard = prepared
 
     sent_ids = await _send_video_to_chats(
-        paths, token, settings.telegram.allowed_chat_ids, video_to_send, caption, keyboard, video_id
+        paths, token, allowed_chat_ids, video_to_send, caption, keyboard, video_id
     )
 
     if sent_ids:
-        with get_conn(paths.db_file) as conn:
-            conn.execute(
-                "UPDATE videos SET tg_message_id = ? WHERE id = ?",
-                (sent_ids[0], video_id),
-            )
+        await asyncio.to_thread(_save_tg_message_id, paths, video_id, sent_ids[0])
     return sent_ids
 
 
@@ -159,7 +174,11 @@ def notify_pending(paths: AppPaths, video_id: int) -> list[int]:
     """Triggers Telegram notification for `video_id` (no-op if bot token/chats are unset)."""
     try:
         loop = asyncio.get_running_loop()
-        loop.create_task(notify_pending_async(paths, video_id))
+        schedule_background_task(
+            loop,
+            notify_pending_async(paths, video_id),
+            name=f"tg-notify-pending-{video_id}",
+        )
         return []
     except RuntimeError:
         return asyncio.run(notify_pending_async(paths, video_id))
