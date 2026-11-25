@@ -786,6 +786,14 @@
   {
     "kind": "http",
     "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/jobs/{job_id}/cancel",
+    "module": "videocreator.api.v1.routes_jobs"
+  },
+  {
+    "kind": "http",
+    "methods": [
       "GET"
     ],
     "path": "/api/v1/queue/status",
@@ -2213,7 +2221,7 @@
       "POST"
     ],
     "path": "/api/v1/muse/trends/{trend_id}/remix",
-    "module": "videocreator.api.v1.routes_muse_v1"
+    "module": "videocreator.api.v1.routes_muse_storyboards_v1"
   },
   {
     "kind": "http",
@@ -2221,7 +2229,7 @@
       "GET"
     ],
     "path": "/api/v1/muse/storyboards",
-    "module": "videocreator.api.v1.routes_muse_v1"
+    "module": "videocreator.api.v1.routes_muse_storyboards_v1"
   },
   {
     "kind": "http",
@@ -2229,7 +2237,7 @@
       "POST"
     ],
     "path": "/api/v1/muse/storyboards",
-    "module": "videocreator.api.v1.routes_muse_v1"
+    "module": "videocreator.api.v1.routes_muse_storyboards_v1"
   },
   {
     "kind": "http",
@@ -2237,7 +2245,7 @@
       "GET"
     ],
     "path": "/api/v1/muse/storyboards/{sb_id}",
-    "module": "videocreator.api.v1.routes_muse_v1"
+    "module": "videocreator.api.v1.routes_muse_storyboards_v1"
   },
   {
     "kind": "http",
@@ -2245,7 +2253,7 @@
       "PATCH"
     ],
     "path": "/api/v1/muse/storyboards/{sb_id}",
-    "module": "videocreator.api.v1.routes_muse_v1"
+    "module": "videocreator.api.v1.routes_muse_storyboards_v1"
   },
   {
     "kind": "http",
@@ -2253,7 +2261,7 @@
       "DELETE"
     ],
     "path": "/api/v1/muse/storyboards/{sb_id}",
-    "module": "videocreator.api.v1.routes_muse_v1"
+    "module": "videocreator.api.v1.routes_muse_storyboards_v1"
   },
   {
     "kind": "http",
@@ -2261,7 +2269,7 @@
       "POST"
     ],
     "path": "/api/v1/muse/storyboards/{sb_id}/generate",
-    "module": "videocreator.api.v1.routes_muse_v1"
+    "module": "videocreator.api.v1.routes_muse_storyboards_v1"
   },
   {
     "kind": "http",
@@ -2269,7 +2277,7 @@
       "POST"
     ],
     "path": "/api/v1/muse/storyboards/{sb_id}/assemble",
-    "module": "videocreator.api.v1.routes_muse_v1"
+    "module": "videocreator.api.v1.routes_muse_storyboards_v1"
   },
   {
     "kind": "http",
@@ -2277,7 +2285,7 @@
       "POST"
     ],
     "path": "/api/v1/muse/storyboards/{sb_id}/segments/{seg_idx}/regenerate",
-    "module": "videocreator.api.v1.routes_muse_v1"
+    "module": "videocreator.api.v1.routes_muse_storyboards_v1"
   },
   {
     "kind": "http",

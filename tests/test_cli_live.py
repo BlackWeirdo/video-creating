@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,8 @@ CLIP_PORTRAIT = SAMPLES_DIR / "clip1_6s.mp4"
 
 @pytest.mark.live
 def test_claude_cli_live_describe_and_plan(tmp_path: Path) -> None:
+    if os.environ.get("VIDEOCREATOR_RUN_LIVE") != "1":
+        pytest.skip("Set VIDEOCREATOR_RUN_LIVE=1 to execute live Claude CLI integration test")
     if not find_claude_binary():
         pytest.skip("claude CLI binary not installed on host")
 

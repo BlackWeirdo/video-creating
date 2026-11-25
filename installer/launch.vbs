@@ -12,15 +12,31 @@ VenvCfg = AppRoot & "\.venv\pyvenv.cfg"
 PythonW = AppRoot & "\.venv\Scripts\pythonw.exe"
 PythonExe = AppRoot & "\.venv\Scripts\python.exe"
 
+Sub WriteUtf8NoBom(filePath, content)
+    Dim utf8Stream, binStream
+    Set utf8Stream = CreateObject("ADODB.Stream")
+    utf8Stream.Type = 2
+    utf8Stream.Charset = "utf-8"
+    utf8Stream.Open
+    utf8Stream.WriteText content
+    utf8Stream.Position = 3
+    Set binStream = CreateObject("ADODB.Stream")
+    binStream.Type = 1
+    binStream.Open
+    utf8Stream.CopyTo binStream
+    binStream.SaveToFile filePath, 2
+    binStream.Close
+    utf8Stream.Close
+End Sub
+
 ' Relocate prebuilt offline .venv to current AppRoot\runtime\python without any network calls
 If FSO.FolderExists(AppRoot & "\.venv") And FSO.FileExists(PyHome & "\python.exe") Then
-    Set CfgStream = FSO.CreateTextFile(VenvCfg, True, False)
-    CfgStream.WriteLine "home = " & PyHome
-    CfgStream.WriteLine "implementation = CPython"
-    CfgStream.WriteLine "version_info = 3.11.18"
-    CfgStream.WriteLine "include-system-site-packages = false"
-    CfgStream.WriteLine "prompt = videocreator-v2"
-    CfgStream.Close
+    CfgText = "home = " & PyHome & vbCrLf & _
+              "implementation = CPython" & vbCrLf & _
+              "version_info = 3.11.18" & vbCrLf & _
+              "include-system-site-packages = false" & vbCrLf & _
+              "prompt = videocreator-v2" & vbCrLf
+    WriteUtf8NoBom VenvCfg, CfgText
 End If
 
 Set ProcEnv = WshShell.Environment("PROCESS")

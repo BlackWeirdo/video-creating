@@ -21,7 +21,7 @@ from videocreator.__main__ import start_nextjs_standalone, stop_nextjs_standalon
 from videocreator.app import create_app
 from videocreator.paths import REPO_ROOT, find_ffmpeg_binary, find_node_runtime, get_paths
 
-pytestmark = [pytest.mark.local, pytest.mark.slow]
+pytestmark = [pytest.mark.slow]
 
 
 def _free_port() -> int:
@@ -162,7 +162,8 @@ def test_windows_v2_packaging_artifacts_and_exe_installer() -> None:
     assert exe_path.is_file()
     # Truly self-contained offline installer (Python 3.11 + .venv + Node 24 + FFmpeg + yt-dlp + FreeCut)
     assert exe_path.stat().st_size > 150 * 1024 * 1024
-    assert exe_path.read_bytes()[:2] == b"MZ"
+    with exe_path.open("rb") as fh:
+        assert fh.read(2) == b"MZ"
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows offline bundle relocation test")

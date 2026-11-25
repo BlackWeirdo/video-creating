@@ -110,13 +110,17 @@ if (-not (Test-Path "runtime\python\python311.dll")) {
     if (Test-Path "runtime\python") { Remove-Item -LiteralPath "runtime\python" -Recurse -Force }
     $UvPyRoot = (& $UvBin python dir | Select-Object -First 1).Trim()
     $PyCand = if ($UvPyRoot -and (Test-Path $UvPyRoot)) {
-        Get-ChildItem -LiteralPath $UvPyRoot -Directory -Filter "cpython-3.11*" | Sort-Object Name -Descending | Select-Object -First 1
+        Get-ChildItem -LiteralPath $UvPyRoot -Directory -Filter "cpython-3.11*" |
+            Sort-Object { if ($_.Name -match 'cpython-(\d+\.\d+\.\d+)') { [version]$Matches[1] } else { [version]'0.0.0' } } -Descending |
+            Select-Object -First 1
     } else { $null }
     if (-not $PyCand) {
         & $UvBin python install 3.11
         if ($LASTEXITCODE -ne 0) { throw "uv python install 3.11 failed" }
         $UvPyRoot = (& $UvBin python dir | Select-Object -First 1).Trim()
-        $PyCand = Get-ChildItem -LiteralPath $UvPyRoot -Directory -Filter "cpython-3.11*" | Sort-Object Name -Descending | Select-Object -First 1
+        $PyCand = Get-ChildItem -LiteralPath $UvPyRoot -Directory -Filter "cpython-3.11*" |
+            Sort-Object { if ($_.Name -match 'cpython-(\d+\.\d+\.\d+)') { [version]$Matches[1] } else { [version]'0.0.0' } } -Descending |
+            Select-Object -First 1
     }
     if (-not $PyCand) { throw "Could not locate standalone cpython-3.11 under $UvPyRoot" }
     New-Item -ItemType Directory -Path "runtime\python" -Force | Out-Null
@@ -148,7 +152,14 @@ foreach ($ffName in @("ffmpeg.exe", "ffprobe.exe")) {
 
 # 2e. Standalone yt-dlp.exe
 New-Item -ItemType Directory -Path "runtime\yt-dlp" -Force | Out-Null
-if (-not (Test-Path "runtime\yt-dlp\yt-dlp.exe") -or ((Get-Item "runtime\yt-dlp\yt-dlp.exe").Length -lt 1000000)) {
+$ytdlpNeedsDownload = -not (Test-Path "runtime\yt-dlp\yt-dlp.exe") -or ((Get-Item "runtime\yt-dlp\yt-dlp.exe").Length -lt 1000000)
+if (-not $ytdlpNeedsDownload -and $PinnedRuntimes.ytdlp_exe.Sha256) {
+    $curHash = (Get-FileHash -LiteralPath "runtime\yt-dlp\yt-dlp.exe" -Algorithm SHA256).Hash.ToLower()
+    if ($curHash -ne $PinnedRuntimes.ytdlp_exe.Sha256.ToLower()) {
+        $ytdlpNeedsDownload = $true
+    }
+}
+if ($ytdlpNeedsDownload) {
     curl.exe -sSL -o "runtime\yt-dlp\yt-dlp.exe" $PinnedRuntimes.ytdlp_exe.Url
     if ($LASTEXITCODE -ne 0) { throw "Failed to download standalone yt-dlp.exe" }
 }
@@ -159,9 +170,27 @@ if (-not (Test-Path "tools\freecut\index.html")) {
 }
 if (-not (Test-Path "tools\freecut\LICENSE")) {
     @"
-MIT License - FreeCut Embedded Web Video Editor
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software.
-See THIRD_PARTY_NOTICES.md for full attribution details.
+MIT License
+
+Copyright (c) FreeCut Contributors (walterlow/freecut)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 "@ | Set-Content -Path "tools\freecut\LICENSE" -Encoding UTF8
 }
 

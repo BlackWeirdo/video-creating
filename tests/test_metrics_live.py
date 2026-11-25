@@ -1,6 +1,8 @@
 """Live social post insights fetch test (Phase 15). Skips if credentials or posted items are absent."""
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from videocreator.db import query_one
@@ -10,6 +12,8 @@ from videocreator.posting.metrics import collect_due_metrics
 
 @pytest.mark.live
 def test_fetch_live_post_metrics_if_available() -> None:
+    if os.environ.get("VIDEOCREATOR_RUN_LIVE") != "1":
+        pytest.skip("Set VIDEOCREATOR_RUN_LIVE=1 to execute live social metrics smoke test")
     paths = get_paths()
     if not paths.db_file.exists():
         pytest.skip("Database not initialized")

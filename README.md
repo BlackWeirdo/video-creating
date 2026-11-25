@@ -39,8 +39,11 @@ ISCC.exe installer\videocreator.iss
 ## Chạy kiểm thử
 
 ```powershell
-# Bộ kiểm thử local chuẩn (không cần mạng / không cần GPU)
-uv run pytest -m local -q
+# Bộ kiểm thử local chuẩn (không cần mạng / không cần GPU / bỏ qua đóng gói nặng)
+uv run pytest -m "local and not slow" -q
+
+# Bộ kiểm thử đóng gói & E2E Next.js standalone
+uv run pytest -m slow -v
 
 # Bộ kiểm thử suy luận thật với các mô hình AI CPU đã cài
 uv run pytest -m models -v

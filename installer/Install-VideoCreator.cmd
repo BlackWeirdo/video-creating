@@ -8,7 +8,7 @@ $env:UV_SYSTEM_CERTS = "true"
 $env:UV_NATIVE_TLS = "true"
 $InstallDir = "$env:LOCALAPPDATA\Programs\VideoCreatorV2"
 $RepoUrl = "https://github.com/BlackWeirdo/video-creating.git"
-$ZipUrl = "https://github.com/BlackWeirdo/video-creating/archive/refs/heads/v2.zip"
+$ZipUrl = "https://github.com/BlackWeirdo/video-creating/archive/refs/heads/main.zip"
 
 function Refresh-SessionPath {
     $m = [Environment]::GetEnvironmentVariable("Path", "Machine")

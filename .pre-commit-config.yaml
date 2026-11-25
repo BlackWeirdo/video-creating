@@ -1,0 +1,31 @@
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.8.6
+    hooks:
+      - id: ruff
+        args: [--fix]
+        files: ^(src|tests)/
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: check-yaml
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: end-of-file-fixer
+        exclude: ^tests/snapshots/
+      - id: trailing-whitespace
+        exclude: ^tests/snapshots/
+  - repo: local
+    hooks:
+      - id: web-next-typecheck
+        name: web-next TypeScript check
+        entry: bash -c "cd web-next && npx tsc --noEmit"
+        language: system
+        files: ^web-next/src/
+        pass_filenames: false
+      - id: web-next-eslint
+        name: web-next ESLint
+        entry: bash -c "cd web-next && npx eslint src"
+        language: system
+        files: ^web-next/src/
+        pass_filenames: false
