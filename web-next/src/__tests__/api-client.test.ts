@@ -89,4 +89,27 @@ describe("apiFetch & parseApiResponse", () => {
       (err: unknown) => isAbortError(err)
     );
   });
+
+  it("preserves Headers instances and tuple headers without dropping them", async () => {
+    const origFetch = globalThis.fetch;
+    let capturedHeaders: Headers | null = null;
+    try {
+      globalThis.fetch = async (_input, init) => {
+        capturedHeaders = new Headers(init?.headers);
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      };
+
+      const customHeaders = new Headers({ "X-Custom-Header": "alpha" });
+      await apiFetch("/api/v1/health", { headers: customHeaders });
+      assert.equal(capturedHeaders!.get("x-custom-header"), "alpha");
+      assert.equal(capturedHeaders!.get("content-type"), "application/json");
+
+      await apiFetch("/api/v1/health", {
+        headers: [["X-Tuple-Header", "beta"]],
+      });
+      assert.equal(capturedHeaders!.get("x-tuple-header"), "beta");
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
 });

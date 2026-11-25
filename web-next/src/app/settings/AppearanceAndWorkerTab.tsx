@@ -33,6 +33,7 @@ export function AppearanceAndWorkerTab({
   viVoice,
   setViVoice,
   catalog,
+  disabled = false,
   onReload,
   onMessage,
   onError,
@@ -53,6 +54,7 @@ export function AppearanceAndWorkerTab({
   viVoice: string;
   setViVoice: (v: string) => void;
   catalog: VoiceOption[];
+  disabled?: boolean;
   onReload: () => Promise<void>;
   onMessage: (m: string) => void;
   onError: (m: string) => void;
@@ -312,9 +314,13 @@ export function AppearanceAndWorkerTab({
             </div>
           </div>
 
-          <Button type="submit" disabled={saving}>
+          <Button type="submit" disabled={saving || disabled}>
             <Save className="w-4 h-4" />{" "}
-            {saving ? "Đang lưu..." : "Lưu Cấu Hình Hệ Thống"}
+            {disabled
+              ? "Đang tải cấu hình..."
+              : saving
+                ? "Đang lưu..."
+                : "Lưu Cấu Hình Hệ Thống"}
           </Button>
         </form>
       </Card>

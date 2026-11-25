@@ -34,6 +34,17 @@ export function useJobProgress(
     }
 
     let cancelled = false;
+    let isTerminal = false;
+    let inFlight = false;
+    let lastSseAt = 0;
+    let timer: ReturnType<typeof setInterval> | null = null;
+
+    const stopPolling = () => {
+      if (timer !== null) {
+        clearInterval(timer);
+        timer = null;
+      }
+    };
 
     const applyUpdate = (next: JobRecord) => {
       if (cancelled || next.id !== activeJobId) return;
@@ -45,15 +56,16 @@ export function useJobProgress(
       }
 
       const terminalKey = `${next.id}:${next.status}`;
-      if (
-        (next.status === "done" || next.status === "failed") &&
-        terminalNotifiedRef.current !== terminalKey
-      ) {
-        terminalNotifiedRef.current = terminalKey;
-        if (next.status === "done") {
-          optsRef.current.onCompleted?.(next);
-        } else {
-          optsRef.current.onFailed?.(next);
+      if (next.status === "done" || next.status === "failed") {
+        isTerminal = true;
+        stopPolling();
+        if (terminalNotifiedRef.current !== terminalKey) {
+          terminalNotifiedRef.current = terminalKey;
+          if (next.status === "done") {
+            optsRef.current.onCompleted?.(next);
+          } else {
+            optsRef.current.onFailed?.(next);
+          }
         }
       }
     };
@@ -61,28 +73,41 @@ export function useJobProgress(
     const handleSseSnapshot = (ev: Event) => {
       const detail = (ev as CustomEvent<QueueSnapshotEventDetail>).detail;
       const found = detail?.recent_jobs?.find((j) => j.id === activeJobId);
-      if (found) applyUpdate(found);
+      if (found) {
+        lastSseAt = Date.now();
+        applyUpdate(found);
+      }
     };
 
     const pollOnce = async () => {
+      if (cancelled || isTerminal || inFlight) return;
+      inFlight = true;
       try {
         const res = await apiFetch<{ job: JobRecord }>(`/api/v1/jobs/${activeJobId}`);
         if (res?.job) applyUpdate(res.job);
       } catch {
         // Ignore transient polling failures
+      } finally {
+        inFlight = false;
       }
     };
 
     window.addEventListener("vc:queue-snapshot", handleSseSnapshot);
     void pollOnce();
-    const timer = setInterval(() => {
+    timer = setInterval(() => {
+      if (isTerminal) {
+        stopPolling();
+        return;
+      }
+      // Prefer SSE updates; fall back to HTTP poll only when SSE has been quiet.
+      if (Date.now() - lastSseAt < 3000) return;
       void pollOnce();
-    }, 1500);
+    }, 2000);
 
     return () => {
       cancelled = true;
       window.removeEventListener("vc:queue-snapshot", handleSseSnapshot);
-      clearInterval(timer);
+      stopPolling();
     };
   }, [activeJobId]);
 
@@ -133,8 +158,6 @@ export function JobProgressBanner({
 
   return (
     <div
-      role="status"
-      aria-live="polite"
       className={`rounded-[13px] border px-4 py-3 text-[13px] space-y-2 ${
         isFailed
           ? "bg-[var(--st-rose-bg)] border-[var(--st-rose-bd)] text-[var(--st-rose-tx)]"
@@ -143,6 +166,9 @@ export function JobProgressBanner({
             : "bg-[var(--bg-card)] border-[var(--c-bd)] text-[var(--text-primary)] shadow-[var(--shadow-sm)]"
       }`}
     >
+      <span role="status" aria-live="polite" className="sr-only">
+        {STATUS_LABEL_VI[status] || status}: {stepText}
+      </span>
       <div className="flex items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2 font-semibold">
           {isFailed ? (

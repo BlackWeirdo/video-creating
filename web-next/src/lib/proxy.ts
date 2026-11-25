@@ -1,4 +1,6 @@
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS", "TRACE"]);
+const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "localhost", "::1"]);
+const API_TOKEN_HEADER = "x-vc-token";
 
 const SAFE_FORWARD_HEADERS = [
   "content-type",
@@ -45,6 +47,43 @@ function normalizeAuthority(rawHostOrUrl: string, defaultScheme: string): string
   } catch {
     return "";
   }
+}
+
+function extractHostname(rawHostOrUrl: string): string {
+  const trimmed = rawHostOrUrl.trim();
+  if (!trimmed) return "";
+  try {
+    const parsed = trimmed.includes("://")
+      ? new URL(trimmed)
+      : new URL(`http://${trimmed}`);
+    return parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  } catch {
+    return "";
+  }
+}
+
+export function checkProxyHost(request: Request): string | null {
+  const reqUrl = new URL(request.url);
+  const hostHeader = (request.headers.get("host") || reqUrl.host || "").trim();
+  const hostname = extractHostname(hostHeader);
+  if (!hostname) {
+    return "Forbidden Host header at UI proxy";
+  }
+  if (LOOPBACK_HOSTNAMES.has(hostname)) {
+    return null;
+  }
+  const extraHosts = (process.env.VIDEOCREATOR_ALLOWED_HOSTS || "")
+    .split(",")
+    .map((h) => h.trim().toLowerCase().replace(/^\[|\]$/g, ""))
+    .filter(Boolean);
+  const bindHost = (process.env.HOSTNAME || "").trim().toLowerCase().replace(/^\[|\]$/g, "");
+  if (bindHost && bindHost !== "0.0.0.0" && bindHost !== "::") {
+    extraHosts.push(bindHost);
+  }
+  if (extraHosts.includes(hostname)) {
+    return null;
+  }
+  return `Forbidden Host header at UI proxy (${hostname})`;
 }
 
 export function checkProxyMutationCsrf(request: Request): string | null {
@@ -99,6 +138,11 @@ export async function proxyToBackend(
   request: Request,
   backendPath: string
 ): Promise<Response> {
+  const hostError = checkProxyHost(request);
+  if (hostError) {
+    return new Response(hostError, { status: 403 });
+  }
+
   const csrfError = checkProxyMutationCsrf(request);
   if (csrfError) {
     return new Response(csrfError, { status: 403 });
@@ -117,6 +161,10 @@ export async function proxyToBackend(
     }
   }
   headers.set("accept-encoding", "identity");
+  const apiToken = (process.env.VIDEOCREATOR_API_TOKEN || "").trim();
+  if (apiToken) {
+    headers.set(API_TOKEN_HEADER, apiToken);
+  }
 
   const method = request.method.toUpperCase();
   const init: DuplexRequestInit = {
@@ -124,6 +172,7 @@ export async function proxyToBackend(
     headers,
     cache: "no-store",
     redirect: "manual",
+    signal: request.signal,
   };
   if (method !== "GET" && method !== "HEAD" && request.body !== null) {
     init.body = request.body;

@@ -39,16 +39,19 @@ export interface MuseGatewaySettingsShape {
 
 export function MuseGatewayTab({
   initialConfig,
+  disabled = false,
   onReloadParent,
   onMessage,
   onError,
 }: {
   initialConfig: MuseGatewaySettingsShape;
+  disabled?: boolean;
   onReloadParent: () => Promise<void>;
   onMessage: (m: string) => void;
   onError: (m: string) => void;
 }) {
   const [cfg, setCfg] = useState<MuseGatewaySettingsShape>(initialConfig);
+  const [saving, setSaving] = useState(false);
   const [pairInfo, setPairInfo] = useState<{
     pair_id: string;
     code: string;
@@ -87,7 +90,9 @@ export function MuseGatewayTab({
 
   const saveMuseSettings = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (disabled || saving) return;
     onError("");
+    setSaving(true);
     try {
       await apiFetch("/api/v1/settings", {
         method: "PUT",
@@ -99,6 +104,8 @@ export function MuseGatewayTab({
       await Promise.all([reload(), onReloadParent()]);
     } catch (err) {
       onError(err instanceof Error ? err.message : "Lỗi lưu cấu hình Muse Gateway");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -207,8 +214,16 @@ export function MuseGatewayTab({
                 size="sm"
                 variant="secondary"
                 onClick={async () => {
-                  await apiFetch("/api/v1/muse/sidecar/stop", { method: "POST" });
-                  await reload();
+                  onError("");
+                  try {
+                    await apiFetch("/api/v1/muse/sidecar/stop", { method: "POST" });
+                    toast.info("Đã dừng Sidecar Muse Gateway.");
+                    await reload();
+                  } catch (e2) {
+                    const m = e2 instanceof Error ? e2.message : "Lỗi dừng Sidecar";
+                    onError(m);
+                    toast.error(m);
+                  }
                 }}
               >
                 <Square className="w-3.5 h-3.5" /> Dừng Sidecar
@@ -345,8 +360,13 @@ export function MuseGatewayTab({
           )}
 
           <div className="flex flex-wrap gap-2.5">
-            <Button type="submit">
-              <Save className="w-4 h-4" /> Lưu Cấu Hình Muse Gateway
+            <Button type="submit" disabled={disabled || saving}>
+              <Save className="w-4 h-4" />{" "}
+              {disabled
+                ? "Đang tải cấu hình..."
+                : saving
+                  ? "Đang lưu..."
+                  : "Lưu Cấu Hình Muse Gateway"}
             </Button>
             {cfg.mode === "local_sidecar" && status?.online && (
               <>
@@ -361,11 +381,18 @@ export function MuseGatewayTab({
                   type="button"
                   variant="ghost"
                   onClick={async () => {
-                    await apiFetch("/api/v1/muse/admin/cleanup", {
-                      method: "POST",
-                      body: JSON.stringify({ scope: "finished" }),
-                    });
-                    toast.success("Đã dọn tệp tạm trên Muse Gateway.");
+                    onError("");
+                    try {
+                      await apiFetch("/api/v1/muse/admin/cleanup", {
+                        method: "POST",
+                        body: JSON.stringify({ scope: "finished" }),
+                      });
+                      toast.success("Đã dọn tệp tạm trên Muse Gateway.");
+                    } catch (e2) {
+                      const m = e2 instanceof Error ? e2.message : "Không thể dọn tệp tạm Gateway";
+                      onError(m);
+                      toast.error(m);
+                    }
                   }}
                 >
                   <Trash2 className="w-4 h-4" /> Dọn Tệp Tạm Gateway

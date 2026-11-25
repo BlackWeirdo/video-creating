@@ -52,55 +52,102 @@ export default function SettingsPage() {
   });
 
   const [msg, setMsg] = useState("");
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [museCfgVersion, setMuseCfgVersion] = useState(0);
 
   const { error: err, setError: setErr, reload: load } = useApiQuery(
     async (signal) => {
-      const [cfgRes, vRes, secRes, usageRes, modRes, kpRes, bkRes] =
-        await Promise.all([
-          apiFetch<{
-            settings: {
-              worker: { io_concurrency: number; compute_concurrency: number };
-              budget: { daily_usd: number };
-              ai: { policy: { api_fallback: string } };
-              schedule: { timezone: string };
-              models?: { mirror_base_url?: string };
-              muse_gateway?: MuseGatewaySettingsShape;
-            };
-          }>("/api/v1/settings", { signal }),
-          apiFetch<{
-            catalog: VoiceOption[];
-            voice: { vi_provider: string; vi_voice: string };
-          }>("/api/v1/voices", { signal }),
-          apiFetch<{ secrets: SecretMeta[] }>("/api/v1/secrets", { signal }),
-          apiFetch<{ spent_today_usd: number }>("/api/v1/ai/usage", { signal }),
-          apiFetch<{ models: LocalModelRow[] }>("/api/v1/models", { signal }),
-          apiFetch<{ keys: PooledKeyRow[] }>("/api/v1/key-pool", { signal }),
-          apiFetch<BackupSummary>("/api/v1/backup/summary", { signal }),
-        ]);
-      return { cfgRes, vRes, secRes, usageRes, modRes, kpRes, bkRes };
+      const results = await Promise.allSettled([
+        apiFetch<{
+          settings: {
+            worker: { io_concurrency: number; compute_concurrency: number };
+            budget: { daily_usd: number };
+            ai: { policy: { api_fallback: string } };
+            schedule: { timezone: string };
+            models?: { mirror_base_url?: string };
+            muse_gateway?: MuseGatewaySettingsShape;
+          };
+        }>("/api/v1/settings", { signal }),
+        apiFetch<{
+          catalog: VoiceOption[];
+          voice: { vi_provider: string; vi_voice: string };
+        }>("/api/v1/voices", { signal }),
+        apiFetch<{ secrets: SecretMeta[] }>("/api/v1/secrets", { signal }),
+        apiFetch<{ spent_today_usd: number }>("/api/v1/ai/usage", { signal }),
+        apiFetch<{ models: LocalModelRow[] }>("/api/v1/models", { signal }),
+        apiFetch<{ keys: PooledKeyRow[] }>("/api/v1/key-pool", { signal }),
+        apiFetch<BackupSummary>("/api/v1/backup/summary", { signal }),
+      ]);
+      const labels = [
+        "cài đặt hệ thống",
+        "giọng đọc",
+        "kho khóa API",
+        "chi tiêu AI",
+        "mô hình CPU",
+        "bể khóa API",
+        "thông tin sao lưu",
+      ];
+      const errors: string[] = [];
+      results.forEach((r, idx) => {
+        if (r.status === "rejected") {
+          const reason = r.reason;
+          if (reason && typeof reason === "object" && "name" in reason && (reason as { name?: string }).name === "AbortError") {
+            throw reason;
+          }
+          const detail = reason instanceof Error ? reason.message : "lỗi kết nối";
+          errors.push(`Không tải được ${labels[idx]} (${detail})`);
+        }
+      });
+      return {
+        cfgRes: results[0].status === "fulfilled" ? results[0].value : null,
+        vRes: results[1].status === "fulfilled" ? results[1].value : null,
+        secRes: results[2].status === "fulfilled" ? results[2].value : null,
+        usageRes: results[3].status === "fulfilled" ? results[3].value : null,
+        modRes: results[4].status === "fulfilled" ? results[4].value : null,
+        kpRes: results[5].status === "fulfilled" ? results[5].value : null,
+        bkRes: results[6].status === "fulfilled" ? results[6].value : null,
+        partialErrors: errors,
+      };
     },
     [],
     {
       fallbackError: "Không thể tải cài đặt hệ thống",
-      onSuccess: ({ cfgRes, vRes, secRes, usageRes, modRes, kpRes, bkRes }) => {
-        const s = cfgRes.settings;
-        setIoConc(s.worker?.io_concurrency ?? 4);
-        setComputeConc(s.worker?.compute_concurrency ?? 1);
-        setDailyUsd(s.budget?.daily_usd ?? 5.0);
-        setApiFallback(s.ai?.policy?.api_fallback ?? "ask");
-        setTimezone(s.schedule?.timezone ?? "Asia/Ho_Chi_Minh");
-        setMirrorBaseUrl(s.models?.mirror_base_url ?? "");
-
-        setCatalog(vRes.catalog || []);
-        setViProvider(vRes.voice?.vi_provider || "edge");
-        setViVoice(vRes.voice?.vi_voice || "vi-VN-HoaiMyNeural-Female");
-        setSecrets(secRes.secrets || []);
-        setSpentToday(usageRes.spent_today_usd || 0);
-        setLocalModels(modRes.models || []);
-        setPoolKeys(kpRes.keys || []);
-        setBackupSummary(bkRes);
-        if (s.muse_gateway) {
-          setMuseCfg((prev) => ({ ...prev, ...s.muse_gateway }));
+      onSuccess: ({
+        cfgRes,
+        vRes,
+        secRes,
+        usageRes,
+        modRes,
+        kpRes,
+        bkRes,
+        partialErrors,
+      }) => {
+        if (cfgRes) {
+          const s = cfgRes.settings;
+          setIoConc(s.worker?.io_concurrency ?? 4);
+          setComputeConc(s.worker?.compute_concurrency ?? 1);
+          setDailyUsd(s.budget?.daily_usd ?? 5.0);
+          setApiFallback(s.ai?.policy?.api_fallback ?? "ask");
+          setTimezone(s.schedule?.timezone ?? "Asia/Ho_Chi_Minh");
+          setMirrorBaseUrl(s.models?.mirror_base_url ?? "");
+          if (s.muse_gateway) {
+            setMuseCfg((prev) => ({ ...prev, ...s.muse_gateway }));
+            setMuseCfgVersion((v) => v + 1);
+          }
+          setSettingsLoaded(true);
+        }
+        if (vRes) {
+          setCatalog(vRes.catalog || []);
+          setViProvider(vRes.voice?.vi_provider || "edge");
+          setViVoice(vRes.voice?.vi_voice || "vi-VN-HoaiMyNeural-Female");
+        }
+        if (secRes) setSecrets(secRes.secrets || []);
+        if (usageRes) setSpentToday(usageRes.spent_today_usd || 0);
+        if (modRes) setLocalModels(modRes.models || []);
+        if (kpRes) setPoolKeys(kpRes.keys || []);
+        if (bkRes) setBackupSummary(bkRes);
+        if (partialErrors.length > 0) {
+          setErr(partialErrors.join(" • "));
         }
       },
     }
@@ -181,6 +228,7 @@ export default function SettingsPage() {
             viVoice={viVoice}
             setViVoice={setViVoice}
             catalog={catalog}
+            disabled={!settingsLoaded}
             onReload={load}
             onMessage={setMsg}
             onError={setErr}
@@ -193,6 +241,7 @@ export default function SettingsPage() {
             poolKeys={poolKeys}
             onReload={load}
             onMessage={setMsg}
+            onError={setErr}
           />
         </TabPanel>
 
@@ -209,7 +258,9 @@ export default function SettingsPage() {
 
         <TabPanel value="muse">
           <MuseGatewayTab
+            key={museCfgVersion}
             initialConfig={museCfg}
+            disabled={!settingsLoaded}
             onReloadParent={load}
             onMessage={setMsg}
             onError={setErr}

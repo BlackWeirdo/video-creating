@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { CheckCheck, Share2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiFetch, useWorkspace } from "@/lib/api";
@@ -29,6 +29,10 @@ export default function ApprovalAndPublishingPage() {
   const { activeWorkspaceId } = useWorkspace();
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [msg, setMsg] = useState("");
+
+  useEffect(() => {
+    setSelectedIds([]);
+  }, [activeWorkspaceId]);
 
   const { data, error: err, setError: setErr, reload: load } =
     useApiQuery<ApprovalPageBundle>(
@@ -90,44 +94,64 @@ export default function ApprovalAndPublishingPage() {
   };
 
   const singleReject = async (id: number) => {
-    await apiFetch(`/api/v1/approvals/${id}/reject`, {
-      method: "POST",
-      body: JSON.stringify({ reason: "Cần chỉnh sửa lại" }),
-    });
-    const m = `Đã từ chối Video #${id}.`;
-    setMsg(m);
-    toast.info(m);
-    await load();
+    setErr("");
+    try {
+      await apiFetch(`/api/v1/approvals/${id}/reject`, {
+        method: "POST",
+        body: JSON.stringify({ reason: "Cần chỉnh sửa lại" }),
+      });
+      const m = `Đã từ chối Video #${id}.`;
+      setMsg(m);
+      toast.info(m);
+      await load();
+    } catch (e) {
+      const m = e instanceof Error ? e.message : "Từ chối thất bại";
+      setErr(m);
+      toast.error(m);
+    }
   };
 
   const handleBulkApprove = async () => {
     if (selectedIds.length === 0) return;
     setErr("");
-    const res = await apiFetch<{
-      approved_ids: number[];
-      errors: Record<string, string>;
-    }>("/api/v1/approvals/bulk-approve", {
-      method: "POST",
-      body: JSON.stringify({ video_ids: selectedIds, enforce_policy: true }),
-    });
-    setSelectedIds([]);
-    const errCount = Object.keys(res.errors || {}).length;
-    const m =
-      `Duyệt hàng loạt: ${res.approved_ids.length} thành công` +
-      (errCount > 0
-        ? `, ${errCount} bị chặn bởi chính sách strict_footage.`
-        : ".");
-    setMsg(m);
-    toast.success(m);
-    await load();
+    try {
+      const res = await apiFetch<{
+        approved_ids: number[];
+        errors: Record<string, string>;
+      }>("/api/v1/approvals/bulk-approve", {
+        method: "POST",
+        body: JSON.stringify({ video_ids: selectedIds, enforce_policy: true }),
+      });
+      setSelectedIds([]);
+      const errCount = Object.keys(res.errors || {}).length;
+      const m =
+        `Duyệt hàng loạt: ${res.approved_ids.length} thành công` +
+        (errCount > 0
+          ? `, ${errCount} bị chặn bởi chính sách strict_footage.`
+          : ".");
+      setMsg(m);
+      toast.success(m);
+      await load();
+    } catch (e) {
+      const m = e instanceof Error ? e.message : "Duyệt hàng loạt thất bại";
+      setErr(m);
+      toast.error(m);
+    }
   };
 
   const retryPost = async (id: number) => {
-    await apiFetch(`/api/v1/posts/${id}/retry`, { method: "POST" });
-    const m = `Đã xếp lịch đăng lại Bài #${id}.`;
-    setMsg(m);
-    toast.info(m);
-    await load();
+    setErr("");
+    try {
+      await apiFetch(`/api/v1/posts/${id}/retry`, { method: "POST" });
+      const m = `Đã xếp lịch đăng lại Bài #${id}.`;
+      setMsg(m);
+      toast.info(m);
+      await load();
+    } catch (e) {
+      const m = e instanceof Error ? e.message : "Không thể xếp lịch đăng lại";
+      setErr(m);
+      toast.error(m);
+    }
   };
 
   return (

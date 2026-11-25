@@ -6,6 +6,7 @@ import { createAbortableQueryRunner } from "@/lib/api/query-controller";
 export interface UseApiQueryOptions<T> {
   fallbackError?: string;
   onSuccess?: (data: T) => void;
+  enabled?: boolean;
 }
 
 export interface UseApiQueryResult<T> {
@@ -62,7 +63,18 @@ export function useApiQuery<T>(
     );
   }, []);
 
+  const isFirstRunRef = useRef(true);
+
   useEffect(() => {
+    if (optionsRef.current?.enabled === false) {
+      setLoading(false);
+      return;
+    }
+    if (!isFirstRunRef.current) {
+      setData(null);
+      setError("");
+    }
+    isFirstRunRef.current = false;
     void reload();
     const runner = runnerRef.current!;
     return () => {

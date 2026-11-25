@@ -108,30 +108,51 @@ export default function AutopilotPage() {
   };
 
   const triggerRule = async (id: number) => {
-    const res = await apiFetch<{ job_id: number }>(
-      `/api/v1/autopilot/rules/${id}/trigger`,
-      {
-        method: "POST",
-        body: JSON.stringify({ sync: false, force: true }),
-      }
-    );
-    const m = `Đã kích hoạt quy tắc #${id} (Tác vụ #${res.job_id}).`;
-    setMsg(m);
-    toast.info(m);
+    setErr("");
+    try {
+      const res = await apiFetch<{ job_id: number }>(
+        `/api/v1/autopilot/rules/${id}/trigger`,
+        {
+          method: "POST",
+          body: JSON.stringify({ sync: false, force: true }),
+        }
+      );
+      const m = `Đã kích hoạt quy tắc #${id} (Tác vụ #${res.job_id}).`;
+      setMsg(m);
+      toast.info(m);
+    } catch (e2) {
+      const m = e2 instanceof Error ? e2.message : "Không thể kích hoạt quy tắc";
+      setErr(m);
+      toast.error(m);
+    }
   };
 
   const toggleRule = async (r: AutopilotRule) => {
-    await apiFetch(`/api/v1/autopilot/rules/${r.id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ enabled: !r.enabled }),
-    });
-    await load();
+    setErr("");
+    try {
+      await apiFetch(`/api/v1/autopilot/rules/${r.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ enabled: !r.enabled }),
+      });
+      await load();
+    } catch (e2) {
+      const m = e2 instanceof Error ? e2.message : "Không thể cập nhật trạng thái quy tắc";
+      setErr(m);
+      toast.error(m);
+    }
   };
 
   const removeRule = async (id: number) => {
-    await apiFetch(`/api/v1/autopilot/rules/${id}`, { method: "DELETE" });
-    toast.success("Đã xóa quy tắc tự động.");
-    await load();
+    setErr("");
+    try {
+      await apiFetch(`/api/v1/autopilot/rules/${id}`, { method: "DELETE" });
+      toast.success("Đã xóa quy tắc tự động.");
+      await load();
+    } catch (e2) {
+      const m = e2 instanceof Error ? e2.message : "Không thể xóa quy tắc";
+      setErr(m);
+      toast.error(m);
+    }
   };
 
   return (

@@ -49,8 +49,38 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    void refreshWorkspaces();
-  }, [refreshWorkspaces]);
+    let cancelled = false;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    const retryDelaysMs = [500, 1000, 1500, 2000];
+
+    const loadWithRetry = async (attempt: number) => {
+      try {
+        const data = await apiFetch<{
+          workspaces: Workspace[];
+          active_workspace_id: number;
+        }>("/api/v1/workspaces");
+        if (cancelled) return;
+        setWorkspaces(data.workspaces || []);
+        setActiveWorkspaceId(data.active_workspace_id || 1);
+        setLoading(false);
+      } catch {
+        if (cancelled) return;
+        if (attempt < retryDelaysMs.length) {
+          retryTimer = setTimeout(() => {
+            void loadWithRetry(attempt + 1);
+          }, retryDelaysMs[attempt]);
+        } else {
+          setLoading(false);
+        }
+      }
+    };
+
+    void loadWithRetry(0);
+    return () => {
+      cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
+    };
+  }, []);
 
   const activateWorkspace = useCallback(
     async (id: number) => {

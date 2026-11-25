@@ -55,8 +55,15 @@ export function WatchlistAndLinkPanel({
   };
 
   const deleteWatch = async (id: number) => {
-    await apiFetch(`/api/v1/watchlist/${id}`, { method: "DELETE" });
-    await onReload();
+    onError("");
+    try {
+      await apiFetch(`/api/v1/watchlist/${id}`, { method: "DELETE" });
+      await onReload();
+    } catch (e2) {
+      const m = e2 instanceof Error ? e2.message : "Không thể xóa nguồn theo dõi";
+      onError(m);
+      toast.error(m);
+    }
   };
 
   const submitLink = async (e: React.FormEvent) => {
@@ -79,20 +86,27 @@ export function WatchlistAndLinkPanel({
   };
 
   const handleSuggestion = async (id: number, action: "accept" | "dismiss") => {
-    await apiFetch(`/api/v1/suggestions/${id}/${action}`, {
-      method: "POST",
-      body:
+    onError("");
+    try {
+      await apiFetch(`/api/v1/suggestions/${id}/${action}`, {
+        method: "POST",
+        body:
+          action === "accept"
+            ? JSON.stringify({ workspace_id: workspaceId })
+            : undefined,
+      });
+      const m =
         action === "accept"
-          ? JSON.stringify({ workspace_id: workspaceId })
-          : undefined,
-    });
-    const m =
-      action === "accept"
-        ? `Đã nhận đề xuất #${id} và khởi tạo kịch bản.`
-        : `Đã bỏ qua đề xuất #${id}.`;
-    onMessage(m);
-    toast.success(m);
-    await onReload();
+          ? `Đã nhận đề xuất #${id} và khởi tạo kịch bản.`
+          : `Đã bỏ qua đề xuất #${id}.`;
+      onMessage(m);
+      toast.success(m);
+      await onReload();
+    } catch (e2) {
+      const m = e2 instanceof Error ? e2.message : "Không thể xử lý đề xuất";
+      onError(m);
+      toast.error(m);
+    }
   };
 
   return (

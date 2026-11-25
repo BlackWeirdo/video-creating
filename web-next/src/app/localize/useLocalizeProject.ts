@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { apiFetch, useWorkspace } from "@/lib/api";
 import { useApiQuery } from "@/hooks/useApiQuery";
@@ -21,6 +21,8 @@ export function useLocalizeProject() {
   const [cloneModalOpen, setCloneModalOpen] = useState(false);
   const [activeJobId, setActiveJobId] = useState<number | null>(null);
   const [msg, setMsg] = useState("");
+  const segmentsByProjRef = useRef<Map<number, LocalizeSegment[]>>(new Map());
+  const patchQueueRef = useRef<Promise<void>>(Promise.resolve());
 
   const wsPolicy = activeWorkspace?.content_policy || "strict_footage";
   const canCloneVoice = wsPolicy === "hybrid_remix" || wsPolicy === "full_ai";
@@ -49,6 +51,11 @@ export function useLocalizeProject() {
     {
       fallbackError: "Lỗi tải Studio Việt hóa",
       onSuccess: (bundle) => {
+        const nextMap = new Map<number, LocalizeSegment[]>();
+        for (const p of bundle.projects) {
+          nextMap.set(p.id, p.segments || []);
+        }
+        segmentsByProjRef.current = nextMap;
         setSelectedId((prev) =>
           bundle.projects.some((p) => p.id === prev)
             ? prev
@@ -108,14 +115,32 @@ export function useLocalizeProject() {
     segIdx: number,
     patch: Partial<LocalizeSegment>
   ) => {
-    const nextSegs = (proj.segments || []).map((s, idx) =>
+    setErr("");
+    // Apply against the latest synchronously cached segments and serialize PATCHes
+    // so rapid blur + dropdown edits never clobber each other.
+    const baseSegs = segmentsByProjRef.current.get(proj.id) || proj.segments || [];
+    const nextSegs = baseSegs.map((s, idx) =>
       idx === segIdx ? { ...s, ...patch } : s
     );
-    await apiFetch(`/api/v1/localize/projects/${proj.id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ segments: nextSegs }),
+    segmentsByProjRef.current.set(proj.id, nextSegs);
+
+    const run = patchQueueRef.current.then(async () => {
+      const latestSegs = segmentsByProjRef.current.get(proj.id) || nextSegs;
+      await apiFetch(`/api/v1/localize/projects/${proj.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ segments: latestSegs }),
+      });
+      await load();
     });
-    await load();
+    patchQueueRef.current = run.catch(() => {});
+    try {
+      await run;
+    } catch (e2) {
+      const errText =
+        e2 instanceof Error ? e2.message : "Không thể lưu thay đổi câu thoại";
+      setErr(errText);
+      toast.error(errText);
+    }
   };
 
   const updateSpeakerConfig = async (
@@ -123,6 +148,7 @@ export function useLocalizeProject() {
     spkId: string,
     patch: Partial<SpeakerEntry>
   ) => {
+    setErr("");
     const curSpeakers = { ...(proj.speaker_config?.speakers || {}) };
     curSpeakers[spkId] = {
       ...(curSpeakers[spkId] || {
@@ -132,13 +158,20 @@ export function useLocalizeProject() {
       }),
       ...patch,
     };
-    await apiFetch(`/api/v1/localize/projects/${proj.id}`, {
-      method: "PATCH",
-      body: JSON.stringify({
-        speaker_config: { ...(proj.speaker_config || {}), speakers: curSpeakers },
-      }),
-    });
-    await load();
+    try {
+      await apiFetch(`/api/v1/localize/projects/${proj.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          speaker_config: { ...(proj.speaker_config || {}), speakers: curSpeakers },
+        }),
+      });
+      await load();
+    } catch (e2) {
+      const errText =
+        e2 instanceof Error ? e2.message : "Không thể lưu cấu hình người nói";
+      setErr(errText);
+      toast.error(errText);
+    }
   };
 
   const updateHardsubBox = async (
@@ -146,15 +179,23 @@ export function useLocalizeProject() {
     key: "x" | "y" | "w" | "h",
     value: number
   ) => {
+    setErr("");
     const nextBox = {
       ...(proj.hardsub_box || { x: 0.06, y: 0.74, w: 0.88, h: 0.16 }),
       [key]: value,
     };
-    await apiFetch(`/api/v1/localize/projects/${proj.id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ hardsub_box: nextBox }),
-    });
-    await load();
+    try {
+      await apiFetch(`/api/v1/localize/projects/${proj.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ hardsub_box: nextBox }),
+      });
+      await load();
+    } catch (e2) {
+      const errText =
+        e2 instanceof Error ? e2.message : "Không thể lưu vùng xóa chữ cứng";
+      setErr(errText);
+      toast.error(errText);
+    }
   };
 
   const handlePreviewLine = async (proj: LocalizeProject, segIdx: number) => {
@@ -182,11 +223,19 @@ export function useLocalizeProject() {
 
   const toggleCloneVoice = async (proj: LocalizeProject, wantEnable: boolean) => {
     if (!wantEnable) {
-      await apiFetch(`/api/v1/localize/projects/${proj.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ clone_source_voice: false }),
-      });
-      await load();
+      setErr("");
+      try {
+        await apiFetch(`/api/v1/localize/projects/${proj.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ clone_source_voice: false }),
+        });
+        await load();
+      } catch (e2) {
+        const errText =
+          e2 instanceof Error ? e2.message : "Không thể tắt nhân bản giọng";
+        setErr(errText);
+        toast.error(errText);
+      }
       return;
     }
     setCloneModalOpen(true);

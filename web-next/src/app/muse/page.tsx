@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import Link from "next/link";
 import { Film, Image as ImageIcon, Layers, Settings, ShieldAlert, Sparkles } from "lucide-react";
 import { apiFetch, CharacterOption, useWorkspace } from "@/lib/api";
@@ -36,6 +36,7 @@ interface MusePageBundle {
 export default function MuseStudioPage() {
   const { activeWorkspaceId, activeWorkspace } = useWorkspace();
   const [liveRunning, setLiveRunning] = useState<number | null>(null);
+  const prevRunningRef = useRef<number | null>(null);
 
   const { data, error: err, setError: setErr, reload } =
     useApiQuery<MusePageBundle>(
@@ -83,12 +84,12 @@ export default function MuseStudioPage() {
   useQueueSnapshot((snap) => {
     const rt = snap.muse_queue?.running_total;
     if (typeof rt === "number") {
-      setLiveRunning((prev) => {
-        if (prev !== null && prev !== rt) {
-          void reload();
-        }
-        return rt;
-      });
+      const prev = prevRunningRef.current;
+      prevRunningRef.current = rt;
+      setLiveRunning(rt);
+      if (prev !== null && prev !== rt) {
+        void reload();
+      }
     }
   });
 

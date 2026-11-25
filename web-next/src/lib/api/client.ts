@@ -49,15 +49,12 @@ export async function parseApiResponse<T = unknown>(res: Response): Promise<T> {
   return JSON.parse(rawText) as T;
 }
 
-function buildRequestHeaders(options?: RequestInit): Record<string, string> {
+function buildRequestHeaders(options?: RequestInit): Headers {
   const isFormData =
     typeof FormData !== "undefined" && options?.body instanceof FormData;
-  const headers: Record<string, string> = isFormData
-    ? {}
-    : { "Content-Type": "application/json" };
-
-  if (options?.headers) {
-    Object.assign(headers, options.headers as Record<string, string>);
+  const headers = new Headers(options?.headers);
+  if (!isFormData && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
   }
   return headers;
 }

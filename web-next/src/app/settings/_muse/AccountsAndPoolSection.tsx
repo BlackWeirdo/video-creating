@@ -175,16 +175,23 @@ export function AccountsAndPoolSection({
                     size="sm"
                     variant="secondary"
                     onClick={async () => {
-                      const r = await apiFetch<{ valid: boolean }>(
-                        `/api/v1/muse/admin/accounts/${acc.id}/test`,
-                        { method: "POST" }
-                      );
-                      toast.info(
-                        r.valid
-                          ? `Tài khoản ${acc.name} đang LIVE!`
-                          : `Tài khoản ${acc.name} cần đăng nhập lại.`
-                      );
-                      await onReload();
+                      onError("");
+                      try {
+                        const r = await apiFetch<{ valid: boolean }>(
+                          `/api/v1/muse/admin/accounts/${acc.id}/test`,
+                          { method: "POST" }
+                        );
+                        toast.info(
+                          r.valid
+                            ? `Tài khoản ${acc.name} đang LIVE!`
+                            : `Tài khoản ${acc.name} cần đăng nhập lại.`
+                        );
+                        await onReload();
+                      } catch (e2) {
+                        const m = e2 instanceof Error ? e2.message : "Lỗi kiểm tra tài khoản";
+                        onError(m);
+                        toast.error(m);
+                      }
                     }}
                   >
                     Kiểm tra Live
@@ -195,11 +202,18 @@ export function AccountsAndPoolSection({
                       size="sm"
                       variant="amber"
                       onClick={async () => {
-                        await apiFetch(`/api/v1/muse/admin/accounts/${acc.id}`, {
-                          method: "PATCH",
-                          body: JSON.stringify({ reset_cooldown: true }),
-                        });
-                        await onReload();
+                        onError("");
+                        try {
+                          await apiFetch(`/api/v1/muse/admin/accounts/${acc.id}`, {
+                            method: "PATCH",
+                            body: JSON.stringify({ reset_cooldown: true }),
+                          });
+                          await onReload();
+                        } catch (e2) {
+                          const m = e2 instanceof Error ? e2.message : "Lỗi xóa cooldown";
+                          onError(m);
+                          toast.error(m);
+                        }
                       }}
                     >
                       Xóa Cooldown
@@ -210,11 +224,18 @@ export function AccountsAndPoolSection({
                     size="sm"
                     variant="ghost"
                     onClick={async () => {
-                      await apiFetch(
-                        `/api/v1/muse/admin/accounts/${acc.id}/open-browser`,
-                        { method: "POST", body: JSON.stringify({}) }
-                      );
-                      toast.info("Đã mở trình duyệt của tài khoản trên máy.");
+                      onError("");
+                      try {
+                        await apiFetch(
+                          `/api/v1/muse/admin/accounts/${acc.id}/open-browser`,
+                          { method: "POST", body: JSON.stringify({}) }
+                        );
+                        toast.info("Đã mở trình duyệt của tài khoản trên máy.");
+                      } catch (e2) {
+                        const m = e2 instanceof Error ? e2.message : "Không thể mở trình duyệt";
+                        onError(m);
+                        toast.error(m);
+                      }
                     }}
                   >
                     <ExternalLink className="w-3.5 h-3.5" /> Mở Chrome
@@ -224,10 +245,17 @@ export function AccountsAndPoolSection({
                     size="sm"
                     variant="ghost"
                     onClick={async () => {
-                      await apiFetch(`/api/v1/muse/admin/accounts/${acc.id}`, {
-                        method: "DELETE",
-                      });
-                      await onReload();
+                      onError("");
+                      try {
+                        await apiFetch(`/api/v1/muse/admin/accounts/${acc.id}`, {
+                          method: "DELETE",
+                        });
+                        await onReload();
+                      } catch (e2) {
+                        const m = e2 instanceof Error ? e2.message : "Không thể xóa tài khoản";
+                        onError(m);
+                        toast.error(m);
+                      }
                     }}
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -309,10 +337,17 @@ export function AccountsAndPoolSection({
                   type="button"
                   aria-label={`Xóa combo ${c.name}`}
                   onClick={async () => {
-                    await apiFetch(`/api/v1/muse/admin/combos/${c.id}`, {
-                      method: "DELETE",
-                    });
-                    await onReload();
+                    onError("");
+                    try {
+                      await apiFetch(`/api/v1/muse/admin/combos/${c.id}`, {
+                        method: "DELETE",
+                      });
+                      await onReload();
+                    } catch (e2) {
+                      const m = e2 instanceof Error ? e2.message : "Không thể xóa combo";
+                      onError(m);
+                      toast.error(m);
+                    }
                   }}
                   className="text-[var(--text-muted)] hover:text-[var(--st-rose-tx)] cursor-pointer"
                 >

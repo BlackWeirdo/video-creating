@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Mic, Square, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { apiFetch } from "@/lib/api";
@@ -37,12 +37,35 @@ export function ChannelVoiceRecorderCard({
   const [cvFile, setCvFile] = useState<File | null>(null);
   const [recording, setRecording] = useState(false);
   const mediaRecRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const recChunksRef = useRef<BlobPart[]>([]);
+
+  useEffect(() => {
+    return () => {
+      const mr = mediaRecRef.current;
+      if (mr) {
+        mr.onstop = null;
+        if (mr.state !== "inactive") {
+          try {
+            mr.stop();
+          } catch {
+            // ignore
+          }
+        }
+        mediaRecRef.current = null;
+      }
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+      }
+    };
+  }, []);
 
   const startMicRecord = async () => {
     onError("");
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
       recChunksRef.current = [];
       const mr = new MediaRecorder(stream);
       mr.ondataavailable = (ev) => {
@@ -50,6 +73,9 @@ export function ChannelVoiceRecorderCard({
       };
       mr.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
+        if (streamRef.current === stream) {
+          streamRef.current = null;
+        }
         const blob = new Blob(recChunksRef.current, { type: "audio/webm" });
         setCvFile(new File([blob], "mc_recorded.webm", { type: "audio/webm" }));
         onMessage(
@@ -220,10 +246,18 @@ export function ChannelVoiceRecorderCard({
                   variant="ghost"
                   aria-label={`Xóa giọng ${cv.name}`}
                   onClick={async () => {
-                    await apiFetch(`/api/v1/channel-voices/${cv.id}`, {
-                      method: "DELETE",
-                    });
-                    await onReload();
+                    onError("");
+                    try {
+                      await apiFetch(`/api/v1/channel-voices/${cv.id}`, {
+                        method: "DELETE",
+                      });
+                      await onReload();
+                    } catch (e2) {
+                      const m =
+                        e2 instanceof Error ? e2.message : "Không thể xóa giọng kênh";
+                      onError(m);
+                      toast.error(m);
+                    }
                   }}
                 >
                   <Trash2 className="w-4 h-4 text-rose-400" />

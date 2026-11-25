@@ -16,11 +16,13 @@ export function AiKeysPoolTab({
   poolKeys,
   onReload,
   onMessage,
+  onError,
 }: {
   secrets: SecretMeta[];
   poolKeys: PooledKeyRow[];
   onReload: () => Promise<void>;
   onMessage: (m: string) => void;
+  onError?: (m: string) => void;
 }) {
   const [secretInputs, setSecretInputs] = useState<Record<string, string>>({});
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
@@ -31,37 +33,51 @@ export function AiKeysPoolTab({
 
   const saveSecrets = async (e: React.FormEvent) => {
     e.preventDefault();
+    onError?.("");
     const nonEmpty: Record<string, string> = {};
     for (const [k, v] of Object.entries(secretInputs)) {
       if (v.trim()) nonEmpty[k] = v.trim();
     }
-    await apiFetch("/api/v1/secrets", {
-      method: "PUT",
-      body: JSON.stringify({ secrets: nonEmpty }),
-    });
-    setSecretInputs({});
-    const m = "Đã mã hóa và lưu các khóa API cục bộ.";
-    onMessage(m);
-    toast.success(m);
-    await onReload();
+    try {
+      await apiFetch("/api/v1/secrets", {
+        method: "PUT",
+        body: JSON.stringify({ secrets: nonEmpty }),
+      });
+      setSecretInputs({});
+      const m = "Đã mã hóa và lưu các khóa API cục bộ.";
+      onMessage(m);
+      toast.success(m);
+      await onReload();
+    } catch (e2) {
+      const msg = e2 instanceof Error ? e2.message : "Không thể lưu khóa API";
+      onError?.(msg);
+      toast.error(msg);
+    }
   };
 
   const addPoolKey = async () => {
     if (!poolSecret.trim()) return;
-    await apiFetch("/api/v1/key-pool", {
-      method: "POST",
-      body: JSON.stringify({
-        provider: poolProvider,
-        label: poolLabel,
-        raw_secret: poolSecret,
-      }),
-    });
-    setPoolLabel("");
-    setPoolSecret("");
-    const m = "Đã thêm khóa mới vào bể xoay vòng tự động.";
-    onMessage(m);
-    toast.success(m);
-    await onReload();
+    onError?.("");
+    try {
+      await apiFetch("/api/v1/key-pool", {
+        method: "POST",
+        body: JSON.stringify({
+          provider: poolProvider,
+          label: poolLabel,
+          raw_secret: poolSecret,
+        }),
+      });
+      setPoolLabel("");
+      setPoolSecret("");
+      const m = "Đã thêm khóa mới vào bể xoay vòng tự động.";
+      onMessage(m);
+      toast.success(m);
+      await onReload();
+    } catch (e2) {
+      const msg = e2 instanceof Error ? e2.message : "Không thể thêm khóa vào bể";
+      onError?.(msg);
+      toast.error(msg);
+    }
   };
 
   return (
@@ -223,10 +239,17 @@ export function AiKeysPoolTab({
                   variant="ghost"
                   aria-label={`Xóa khóa ${k.label || k.id}`}
                   onClick={async () => {
-                    await apiFetch(`/api/v1/key-pool/${k.id}`, {
-                      method: "DELETE",
-                    });
-                    await onReload();
+                    onError?.("");
+                    try {
+                      await apiFetch(`/api/v1/key-pool/${k.id}`, {
+                        method: "DELETE",
+                      });
+                      await onReload();
+                    } catch (e2) {
+                      const msg = e2 instanceof Error ? e2.message : "Không thể xóa khóa API";
+                      onError?.(msg);
+                      toast.error(msg);
+                    }
                   }}
                 >
                   <Trash2 className="w-4 h-4 text-rose-400" />

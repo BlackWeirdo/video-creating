@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import Link from "next/link";
 import {
   addEdge,
@@ -52,6 +52,8 @@ const NODE_PALETTE = [
 export default function WorkflowsPage() {
   const { activeWorkspaceId } = useWorkspace();
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const selectedIdRef = useRef<number | null>(null);
+  selectedIdRef.current = selectedId;
   const [wfName, setWfName] = useState("Quy trình tự động mới");
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
@@ -82,20 +84,19 @@ export default function WorkflowsPage() {
     {
       fallbackError: "Lỗi tải Quy trình tự động",
       onSuccess: (list) => {
-        setSelectedId((prev) => {
-          const existing = list.find((w) => w.id === prev);
-          if (existing) return prev;
-          if (list.length > 0) {
-            setWfName(list[0].name);
-            setNodes(list[0].nodes || []);
-            setEdges(list[0].edges || []);
-            return list[0].id;
-          }
+        const existing = list.find((w) => w.id === selectedIdRef.current);
+        if (existing) return;
+        if (list.length > 0) {
+          setSelectedId(list[0].id);
+          setWfName(list[0].name);
+          setNodes(list[0].nodes || []);
+          setEdges(list[0].edges || []);
+        } else {
+          setSelectedId(null);
           setWfName("Quy trình tự động mới");
           setNodes([]);
           setEdges([]);
-          return null;
-        });
+        }
       },
     }
   );

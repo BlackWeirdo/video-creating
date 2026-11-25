@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Rocket } from "lucide-react";
+import { toast } from "sonner";
 import { apiFetch, JobRecord, NavCounts, QueueSummary } from "@/lib/api";
 import { resolveRouteMeta, STORAGE_KEYS } from "@/config/navigation";
 import { Sidebar } from "@/components/shell/Sidebar";
@@ -131,9 +132,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const togglePause = async () => {
     if (!queue) return;
-    const ep = queue.paused ? "/api/v1/queue/resume" : "/api/v1/queue/pause";
-    const next = await apiFetch<QueueSummary>(ep, { method: "POST" });
-    setQueue(next);
+    try {
+      const ep = queue.paused ? "/api/v1/queue/resume" : "/api/v1/queue/pause";
+      const next = await apiFetch<QueueSummary>(ep, { method: "POST" });
+      setQueue(next);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Không thể thay đổi trạng thái hàng đợi"
+      );
+    }
   };
 
   return (

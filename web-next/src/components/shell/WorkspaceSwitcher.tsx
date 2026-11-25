@@ -84,7 +84,15 @@ export function WorkspaceSwitcher({
             return (
               <DropdownItem
                 key={ws.id}
-                onSelect={() => void activateWorkspace(ws.id)}
+                onSelect={() => {
+                  void activateWorkspace(ws.id).catch((err) => {
+                    toast.error(
+                      err instanceof Error
+                        ? err.message
+                        : "Không thể chuyển Workspace"
+                    );
+                  });
+                }}
                 className={cn(
                   "flex flex-col gap-1 rounded-[8px] px-2.5 py-2 outline-none cursor-pointer transition-colors",
                   isCurrent

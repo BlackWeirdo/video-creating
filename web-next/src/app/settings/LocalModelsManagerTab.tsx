@@ -147,14 +147,21 @@ export function LocalModelsManagerTab({
                     size="sm"
                     onClick={async () => {
                       onError("");
-                      await apiFetch(`/api/v1/models/${m.model_id}/install`, {
-                        method: "POST",
-                        body: JSON.stringify({}),
-                      });
-                      const info = `Đã đưa mô hình ${m.name} vào hàng đợi tải & kiểm thử CPU.`;
-                      onMessage(info);
-                      toast.info(info);
-                      await onReload();
+                      try {
+                        await apiFetch(`/api/v1/models/${m.model_id}/install`, {
+                          method: "POST",
+                          body: JSON.stringify({}),
+                        });
+                        const info = `Đã đưa mô hình ${m.name} vào hàng đợi tải & kiểm thử CPU.`;
+                        onMessage(info);
+                        toast.info(info);
+                        await onReload();
+                      } catch (e2) {
+                        const errText =
+                          e2 instanceof Error ? e2.message : "Không thể tải mô hình";
+                        onError(errText);
+                        toast.error(errText);
+                      }
                     }}
                   >
                     <Download className="w-3.5 h-3.5" />{" "}
@@ -231,12 +238,20 @@ export function LocalModelsManagerTab({
             variant="danger"
             onClick={async () => {
               if (!removeTarget) return;
-              await apiFetch(`/api/v1/models/${removeTarget.model_id}`, {
-                method: "DELETE",
-              });
-              toast.success(`Đã gỡ mô hình ${removeTarget.name}.`);
-              setRemoveTarget(null);
-              await onReload();
+              onError("");
+              try {
+                await apiFetch(`/api/v1/models/${removeTarget.model_id}`, {
+                  method: "DELETE",
+                });
+                toast.success(`Đã gỡ mô hình ${removeTarget.name}.`);
+                setRemoveTarget(null);
+                await onReload();
+              } catch (e2) {
+                const errText =
+                  e2 instanceof Error ? e2.message : "Không thể gỡ mô hình";
+                onError(errText);
+                toast.error(errText);
+              }
             }}
           >
             Gỡ mô hình

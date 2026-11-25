@@ -59,21 +59,35 @@ export default function TrendsPage() {
   const suggestions = data?.suggestions || [];
 
   const triggerScan = async () => {
-    const res = await apiFetch<{ job_id: number }>("/api/v1/trends/scan", {
-      method: "POST",
-      body: JSON.stringify({ workspace_id: activeWorkspaceId }),
-    });
-    const m = `Đã đưa vào hàng đợi quét xu hướng (Tác vụ #${res.job_id}).`;
-    setMsg(m);
-    toast.info(m);
+    setErr("");
+    try {
+      const res = await apiFetch<{ job_id: number }>("/api/v1/trends/scan", {
+        method: "POST",
+        body: JSON.stringify({ workspace_id: activeWorkspaceId }),
+      });
+      const m = `Đã đưa vào hàng đợi quét xu hướng (Tác vụ #${res.job_id}).`;
+      setMsg(m);
+      toast.info(m);
+    } catch (e2) {
+      const m = e2 instanceof Error ? e2.message : "Không thể quét xu hướng";
+      setErr(m);
+      toast.error(m);
+    }
   };
 
   const analyseItem = async (id: number) => {
-    await apiFetch(`/api/v1/trends/${id}/analyse`, { method: "POST" });
-    const m = `Đã đưa video xu hướng #${id} vào hàng đợi phân tích.`;
-    setMsg(m);
-    toast.info(m);
-    await loadAll();
+    setErr("");
+    try {
+      await apiFetch(`/api/v1/trends/${id}/analyse`, { method: "POST" });
+      const m = `Đã đưa video xu hướng #${id} vào hàng đợi phân tích.`;
+      setMsg(m);
+      toast.info(m);
+      await loadAll();
+    } catch (e2) {
+      const m = e2 instanceof Error ? e2.message : "Không thể phân tích video xu hướng";
+      setErr(m);
+      toast.error(m);
+    }
   };
 
   const sendTrendToLocalize = async (trendId: number) => {

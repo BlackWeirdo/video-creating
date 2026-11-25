@@ -100,22 +100,36 @@ export default function VideoStylePage() {
   };
 
   const handleDeleteStyle = async (id: string) => {
-    await apiFetch(`/api/v1/styles/${id}`, { method: "DELETE" });
-    toast.success("Đã xóa mẫu phong cách.");
-    await load();
+    setErr("");
+    try {
+      await apiFetch(`/api/v1/styles/${id}`, { method: "DELETE" });
+      toast.success("Đã xóa mẫu phong cách.");
+      await load();
+    } catch (e2) {
+      const m = e2 instanceof Error ? e2.message : "Không thể xóa mẫu phong cách";
+      setErr(m);
+      toast.error(m);
+    }
   };
 
   const handleUploadAsset = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!audioFile) return;
-    const fd = new FormData();
-    fd.append("file", audioFile);
-    fd.append("workspace_id", String(activeWorkspaceId));
-    fd.append("kind", audioKind);
-    await apiFetch("/api/v1/assets/upload", { method: "POST", body: fd });
-    setAudioFile(null);
-    toast.success("Đã nạp tệp âm thanh mới.");
-    await load();
+    setErr("");
+    try {
+      const fd = new FormData();
+      fd.append("file", audioFile);
+      fd.append("workspace_id", String(activeWorkspaceId));
+      fd.append("kind", audioKind);
+      await apiFetch("/api/v1/assets/upload", { method: "POST", body: fd });
+      setAudioFile(null);
+      toast.success("Đã nạp tệp âm thanh mới.");
+      await load();
+    } catch (e2) {
+      const m = e2 instanceof Error ? e2.message : "Không thể tải tệp âm thanh";
+      setErr(m);
+      toast.error(m);
+    }
   };
 
   return (

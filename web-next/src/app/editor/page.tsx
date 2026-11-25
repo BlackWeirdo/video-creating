@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { ExternalLink, Film, Play, Plus, Scissors, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -48,7 +48,13 @@ export default function EditorPage() {
   const [subText, setSubText] = useState("Tiêu đề bản dựng đa kênh");
   const [projTitle, setProjTitle] = useState("Bản dựng đa lớp mới");
   const [activeJobId, setActiveJobId] = useState<number | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const [msg, setMsg] = useState("");
+
+  useEffect(() => {
+    setSelectedJob("");
+    setClips([]);
+  }, [activeWorkspaceId]);
 
   const { data, error: err, setError: setErr, reload: load } = useApiQuery<{
     videos: MediaClip[];
@@ -102,8 +108,10 @@ export default function EditorPage() {
 
   const renderTimeline = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting || jobRunning || clips.length === 0) return;
     setErr("");
     setMsg("");
+    setSubmitting(true);
     try {
       const cr = await apiFetch<{ project: EditorProject }>(
         "/api/v1/editor/projects",
@@ -145,6 +153,8 @@ export default function EditorPage() {
       await load();
     } catch (e2) {
       setErr(e2 instanceof Error ? e2.message : "Lỗi xuất bản dựng");
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -258,16 +268,21 @@ export default function EditorPage() {
                         type="button"
                         size="sm"
                         variant="secondary"
-                        onClick={() =>
+                        disabled={!s.media_path}
+                        onClick={() => {
+                          if (!s.media_path) {
+                            toast.error("Cảnh quay chưa có đường dẫn tệp video hợp lệ.");
+                            return;
+                          }
                           setClips((prev) => [
                             ...prev,
                             {
-                              source_path: s.media_path || "",
+                              source_path: s.media_path!,
                               start_s: 0,
                               duration_s: 2.5,
                             },
-                          ])
-                        }
+                          ]);
+                        }}
                       >
                         <Plus className="w-3.5 h-3.5" /> Thêm
                       </Button>
@@ -285,16 +300,21 @@ export default function EditorPage() {
                         type="button"
                         size="sm"
                         variant="emerald"
-                        onClick={() =>
+                        disabled={!v.output_path}
+                        onClick={() => {
+                          if (!v.output_path) {
+                            toast.error("Video chưa có tệp xuất hợp lệ.");
+                            return;
+                          }
                           setClips((prev) => [
                             ...prev,
                             {
-                              source_path: v.output_path || "",
+                              source_path: v.output_path!,
                               start_s: 0,
                               duration_s: v.duration_s || 2.5,
                             },
-                          ])
-                        }
+                          ]);
+                        }}
                       >
                         <Plus className="w-3.5 h-3.5" /> Thêm
                       </Button>
@@ -356,10 +376,10 @@ export default function EditorPage() {
 
                 <Button
                   type="submit"
-                  disabled={clips.length === 0 || jobRunning}
+                  disabled={clips.length === 0 || jobRunning || submitting}
                 >
                   <Play className="w-4 h-4" />{" "}
-                  {jobRunning ? "Đang xuất..." : "Xuất Video Đa Đoạn"}
+                  {submitting || jobRunning ? "Đang xuất..." : "Xuất Video Đa Đoạn"}
                 </Button>
 
                 {projects.slice(0, 3).map((p) => (
