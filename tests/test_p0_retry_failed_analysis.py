@@ -253,3 +253,103 @@ def test_backoff_exhausts_after_three_retries_and_retry_failed_endpoint_requeues
     assert audit_rows == [
         {"action": "trends.retry_failed", "object_id": 1, "detail": "reset=1"}
     ]
+
+
+def test_retry_failed_queues_only_failed_items_beyond_top_n_and_skips_active_jobs(
+    tmp_path: Path,
+) -> None:
+    app = create_app(data_dir=tmp_path, start_worker=False)
+    paths: AppPaths = app.state.paths
+    ws_id = int(create_workspace(paths.db_file, name="Kênh Retry Chuẩn", niche="food"))
+
+    cfg = load_settings(paths.config_file)
+    cfg.trends.auto_analyse_top_n = 3
+    save_settings(paths.config_file, cfg)
+
+    # Seed 3 higher-scored `pending` items and 4 lower-scored `failed` items in the SAME source
+    pending_ids = [
+        _seed_offline_trend_item(
+            paths, workspace_id=ws_id, source="youtube", ext_id=f"pend-{i}", score=95.0 - i
+        )
+        for i in range(3)
+    ]
+    failed_ids = [
+        _seed_offline_trend_item(
+            paths, workspace_id=ws_id, source="youtube", ext_id=f"fail-{i}", score=20.0 - i
+        )
+        for i in range(4)
+    ]
+    with get_conn(paths.db_file) as conn:
+        for pid in pending_ids:
+            conn.execute(
+                "UPDATE trend_items SET analysis_status = 'pending' WHERE id = ?",
+                (pid,),
+            )
+        for fid in failed_ids:
+            conn.execute(
+                """
+                UPDATE trend_items
+                SET analysis_status = 'failed', analysis_attempts = 4, analysis_retry_at = NULL
+                WHERE id = ?
+                """,
+                (fid,),
+            )
+
+    with TestClient(app) as client:
+        res = client.post("/api/v1/trends/retry-failed", json={"workspace_id": ws_id})
+        assert res.status_code == 200
+        body = res.json()
+        assert body["workspace_id"] == ws_id
+        assert body["reset_count"] == 4
+        assert body["queued_count"] == 4
+        assert body["queued_ids"] == failed_ids
+
+        # Higher-scored `pending` items were NOT queued by retry-failed
+        for pid in pending_ids:
+            prow = query_one(
+                paths.db_file,
+                "SELECT analysis_status FROM trend_items WHERE id = ?",
+                (pid,),
+            )
+            assert prow == {"analysis_status": "pending"}
+            pjobs = query_all(
+                paths.db_file,
+                "SELECT id FROM jobs WHERE kind = 'analyse_trend' AND ref_id = ?",
+                (pid,),
+            )
+            assert pjobs == []
+
+        # Now test deduplication when a failed item already has an active `analyse_trend` job
+        _close_active_analysis_jobs(paths.db_file, status="done")
+        busy_failed_id = failed_ids[0]
+        idle_failed_id = failed_ids[1]
+        with get_conn(paths.db_file) as conn:
+            conn.execute(
+                """
+                UPDATE trend_items
+                SET analysis_status = 'failed', analysis_attempts = 2, analysis_retry_at = NULL
+                WHERE id IN (?, ?)
+                """,
+                (busy_failed_id, idle_failed_id),
+            )
+            conn.execute(
+                """
+                INSERT INTO jobs (kind, ref_id, status, priority, lane, workspace_id)
+                VALUES ('analyse_trend', ?, 'running', 0, 'io', ?)
+                """,
+                (busy_failed_id, ws_id),
+            )
+
+        res2 = client.post("/api/v1/trends/retry-failed", json={"workspace_id": ws_id})
+        assert res2.status_code == 200
+        body2 = res2.json()
+        assert body2["reset_count"] == 2
+        assert body2["queued_ids"] == [idle_failed_id]
+        assert body2["queued_count"] == 1
+
+        active_jobs_for_busy = query_all(
+            paths.db_file,
+            "SELECT id FROM jobs WHERE kind = 'analyse_trend' AND ref_id = ? AND status IN ('queued', 'running')",
+            (busy_failed_id,),
+        )
+        assert len(active_jobs_for_busy) == 1

@@ -217,10 +217,22 @@ def retry_failed_analyses(
     now_dt: datetime | None = None,
 ) -> dict[str, Any]:
     """Resets `analysis_attempts = 0` and `analysis_retry_at = now` for all failed items of a
-    workspace, then invokes `enqueue_top_trends`."""
+    workspace, then queues `analyse_trend` directly for each of those failed items."""
     ws_id = int(workspace_id)
     now_iso = utc_now_iso(now_dt)
     with get_conn(paths.db_file) as conn:
+        failed_rows = conn.execute(
+            """
+            SELECT id
+            FROM trend_items
+            WHERE workspace_id = ?
+              AND analysis_status = 'failed'
+              AND (analysis_json IS NULL OR analysis_json = '')
+            ORDER BY score DESC, id ASC
+            """,
+            (ws_id,),
+        ).fetchall()
+        failed_ids = [int(r["id"]) for r in failed_rows]
         cur = conn.execute(
             """
             UPDATE trend_items
@@ -242,7 +254,10 @@ def retry_failed_analyses(
                 object_id=ws_id,
                 detail=f"reset={reset_count}",
             )
-    queued = enqueue_top_trends(paths, workspace_id=ws_id, now_dt=now_dt)
+    queued: list[int] = []
+    for tid in failed_ids:
+        if enqueue_trend_analysis(paths, tid):
+            queued.append(tid)
     return {
         "workspace_id": ws_id,
         "reset_count": reset_count,
