@@ -271,19 +271,166 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _focus_existing_desktop_window(title: str = "Video Creator V2") -> bool:
+    """Restores and brings an existing Video Creator desktop window to the foreground on Windows."""
+    if os.name != "nt":
+        return False
+    try:
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+        hwnd = user32.FindWindowW(None, title)
+        if not hwnd:
+            WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+            user32.EnumWindows.argtypes = [WNDENUMPROC, wintypes.LPARAM]
+            user32.EnumWindows.restype = wintypes.BOOL
+            matched: list[int] = []
+
+            @WNDENUMPROC
+            def _cb(h: int, _lp: int) -> bool:
+                buf = ctypes.create_unicode_buffer(256)
+                user32.GetWindowTextW(h, buf, 256)
+                if buf.value and title.lower() in buf.value.lower():
+                    matched.append(int(h))
+                    return False
+                return True
+
+            user32.EnumWindows(_cb, 0)
+            hwnd = matched[0] if matched else 0
+        if not hwnd:
+            return False
+        if user32.IsIconic(hwnd):
+            user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+        else:
+            user32.ShowWindow(hwnd, 5)  # SW_SHOW
+        user32.SetForegroundWindow(hwnd)
+        return True
+    except Exception:
+        return False
+
+
+def _pid_runs_this_python(pid: int) -> bool:
+    """True only if `pid` is a python(w).exe from the same interpreter folder as this process."""
+    if os.name != "nt" or pid <= 0:
+        return False
+    try:
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.QueryFullProcessImageNameW.argtypes = [
+            wintypes.HANDLE,
+            wintypes.DWORD,
+            wintypes.LPWSTR,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        try:
+            buf = ctypes.create_unicode_buffer(1024)
+            size = wintypes.DWORD(len(buf))
+            if not kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+                return False
+            image = Path(buf.value)
+        finally:
+            kernel32.CloseHandle(handle)
+        # A venv's Scripts\python.exe is a launcher; the process that runs is the base interpreter.
+        own_dirs = {
+            Path(exe).resolve().parent
+            for exe in (sys.executable, getattr(sys, "_base_executable", None))
+            if exe
+        }
+        return (
+            image.name.lower() in ("python.exe", "pythonw.exe")
+            and image.resolve().parent in own_dirs
+        )
+    except Exception:
+        return False
+
+
+def _reclaim_zombie_desktop_instance(
+    instance_info_path: Path, lock: SingleInstanceLock
+) -> bool:
+    """If a previous desktop `pythonw.exe` lost its window (pywebview WinForms close hang)
+    but still holds the mutex, terminate it and acquire the lock for a fresh desktop window."""
+    if os.name != "nt" or not instance_info_path.is_file():
+        return False
+    try:
+        saved = json.loads(instance_info_path.read_text(encoding="utf-8"))
+        if str(saved.get("mode") or "desktop") != "desktop":
+            return False
+        old_pid = int(saved.get("pid") or 0)
+    except (OSError, ValueError, TypeError):
+        return False
+    # A stale file may name a PID that now belongs to an unrelated program; never kill that.
+    if old_pid <= 0 or old_pid == os.getpid() or not _pid_runs_this_python(old_pid):
+        return False
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    subprocess.run(
+        ["taskkill", "/PID", str(old_pid), "/T", "/F"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=creationflags,
+        check=False,
+    )
+    deadline = time.monotonic() + 3.0
+    while time.monotonic() < deadline:
+        if lock.acquire():
+            instance_info_path.unlink(missing_ok=True)
+            return True
+        time.sleep(0.15)
+    return False
+
+
 def _show_window_or_browser(base_url: str, server_thread: threading.Thread) -> None:
     """Opens the pywebview window; without it, the default browser, then waits for the server thread."""
     try:
         import webview
 
-        webview.create_window(
+        storage_dir = get_paths().data_dir / "webview_storage"
+        storage_dir.mkdir(parents=True, exist_ok=True)
+
+        if os.name == "nt":
+            try:
+                from webview.platforms import winforms as _wf
+
+                _wf._sigint_received = False
+            except Exception:
+                pass
+
+        win = webview.create_window(
             "Video Creator V2",
             base_url,
             width=1280,
             height=840,
             min_size=(960, 640),
         )
-        webview.start(gui="edgechromium" if os.name == "nt" else None)
+
+        def _on_shown() -> None:
+            _focus_existing_desktop_window("Video Creator V2")
+
+        def _on_closed() -> None:
+            # Workaround for pywebview WinForms bug where FormClosed self.Invoke(_shutdown)
+            # fails on an already-disposed handle and leaves Application.Run() hanging forever.
+            if os.name == "nt":
+                try:
+                    from webview.platforms import winforms as _wf
+
+                    _wf._sigint_received = True
+                except Exception:
+                    pass
+
+        win.events.shown += _on_shown
+        win.events.closed += _on_closed
+        webview.start(
+            gui="edgechromium" if os.name == "nt" else None,
+            private_mode=False,
+            storage_path=str(storage_dir),
+        )
     except Exception as exc:
         print(
             f"Warning: Could not open pywebview window ({exc}). Falling back to default browser.",
@@ -357,7 +504,12 @@ def _run_desktop_window(
         try:
             instance_info_path.write_text(
                 json.dumps(
-                    {"display_url": display_url, "api_url": base_url, "pid": os.getpid()},
+                    {
+                        "display_url": display_url,
+                        "api_url": base_url,
+                        "pid": os.getpid(),
+                        "mode": "desktop",
+                    },
                     ensure_ascii=False,
                 ),
                 encoding="utf-8",
@@ -409,28 +561,34 @@ def main(argv: list[str] | None = None) -> int:
     instance_info_path = paths.data_dir / "instance_url.json"
     lock = SingleInstanceLock(paths.lock_file)
     if not lock.acquire():
-        open_url = ""
-        if instance_info_path.is_file():
-            try:
-                saved = json.loads(instance_info_path.read_text(encoding="utf-8"))
-                cand_api = str(saved.get("api_url") or "")
-                cand_ui = str(saved.get("display_url") or "")
-                if cand_ui and cand_api and wait_for_health(f"{cand_api}/health", timeout_s=2.0):
-                    open_url = cand_ui
-            except (OSError, ValueError, TypeError):
-                open_url = ""
-        if not open_url:
-            cand_ui = f"http://{url_host}:{args.ui_port}"
-            fallback_url = (
-                f"http://{url_host}:{port}"
-                if args.classic_ui
-                else f"http://{url_host}:{port}/ui-unavailable"
-            )
-            open_url = cand_ui if _verify_videocreator_ui(cand_ui, timeout_s=1.5) else fallback_url
-        print(f"Video Creator V2 is already running. Opening {open_url} ...")
-        if not args.headless:
-            webbrowser.open(open_url)
-        return 0
+        if not args.headless and _focus_existing_desktop_window("Video Creator V2"):
+            print("Video Creator V2 desktop window is already open; focused existing window.")
+            return 0
+        if not args.headless and _reclaim_zombie_desktop_instance(instance_info_path, lock):
+            print("Recovered stuck background instance; launching fresh desktop window...")
+        else:
+            open_url = ""
+            if instance_info_path.is_file():
+                try:
+                    saved = json.loads(instance_info_path.read_text(encoding="utf-8"))
+                    cand_api = str(saved.get("api_url") or "")
+                    cand_ui = str(saved.get("display_url") or "")
+                    if cand_ui and cand_api and wait_for_health(f"{cand_api}/health", timeout_s=2.0):
+                        open_url = cand_ui
+                except (OSError, ValueError, TypeError):
+                    open_url = ""
+            if not open_url:
+                cand_ui = f"http://{url_host}:{args.ui_port}"
+                fallback_url = (
+                    f"http://{url_host}:{port}"
+                    if args.classic_ui
+                    else f"http://{url_host}:{port}/ui-unavailable"
+                )
+                open_url = cand_ui if _verify_videocreator_ui(cand_ui, timeout_s=1.5) else fallback_url
+            print(f"Video Creator V2 is already running. Opening {open_url} ...")
+            if not args.headless:
+                webbrowser.open(open_url)
+            return 0
 
     if args.port is None and not is_port_available(local_host, port):
         alt_port = pick_available_port(local_host, port)
@@ -479,4 +637,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    rc = main()
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(rc)

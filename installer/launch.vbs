@@ -67,7 +67,7 @@ Else
 End If
 
 If FSO.FileExists(PythonW) Then
-    WshShell.Run """" & PythonW & """ -m videocreator", 0, False
+    WshShell.Run """" & PythonW & """ -m videocreator", 1, False
 ElseIf FSO.FileExists(PythonExe) Then
     WshShell.Run """" & PythonExe & """ -m videocreator", 0, False
 Else
