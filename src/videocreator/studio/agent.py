@@ -105,7 +105,14 @@ def _prepare_run(
         generate = make_studio_generator(paths, settings)
 
     ref_item_id = int(session["ref_item_id"]) if session.get("ref_item_id") is not None else None
-    brief, footage_files = build_brief(paths, user_prompt, options, ref_item_id=ref_item_id)
+    video_ws = query_one(paths.db_file, "SELECT workspace_id FROM videos WHERE id = ?", (int(session["video_id"]),))
+    brief, footage_files = build_brief(
+        paths,
+        user_prompt,
+        options,
+        ref_item_id=ref_item_id,
+        workspace_id=int((video_ws or {}).get("workspace_id") or 1),
+    )
     if not brief["shots"]:
         raise ValueError("Kho shot đang trống; hãy nạp và phân tích footage trước khi dùng Studio.")
     run = StudioRun(

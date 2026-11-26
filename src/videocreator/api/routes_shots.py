@@ -18,7 +18,7 @@ router = APIRouter()
 
 
 @router.get("/shots", response_class=HTMLResponse)
-async def shots_page(
+def shots_page(
     request: Request,
     footage_id: int | None = None,
     product_id: int | None = None,
@@ -91,7 +91,7 @@ async def shots_page(
 
 
 @router.post("/shots/{shot_id}/update")
-async def update_shot(
+def update_shot(
     request: Request,
     shot_id: int,
     product_ids: list[int] = Form(default=[]),

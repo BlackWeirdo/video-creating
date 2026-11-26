@@ -35,7 +35,14 @@ def _is_broll_shot(db_shot: dict[str, Any]) -> bool:
     return False
 
 
-def _check_broll_rules(db_shot: dict[str, Any], shot_id: int, *, is_opening: bool, broll_count: int) -> None:
+def _check_broll_rules(
+    db_shot: dict[str, Any],
+    shot_id: int,
+    *,
+    is_opening: bool,
+    broll_count: int,
+    allow_unlimited_broll: bool = False,
+) -> None:
     """`BR-PRD-07..08` for one B-roll shot; `broll_count` already includes it."""
     if int(db_shot.get("has_product") or 0) == 1:
         raise ValueError(
@@ -45,7 +52,7 @@ def _check_broll_rules(db_shot: dict[str, Any], shot_id: int, *, is_opening: boo
         raise ValueError(
             f"BR-PRD-08 violation: B-roll shot #{shot_id} cannot be placed at the opening hook position (index 0)"
         )
-    if broll_count > 2:
+    if not allow_unlimited_broll and broll_count > 2:
         raise ValueError(
             f"BR-PRD-08 violation: Plan contains {broll_count} B-roll shots (maximum allowed is 2 per video)"
         )
@@ -117,6 +124,7 @@ def validate_and_normalize_plan(
     caption_lang: Literal["vi", "en"],
     target_duration_s: float,
     allow_broll_hook: bool = False,
+    allow_unlimited_broll: bool = False,
     reference_cut_pace_s: float | None = None,
 ) -> dict[str, Any]:
     """Validates `shot_id` existence, clamps/checks time bounds, B-roll rules (`BR-PRD-07..08`), and product-shot consistency (`BR-PRD-05`)."""
@@ -141,6 +149,7 @@ def validate_and_normalize_plan(
                 shot_id,
                 is_opening=shot_idx == 0 and not allow_broll_hook,
                 broll_count=broll_count,
+                allow_unlimited_broll=allow_unlimited_broll,
             )
 
         start_s, duration_s = _clamp_to_shot(db_shot, planned)
@@ -176,7 +185,7 @@ def validate_and_normalize_plan(
 
     return {
         "formula": item.formula.strip() or "hook-first",
-        "title": item.title.strip() or "Video trang sức bạc",
+        "title": item.title.strip() or "Video ngắn mới",
         "voice_lang": voice_lang,
         "caption_lang": caption_lang,
         "product_ids": sorted(plan_product_ids),

@@ -17,7 +17,7 @@ router = APIRouter()
 
 
 @router.get("/ai-routes", response_class=HTMLResponse)
-async def ai_routes_page(
+def ai_routes_page(
     request: Request,
     msg: str | None = None,
     cli_status: str | None = None,
@@ -57,7 +57,7 @@ async def ai_routes_page(
 
 
 @router.post("/ai/check-cli")
-async def trigger_check_cli(request: Request) -> RedirectResponse:
+def trigger_check_cli(request: Request) -> RedirectResponse:
     paths: AppPaths = request.app.state.paths
     info = check_claude_cli_health(paths.db_file)
     status_code = "ok" if info["ok"] else "error"
@@ -68,7 +68,7 @@ async def trigger_check_cli(request: Request) -> RedirectResponse:
 
 
 @router.post("/ai/provider/{provider_name}/wake")
-async def wake_provider(request: Request, provider_name: str) -> RedirectResponse:
+def wake_provider(request: Request, provider_name: str) -> RedirectResponse:
     paths: AppPaths = request.app.state.paths
     clear_provider_rest(paths.db_file, provider_name)
     with get_conn(paths.db_file) as conn:

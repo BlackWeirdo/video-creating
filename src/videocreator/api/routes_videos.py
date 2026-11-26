@@ -21,7 +21,7 @@ router = APIRouter()
 
 
 @router.get("/videos", response_class=HTMLResponse)
-async def videos_list_page(
+def videos_list_page(
     request: Request,
     msg: str | None = None,
 ) -> HTMLResponse:
@@ -50,7 +50,7 @@ async def videos_list_page(
 
 
 @router.get("/videos/{video_id}", response_class=HTMLResponse)
-async def video_detail_page(
+def video_detail_page(
     request: Request,
     video_id: int,
     msg: str | None = None,
@@ -152,7 +152,7 @@ async def update_video_plan(
 
 
 @router.post("/videos/{video_id}/render")
-async def enqueue_render_video(request: Request, video_id: int) -> RedirectResponse:
+def enqueue_render_video(request: Request, video_id: int) -> RedirectResponse:
     paths: AppPaths = request.app.state.paths
     row = query_one(paths.db_file, "SELECT id FROM videos WHERE id = ?", (video_id,))
     if row is None:

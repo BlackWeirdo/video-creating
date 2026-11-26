@@ -42,7 +42,7 @@ class BrollIdeaSchema(BaseModel):
     prompt: str = Field(
         description=(
             "Cảnh phụ bằng tiếng Việt: chủ thể, hành động, cỡ cảnh, góc máy, chuyển động máy theo video mẫu. "
-            "Câu khẳng định. KHÔNG nhắc trang sức/sản phẩm; KHÔNG lặp ánh sáng/màu/tương phản (đã ở look_vi)"
+            "Câu khẳng định. KHÔNG nhắc sản phẩm của kênh; KHÔNG lặp ánh sáng/màu/tương phản (đã ở look_vi)"
         )
     )
     prompt_en: str = Field(

@@ -15,7 +15,7 @@ router = APIRouter()
 
 
 @router.post("/footage/{footage_id}/describe")
-async def enqueue_describe_footage(request: Request, footage_id: int) -> RedirectResponse:
+def enqueue_describe_footage(request: Request, footage_id: int) -> RedirectResponse:
     paths: AppPaths = request.app.state.paths
     row = query_one(paths.db_file, "SELECT id FROM footage WHERE id = ?", (footage_id,))
     if row is None:
@@ -25,7 +25,7 @@ async def enqueue_describe_footage(request: Request, footage_id: int) -> Redirec
 
 
 @router.post("/footage/{footage_id}/plans")
-async def enqueue_create_plans(
+def enqueue_create_plans(
     request: Request,
     footage_id: int,
     count: int = Form(3),

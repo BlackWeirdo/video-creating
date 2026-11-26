@@ -8,6 +8,7 @@ from typing import Any
 from videocreator.ai import AIProvider, get_provider
 from videocreator.paths import AppPaths
 from videocreator.pipeline.plan_schema import DEFAULT_FORMULAS, FactCheckResult
+from videocreator.workspaces import DEFAULT_CHANNEL_LABEL
 
 logger = logging.getLogger("videocreator.pipeline.planner")
 
@@ -18,6 +19,7 @@ def check_plan_facts(
     products_info: list[dict[str, Any]],
     *,
     checker_provider: AIProvider | None = None,
+    channel: str = DEFAULT_CHANNEL_LABEL,
 ) -> list[str]:
     """Runs the `checker` AI role (`BR-PRD-06`) to flag any unverified product claims in subtitles/captions."""
     checker = checker_provider or get_provider(paths, "checker")
@@ -36,14 +38,14 @@ def check_plan_facts(
     captions_map = plan_dict.get("captions", {})
 
     prompt = (
-        "Bạn là bộ kiểm chứng thông tin sản phẩm (Fact Checker) cho thương hiệu trang sức bạc thủ công.\n"
+        f"Bạn là bộ kiểm chứng thông tin sản phẩm (Fact Checker) cho {channel}.\n"
         f"Dữ liệu sự thật duy nhất của sản phẩm (facts_json): {json.dumps(facts_summary, ensure_ascii=False)}\n"
         f"Các dòng phụ đề trong kịch bản: {json.dumps(subtitles, ensure_ascii=False)}\n"
         f"4 bộ caption: {json.dumps(captions_map, ensure_ascii=False)}\n\n"
         "Luật kiểm tra (BR-PRD-04 & BR-PRD-06):\n"
-        "- Mọi thông số cụ thể về chất liệu, tuổi bạc (VD: S925, S950, S999), loại đá, kích thước, trọng lượng, giá bán "
+        "- Mọi thông số cụ thể về chất liệu, thành phần, độ tinh khiết, kích thước, trọng lượng, dung tích, xuất xứ, giá bán "
         "PHẢI khớp với dữ liệu sự thật ở trên.\n"
-        "- Nếu dữ liệu sự thật trống hoặc không nêu thông số đó, lời và caption chỉ được nói về cảm xúc, ánh sáng, quy trình thủ công.\n"
+        "- Nếu dữ liệu sự thật trống hoặc không nêu thông số đó, lời và caption chỉ được nói về cảm xúc, hình ảnh, trải nghiệm và quy trình thấy được trong video.\n"
         "- Hãy liệt kê nguyên văn các câu/cụm từ vi phạm (tự bịa thông số không có trong facts_json) vào `unverified_claims`. "
         "Nếu không có câu nào vi phạm, trả về mảng rỗng `[]`."
     )
@@ -118,7 +120,7 @@ def _shot_line(s: dict[str, Any]) -> str:
     return (
         f"- shot_id={s['id']}: start_s={s['start_s']:.2f}, end_s={s['end_s']:.2f} "
         f"(tối đa {dur:.2f}s), products={s['product_ids']}, "
-        f"mô tả='{s.get('description') or 'Cảnh quay trang sức'}', tags={s.get('tags', [])}"
+        f"mô tả='{s.get('description') or 'Cảnh quay sản phẩm'}', tags={s.get('tags', [])}"
     )
 
 
@@ -147,6 +149,7 @@ def build_planner_prompt(
     formula: dict[str, Any] | str | None = None,
     preset_body: str | None = None,
     fix_hint: str | None = None,
+    channel: str = DEFAULT_CHANNEL_LABEL,
 ) -> str:
     shot_lines = _grouped_shot_lines(shots, products)
 
@@ -186,7 +189,7 @@ def build_planner_prompt(
         )
 
     return (
-        f"Hãy lập {count} kịch bản video ngắn 9:16 khác nhau cho thương hiệu trang sức bạc thủ công.\n"
+        f"Hãy lập {count} kịch bản video ngắn 9:16 khác nhau cho {channel}.\n"
         f"- Thời lượng mục tiêu mỗi kịch bản: khoảng {target_duration_s:.0f} giây.\n"
         f"- Ngôn ngữ phụ đề/lời thoại: {voice_label}.\n"
         f"- Ngôn ngữ 4 bộ caption (Facebook, Instagram, Threads, TikTok): {lang_label}.\n"
@@ -199,7 +202,7 @@ def build_planner_prompt(
         + ("\n".join(prod_lines) if prod_lines else "- Không có thông số sản phẩm. Cấm tự bịa chất liệu/đá/kích thước/giá.")
         + "\n\nQUY TẮC BẮT BUỘC (BR-PRD-04..05, BR-CAP-01):\n"
         "1. Chỉ dùng `shot_id` có trong danh sách trên; `start_s` và `duration_s` phải nằm trong phạm vi của shot đó (`duration_s >= 0.7`).\n"
-        "2. Tuyệt đối KHÔNG tự bịa tuổi bạc, loại đá, kích thước, trọng lượng, giá tiền hay công dụng nếu không có trong NGUỒN SỰ THẬT SẢN PHẨM.\n"
+        "2. Tuyệt đối KHÔNG tự bịa chất liệu, thành phần, kích thước, trọng lượng, giá tiền hay công dụng nếu không có trong NGUỒN SỰ THẬT SẢN PHẨM.\n"
         "3. Mỗi kịch bản trả về đủ 4 caption riêng biệt: `facebook` (3-5 hashtag), `instagram` (3-8 hashtag), `threads` (<=500 ký tự, tối đa 1 hashtag), `tiktok` (3-6 hashtag).\n"
         "4. Mỗi kịch bản chỉ dùng shot của MỘT sản phẩm (được thêm shot 'Không gắn sản phẩm'), trừ khi `formula` chứa `collection` hoặc `suu-tap`.\n"
         "5. Có PHÂN TÍCH VIDEO MẪU thì bám theo mở đầu, cấu trúc và nhịp cắt của nó; không chép nguyên lời hay caption của video mẫu."

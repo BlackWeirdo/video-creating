@@ -43,7 +43,7 @@ def _parse_str_list(raw: str) -> list[str]:
 
 
 @router.get("/settings", response_class=HTMLResponse)
-async def settings_page(request: Request, saved: str | None = None) -> HTMLResponse:
+def settings_page(request: Request, saved: str | None = None) -> HTMLResponse:
     paths: AppPaths = request.app.state.paths
     secrets: SecretsStore = request.app.state.secrets
     templates = get_templates(paths)
@@ -82,7 +82,7 @@ async def settings_page(request: Request, saved: str | None = None) -> HTMLRespo
 
 
 @router.post("/settings/config")
-async def update_config(
+def update_config(
     request: Request,
     role: str = Form("server"),
     host: str = Form("127.0.0.1"),
@@ -156,7 +156,7 @@ async def update_config(
 
 
 @router.post("/settings/secrets")
-async def update_secret(
+def update_secret(
     request: Request,
     name: str = Form(...),
     value: str = Form(""),

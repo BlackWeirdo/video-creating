@@ -15,7 +15,7 @@ router = APIRouter()
 
 
 @router.get("/performance", response_class=HTMLResponse)
-async def performance_page(
+def performance_page(
     request: Request,
     msg: str | None = None,
 ) -> HTMLResponse:

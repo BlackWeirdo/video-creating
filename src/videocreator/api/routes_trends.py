@@ -32,7 +32,7 @@ MAX_REFERENCE_UPLOAD_BYTES = 200 * 1024 * 1024  # 200 MB
 
 
 @router.get("/trends", response_class=HTMLResponse)
-async def trends_page(
+def trends_page(
     request: Request,
     source: str | None = None,
     msg: str | None = None,
@@ -87,7 +87,7 @@ async def trends_page(
 
 
 @router.post("/trends/scan")
-async def trigger_scan_route(request: Request) -> RedirectResponse:
+def trigger_scan_route(request: Request) -> RedirectResponse:
     paths: AppPaths = request.app.state.paths
     enqueue_job(paths.db_file, "scan_trends", ref_id=0)
     return RedirectResponse(url="/trends?msg=scan_queued", status_code=303)
@@ -165,7 +165,7 @@ async def upload_reference_video_route(
 
 
 @router.post("/trends/{item_id}/analyse")
-async def analyse_trend_route(request: Request, item_id: int) -> RedirectResponse:
+def analyse_trend_route(request: Request, item_id: int) -> RedirectResponse:
     """Queues (or re-queues after a failure) AI structure analysis for one trend item."""
     paths: AppPaths = request.app.state.paths
     row = query_one(paths.db_file, "SELECT id FROM trend_items WHERE id = ?", (item_id,))

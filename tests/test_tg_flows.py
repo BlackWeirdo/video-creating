@@ -28,9 +28,84 @@ def _make_tg_paths(tmp_path: Path) -> AppPaths:
     return paths
 
 
+def _seed_real_footage_shot(paths: AppPaths, workspace_id: int = 1) -> None:
+    """Gives the workspace one shot backed by a file on disk so Strict Footage accepts suggestions."""
+    rel_path = f"footage/tg_real_ws{workspace_id}.mp4"
+    (paths.media_dir / rel_path).parent.mkdir(parents=True, exist_ok=True)
+    (paths.media_dir / rel_path).write_bytes(b"\x00" * 64)
+    with get_conn(paths.db_file) as conn:
+        f_id = int(
+            conn.execute(
+                "INSERT INTO footage (workspace_id, path, sha256, status) VALUES (?, ?, ?, 'analysed')",
+                (workspace_id, rel_path, f"sha_tg_{workspace_id}"),
+            ).lastrowid
+            or 0
+        )
+        conn.execute(
+            """
+            INSERT INTO shots (footage_id, idx, start_s, end_s, description, has_product, quality)
+            VALUES (?, 0, 0.0, 3.0, 'Cảnh quay thật', 0, 4)
+            """,
+            (f_id,),
+        )
+
+
+def _insert_sent_suggestion(paths: AppPaths) -> int:
+    with get_conn(paths.db_file) as conn:
+        t_cur = conn.execute(
+            """
+            INSERT INTO trend_items (source, external_id, url, author, caption, published_at, score, analysis_json)
+            VALUES ('youtube', 'yt_tg_strict', 'https://youtube.com/watch?v=2', 'Brand', 'Cap', '2026-11-12T10:00:00Z', 50.0, '{"hook":"h"}')
+            """
+        )
+        s_cur = conn.execute(
+            """
+            INSERT INTO suggestions (trend_item_id, text, formula_json, status)
+            VALUES (?, 'Ý tưởng kho trống', '{"formula":"hook-first"}', 'sent')
+            """,
+            (int(t_cur.lastrowid or 0),),
+        )
+        return int(s_cur.lastrowid or 0)
+
+
+@pytest.mark.local
+def test_strict_footage_empty_library_shows_guidance_on_telegram(tmp_path: Path) -> None:
+    paths = _make_tg_paths(tmp_path)
+    sid = _insert_sent_suggestion(paths)
+
+    allowed, msg, won, _ = route_callback(
+        paths, chat_id=-100999888, user_id=101, user_name="Minh", data=f"sg_ok:{sid}:1"
+    )
+    assert allowed is True
+    assert won is False
+    assert "Strict Footage" in msg
+    assert "Kho Footage & Shot" in msg
+
+    row = query_one(paths.db_file, "SELECT status FROM suggestions WHERE id = ?", (sid,))
+    assert row is not None and row["status"] == "sent"
+    assert query_all(paths.db_file, "SELECT * FROM jobs WHERE kind = 'plan'") == []
+
+
+@pytest.mark.local
+def test_legacy_accept_route_returns_400_with_guidance_when_strict_library_empty(tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+
+    from videocreator.app import create_app
+
+    app = create_app(data_dir=tmp_path, start_worker=False)
+    paths: AppPaths = app.state.paths
+    sid = _insert_sent_suggestion(paths)
+
+    with TestClient(app) as client:
+        res = client.post(f"/suggestions/{sid}/accept", data={"count": "1"}, follow_redirects=False)
+    assert res.status_code == 400
+    assert "Strict Footage" in res.json()["detail"]
+
+
 @pytest.mark.local
 def test_allowlist_and_round1_suggestion_idempotency(tmp_path: Path) -> None:
     paths = _make_tg_paths(tmp_path)
+    _seed_real_footage_shot(paths)
 
     with get_conn(paths.db_file) as conn:
         t_cur = conn.execute(
@@ -79,7 +154,8 @@ def test_allowlist_and_round1_suggestion_idempotency(tmp_path: Path) -> None:
     assert won_2 is False
     assert "đã được xử lý rồi" in msg_2
 
-    jobs = query_all(paths.db_file, "SELECT * FROM jobs WHERE kind = 'plan'")
+    # With real shots the suggestion runs as either a Studio session or plan -> render, depending on Remotion.
+    jobs = query_all(paths.db_file, "SELECT * FROM jobs WHERE kind IN ('plan', 'studio')")
     assert len(jobs) == 1
 
 

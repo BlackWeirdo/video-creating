@@ -26,7 +26,7 @@ router = APIRouter()
 
 
 @router.get("/schedule", response_class=HTMLResponse)
-async def schedule_page(
+def schedule_page(
     request: Request,
     msg: str | None = None,
 ) -> HTMLResponse:
@@ -70,7 +70,7 @@ async def schedule_page(
 
 
 @router.post("/schedule/toggle-pause")
-async def toggle_pause_route(request: Request) -> RedirectResponse:
+def toggle_pause_route(request: Request) -> RedirectResponse:
     paths: AppPaths = request.app.state.paths
     cur = is_posting_paused(paths.db_file)
     set_posting_paused(paths.db_file, not cur, actor="ui")
@@ -78,14 +78,14 @@ async def toggle_pause_route(request: Request) -> RedirectResponse:
 
 
 @router.post("/posts/{post_id}/retry")
-async def retry_post_route(request: Request, post_id: int) -> RedirectResponse:
+def retry_post_route(request: Request, post_id: int) -> RedirectResponse:
     paths: AppPaths = request.app.state.paths
     retry_failed_post(paths.db_file, post_id, actor="ui")
     return RedirectResponse(url="/schedule?msg=retried", status_code=303)
 
 
 @router.post("/posts/{post_id}/reschedule")
-async def reschedule_post_route(
+def reschedule_post_route(
     request: Request,
     post_id: int,
     scheduled_at: str = Form(...),
@@ -96,14 +96,14 @@ async def reschedule_post_route(
 
 
 @router.post("/posts/{post_id}/cancel")
-async def cancel_post_route(request: Request, post_id: int) -> RedirectResponse:
+def cancel_post_route(request: Request, post_id: int) -> RedirectResponse:
     paths: AppPaths = request.app.state.paths
     cancel_scheduled_post(paths.db_file, post_id, actor="ui")
     return RedirectResponse(url="/schedule?msg=cancelled", status_code=303)
 
 
 @router.post("/posts/{post_id}/confirm-posted")
-async def confirm_posted_route(
+def confirm_posted_route(
     request: Request,
     post_id: int,
     permalink: str = Form(""),

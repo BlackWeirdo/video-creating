@@ -22,7 +22,11 @@ def accept_trend_suggestion(action: TelegramAction, suggestion_id: int, parts: l
     from videocreator.trends.suggestion_actions import accept_suggestion
 
     count = _count_param(parts, default=1)
-    job_id = accept_suggestion(action.paths, suggestion_id, count=count, auto_render=True, actor=action.actor)
+    try:
+        job_id = accept_suggestion(action.paths, suggestion_id, count=count, auto_render=True, actor=action.actor)
+    except RuntimeError as exc:
+        # Policy refusals (e.g. Strict Footage with an empty shot library) carry guidance for the approver.
+        return True, f"⚠️ Chưa thể tạo video từ đề xuất #{suggestion_id}: {exc}", False, None
     if job_id is None:
         return True, "Đề xuất này đã được xử lý rồi.", False, None
     return True, f"⚙️ Đang tạo {count} bản từ đề xuất #{suggestion_id}, bởi {action.display_user}", True, None

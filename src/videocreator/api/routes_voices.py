@@ -18,7 +18,7 @@ router = APIRouter()
 __all__ = ["AVAILABLE_VOICE_CATALOG", "router"]
 
 @router.get("/voices", response_class=HTMLResponse)
-async def voices_page(
+def voices_page(
     request: Request,
     saved: str | None = None,
 ) -> HTMLResponse:
@@ -42,7 +42,7 @@ async def voices_page(
 
 
 @router.post("/voices/save")
-async def save_voices_route(
+def save_voices_route(
     request: Request,
     vi_provider: str = Form("edge"),
     vi_voice: str = Form("vi-VN-HoaiMyNeural-Female"),
@@ -69,7 +69,7 @@ async def save_voices_route(
 
 
 @router.post("/videos/render-all-planned")
-async def render_all_planned_route(request: Request) -> RedirectResponse:
+def render_all_planned_route(request: Request) -> RedirectResponse:
     paths: AppPaths = request.app.state.paths
     job_ids = enqueue_batch_render(paths.db_file)
     return RedirectResponse(url=f"/videos?msg=batch_queued_{len(job_ids)}", status_code=303)

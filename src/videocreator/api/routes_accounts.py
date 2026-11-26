@@ -30,7 +30,7 @@ def _parse_slots_or_400(raw_slots: str) -> list[str]:
 
 
 @router.get("/accounts", response_class=HTMLResponse)
-async def accounts_page(
+def accounts_page(
     request: Request,
     msg: str | None = None,
     err: str | None = None,
@@ -94,7 +94,7 @@ async def connect_meta_token(
 
 
 @router.post("/accounts/add")
-async def add_account_manually(
+def add_account_manually(
     request: Request,
     platform: str = Form("facebook"),
     external_id: str = Form(...),
@@ -121,7 +121,7 @@ async def add_account_manually(
 
 
 @router.post("/accounts/{account_id}/toggle")
-async def toggle_account(request: Request, account_id: int) -> RedirectResponse:
+def toggle_account(request: Request, account_id: int) -> RedirectResponse:
     paths: AppPaths = request.app.state.paths
     with get_conn(paths.db_file) as conn:
         conn.execute(
@@ -132,7 +132,7 @@ async def toggle_account(request: Request, account_id: int) -> RedirectResponse:
 
 
 @router.post("/accounts/{account_id}/delete")
-async def delete_account(request: Request, account_id: int) -> RedirectResponse:
+def delete_account(request: Request, account_id: int) -> RedirectResponse:
     paths: AppPaths = request.app.state.paths
     secrets: SecretsStore = request.app.state.secrets
     row = query_one(paths.db_file, "SELECT secret_key FROM accounts WHERE id = ?", (account_id,))
@@ -144,7 +144,7 @@ async def delete_account(request: Request, account_id: int) -> RedirectResponse:
 
 
 @router.post("/accounts/{account_id}/slots")
-async def update_account_slots(
+def update_account_slots(
     request: Request,
     account_id: int,
     slots: str = Form(""),

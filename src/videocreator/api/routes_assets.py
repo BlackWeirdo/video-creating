@@ -33,7 +33,7 @@ __all__ = [
 
 
 @router.get("/assets", response_class=HTMLResponse)
-async def assets_page(
+def assets_page(
     request: Request,
     msg: str | None = None,
 ) -> HTMLResponse:
@@ -97,7 +97,7 @@ async def upload_audio_asset(
 
 
 @router.post("/assets/{asset_id}/delete")
-async def delete_audio_asset(request: Request, asset_id: int) -> RedirectResponse:
+def delete_audio_asset(request: Request, asset_id: int) -> RedirectResponse:
     paths: AppPaths = request.app.state.paths
     row = query_one(paths.db_file, "SELECT * FROM assets WHERE id = ?", (asset_id,))
     if row is None:

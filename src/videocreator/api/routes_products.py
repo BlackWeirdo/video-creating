@@ -17,7 +17,7 @@ router = APIRouter()
 
 
 @router.get("/products", response_class=HTMLResponse)
-async def products_page(
+def products_page(
     request: Request,
     edit_id: int | None = None,
     show_hidden: bool = False,
@@ -44,7 +44,7 @@ async def products_page(
 
 
 @router.post("/products")
-async def save_product(
+def save_product(
     request: Request,
     product_id: int | None = Form(None),
     name: str = Form(...),
@@ -115,7 +115,7 @@ async def save_product(
 
 
 @router.post("/products/{product_id}/delete")
-async def remove_product(request: Request, product_id: int) -> RedirectResponse:
+def remove_product(request: Request, product_id: int) -> RedirectResponse:
     paths: AppPaths = request.app.state.paths
     try:
         outcome = delete_or_hide_product(paths.db_file, product_id, actor="ui")

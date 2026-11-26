@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from videocreator.ai import AIProvider, get_provider
 from videocreator.db import get_conn, query_all, query_one, record_audit
 from videocreator.paths import AppPaths
+from videocreator.workspaces import DEFAULT_CHANNEL_LABEL, channel_label
 
 logger = logging.getLogger("videocreator.pipeline.describe")
 
@@ -18,7 +19,7 @@ class ShotDescriptionItem(BaseModel):
     idx: int = Field(description="Số thứ tự shot bắt đầu từ 1")
     description: str = Field(description="Mô tả ngắn bằng tiếng Việt những gì thấy trong cảnh, không đoán chất liệu/giá")
     tags: list[str] = Field(description="Danh sách 2-5 nhãn ngắn tiếng Việt")
-    has_product: bool = Field(description="Có thấy món trang sức trong khung hình hay không")
+    has_product: bool = Field(description="Có thấy sản phẩm chính của kênh trong khung hình hay không")
     quality: int = Field(ge=1, le=5, description="Điểm chất lượng khung hình từ 1 đến 5")
     focus_x: float = Field(
         default=0.5,
@@ -32,9 +33,9 @@ class ShotDescriptionsResponse(BaseModel):
     shots: list[ShotDescriptionItem]
 
 
-def build_describe_prompt(shot_rows: list[dict[str, object]]) -> str:
+def build_describe_prompt(shot_rows: list[dict[str, object]], *, channel: str = DEFAULT_CHANNEL_LABEL) -> str:
     lines = [
-        "Bạn đang xem các shot của một footage quay trang sức bạc thủ công.",
+        f"Bạn đang xem các shot của một footage quay cho {channel}.",
         "Danh sách các shot theo thứ tự:",
     ]
     for r in shot_rows:
@@ -45,7 +46,7 @@ def build_describe_prompt(shot_rows: list[dict[str, object]]) -> str:
     lines.append(
         "\nHãy trả về mô tả ngắn bằng tiếng Việt cho TỪNG shot (đúng số idx), "
         "chỉ mô tả những gì nhìn thấy thật (tay thợ, dụng cụ, góc quay, ánh sáng, kiểu dáng hình học), "
-        "TUYỆT ĐỐI KHÔNG tự suy đoán tuổi bạc, loại đá hay giá tiền. "
+        "TUYỆT ĐỐI KHÔNG tự suy đoán chất liệu, thành phần, thông số hay giá tiền. "
         "Gắn 2-5 nhãn (tags), chấm điểm chất lượng hình ảnh 1-5, và ước lượng `focus_x` (0.0..1.0) tâm ngang của chủ thể."
     )
     return "\n".join(lines)
@@ -78,7 +79,7 @@ def run_describe_footage(
             thumbnails.append(paths.media_dir / t_rel)
 
     vision_provider = provider or get_provider(paths, "vision")
-    prompt = build_describe_prompt(shot_rows)
+    prompt = build_describe_prompt(shot_rows, channel=channel_label(paths.db_file, footage.get("workspace_id")))
     response = vision_provider.describe_video(
         video_path,
         prompt,

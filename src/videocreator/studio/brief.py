@@ -6,6 +6,7 @@ from typing import Any
 from videocreator.db import query_all, query_one
 from videocreator.jsonutil import loads_or, parse_int_list
 from videocreator.paths import AppPaths
+from videocreator.workspaces import channel_label, get_workspace
 
 MAX_BRIEF_SHOTS = 60
 
@@ -88,8 +89,9 @@ def build_brief(
     options: dict[str, Any],
     *,
     ref_item_id: int | None = None,
+    workspace_id: int | None = None,
 ) -> tuple[dict[str, Any], dict[str, Path]]:
-    """Collects the shots, footage files, trend blueprint, music beat grid and product facts."""
+    """Collects the shots (of the video's workspace), footage files, trend blueprint, music beat grid and product facts."""
     sql = """
         SELECT s.id, s.start_s, s.end_s, s.description, s.tags_json, s.has_product, s.quality,
                s.product_ids_json AS shot_product_ids_json,
@@ -104,6 +106,9 @@ def build_brief(
     """
     shot_ids = [int(x) for x in options.get("shot_ids") or []]
     params: list[Any] = []
+    if workspace_id is not None and int(workspace_id) > 0:
+        sql += " AND COALESCE(f.workspace_id, a.workspace_id, 1) = ?"
+        params.append(int(workspace_id))
     if shot_ids:
         sql += f" AND s.id IN ({','.join('?' * len(shot_ids))})"
         params.extend(shot_ids)
@@ -158,6 +163,8 @@ def build_brief(
         "background_music": bool(options.get("music_asset_id")),
         "shots": shots,
         "products": products,
+        "channel": channel_label(paths.db_file, workspace_id),
+        "niche": str((get_workspace(paths.db_file, int(workspace_id)) or {}).get("niche") or "") if workspace_id else "",
     }
     music_info = _load_music_brief(paths, options.get("music_asset_id"))
     if music_info is not None:

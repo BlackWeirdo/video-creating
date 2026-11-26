@@ -141,18 +141,19 @@ def extract_plan_captions(plan: dict[str, Any] | None) -> dict[str, dict[str, An
     return out
 
 
-def build_fallback_captions(title: str, scenes: list[dict[str, Any]], *, caption_lang: str = "vi") -> dict[str, dict[str, Any]]:
-    """Generates safe, fact-free craft captions when a trend-driven Studio session omitted captions."""
+def build_fallback_captions(
+    title: str, scenes: list[dict[str, Any]], *, caption_lang: str = "vi", niche_tag: str = ""
+) -> dict[str, dict[str, Any]]:
+    """Generates safe, fact-free captions when a trend-driven Studio session omitted captions.
+
+    Hashtags come from the channel's niche, never from a fixed industry."""
     from videocreator.pipeline.caption_limits import CAPTION_PLATFORMS, clean_caption
 
     lines = [str(s.get("text") or "").strip() for s in scenes if str(s.get("text") or "").strip()]
     lead = lines[0] if lines else title
-    if caption_lang == "en":
-        body = f"{lead} — Handcrafted artisan jewelry."
-        base_tags = ["handcraftedjewelry", "silvercraft", "artisanjewelry", "jewelrymaking"]
-    else:
-        body = f"{lead} — Chế tác trang sức thủ công tỉ mỉ từng chi tiết."
-        base_tags = ["trangsucbac", "chetacthucong", "bacmynghe", "handmadejewelry"]
+    body = lead
+    base_tags = [niche_tag] if niche_tag else []
+    base_tags += ["shorts", "reels"] if caption_lang == "en" else ["xuhuong", "reels"]
     return {
         platform: clean_caption(platform, body, base_tags[:1] if platform == "threads" else base_tags)
         for platform in CAPTION_PLATFORMS

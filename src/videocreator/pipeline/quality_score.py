@@ -22,6 +22,7 @@ from videocreator.db import get_conn, query_one, record_audit
 from videocreator.jobs import QuotaWaitRequested
 from videocreator.jsonutil import loads_or
 from videocreator.paths import AppPaths
+from videocreator.workspaces import DEFAULT_CHANNEL_LABEL, channel_label
 from videocreator.pipeline.probe import probe_video
 from videocreator.pipeline.quality_frames import extract_score_frames, frame_times
 from videocreator.redo import redo_video
@@ -72,7 +73,7 @@ RUBRIC = (
     "1. Mở đầu (ảnh 0.3s, 1.3s, 2.3s): 2 = không thấy sản phẩm, hình tối/mờ; 5 = có sản phẩm nhưng xa hoặc chậm; "
     "8 = sản phẩm rõ ngay trong 2 giây đầu; 10 = sản phẩm rõ và có chuyển động hoặc chữ gây tò mò ngay ảnh đầu.\n"
     "2. Độ rõ sản phẩm: 2 = mờ, cháy sáng, bị cắt mất; 5 = thấy được nhưng nhỏ hoặc nhiễu; "
-    "8 = nét, đủ khung, thấy chi tiết chế tác; 10 = nét, ánh bạc thật, chi tiết rõ ở mọi cảnh có sản phẩm.\n"
+    "8 = nét, đủ khung, thấy chi tiết sản phẩm; 10 = nét, màu sắc chân thật, chi tiết rõ ở mọi cảnh có sản phẩm.\n"
     "3. Chữ trong vùng an toàn (không chạm 15% trên, 25% dưới, 12% mép phải): 2 = chữ bị che/cắt; "
     "5 = sát mép; 8 = gọn trong vùng an toàn; 10 = gọn và dễ đọc. Không có chữ thì cho 8.\n"
     "4. Khớp hình và lời: 2 = lời nói về thứ không có trong hình; 5 = khớp một phần; 8 = lời khớp cảnh; "
@@ -122,13 +123,14 @@ def build_score_prompt(
     *,
     trend_blueprint: dict[str, Any] | None = None,
     has_storyboard: bool = False,
+    channel: str = DEFAULT_CHANNEL_LABEL,
 ) -> str:
     frame_list = "\n".join(
         f"Ảnh {i} = {t:.1f}s" + (" (mở đầu)" if t < 3.0 else "") for i, t in enumerate(times, start=1)
     )
     if not trend_blueprint:
         return (
-            "Hãy chấm điểm video ngắn 9:16 trang sức bạc thủ công theo 4 tiêu chí.\n"
+            f"Hãy chấm điểm video ngắn 9:16 của {channel} theo 4 tiêu chí.\n"
             f"Các ảnh trích từ video theo thứ tự thời gian:\n{frame_list}\n"
             f"Lời/phụ đề theo kịch bản:\n{_shot_summary(plan)}\n\n{RUBRIC}"
         )
@@ -150,7 +152,7 @@ def build_score_prompt(
         else ""
     )
     return (
-        "Hãy chấm điểm video ngắn 9:16 trang sức bạc thủ công theo 5 tiêu chí (có đối chiếu bản thiết kế xu hướng).\n"
+        f"Hãy chấm điểm video ngắn 9:16 của {channel} theo 5 tiêu chí (có đối chiếu bản thiết kế xu hướng).\n"
         f"Các ảnh trích từ video theo thứ tự thời gian:\n{frame_list}{sb_note}\n"
         f"Lời/phụ đề theo kịch bản:\n{_shot_summary(plan)}\n"
         "Bản thiết kế xu hướng mục tiêu:\n"
@@ -320,6 +322,7 @@ def _judge(
                     [t for t, _ in frames],
                     trend_blueprint=blueprint,
                     has_storyboard=bool(blueprint and storyboard is not None),
+                    channel=channel_label(paths.db_file, row.get("workspace_id")),
                 ),
                 schema_cls,
                 thumbnails=thumbs,

@@ -44,7 +44,22 @@ def _derive_voice_and_duration(
     return voice_lang, target_duration_s
 
 
-def _has_usable_shots(paths: AppPaths) -> bool:
+def _has_usable_shots(paths: AppPaths, workspace_id: int | None = None) -> bool:
+    if workspace_id is not None and int(workspace_id) > 0:
+        rows = query_all(
+            paths.db_file,
+            """
+            SELECT COALESCE(f.path, a.path) AS rel_path
+            FROM shots s
+            LEFT JOIN footage f ON s.footage_id = f.id
+            LEFT JOIN assets a ON s.asset_id = a.id
+            WHERE (f.path IS NOT NULL OR a.path IS NOT NULL)
+              AND COALESCE(f.workspace_id, a.workspace_id, 1) = ?
+            LIMIT 20
+            """,
+            (int(workspace_id),),
+        )
+        return any((paths.media_dir / str(r["rel_path"])).exists() for r in rows if r.get("rel_path"))
     rows = query_all(
         paths.db_file,
         """
@@ -84,6 +99,7 @@ def accept_suggestion(
     auto_render: bool = False,
     actor: str = "ui",
     render_mode: str | None = None,
+    workspace_id: int | None = None,
 ) -> int | None:
     """Atomically accepts `suggestion_id` (`new`/`sent` -> `accepted`) and queues AI production.
 
@@ -99,6 +115,15 @@ def accept_suggestion(
     if row is None:
         raise LookupError(f"Suggestion #{suggestion_id} not found")
 
+    eff_ws_id = int(workspace_id if workspace_id is not None and int(workspace_id) > 0 else (row.get("workspace_id") or 1))
+    ws_row = query_one(
+        paths.db_file,
+        "SELECT content_policy, default_aspect_ratio FROM workspaces WHERE id = ?",
+        (eff_ws_id,),
+    )
+    ws_policy = str((ws_row or {}).get("content_policy") or "strict_footage")
+    ws_aspect = str((ws_row or {}).get("default_aspect_ratio") or "9:16")
+
     cfg = load_settings(paths.config_file)
     effective_mode = str(render_mode or cfg.trends.render_mode or "studio_preferred")
     formula_obj = load_suggestion_formula(paths.db_file, suggestion_id) or {}
@@ -109,10 +134,23 @@ def accept_suggestion(
     )
     voice_lang, target_duration_s = _derive_voice_and_duration(cfg, trend_analysis)
 
+    shots_ok = _has_usable_shots(paths, eff_ws_id)
+    if not shots_ok:
+        if ws_policy in ("hybrid_remix", "full_ai"):
+            from videocreator.pipeline.assembly import ensure_full_ai_canvas_shot
+
+            ensure_full_ai_canvas_shot(paths, eff_ws_id, ws_aspect)
+            shots_ok = True
+        else:
+            raise RuntimeError(
+                "Kho Footage & Shot của Workspace này đang trống (chế độ Strict Footage). "
+                "Hãy tải ít nhất 1 video quay thật vào mục 'Kho Footage & Shot' trước khi nhận ý tưởng, "
+                "hoặc chuyển Workspace sang chế độ Hybrid / Full AI."
+            )
+
     want_studio = auto_render and int(count) == 1 and effective_mode in ("studio_preferred", "studio_only")
     studio_ready = False
     if want_studio:
-        shots_ok = _has_usable_shots(paths)
         ed_ok, ed_reason = can_start_studio_editor(paths, cfg)
         studio_ready = shots_ok and ed_ok
         if effective_mode == "studio_only" and not studio_ready:
@@ -156,10 +194,11 @@ def accept_suggestion(
         with get_conn(paths.db_file) as conn:
             v_cur = conn.execute(
                 """
-                INSERT INTO videos (engine, status, suggestion_id, voice_lang, caption_lang, auto_render, plan_json, captions_json)
-                VALUES ('studio', 'planned', ?, ?, ?, 1, ?, '{}')
+                INSERT INTO videos (workspace_id, engine, status, suggestion_id, voice_lang, caption_lang, auto_render, plan_json, captions_json)
+                VALUES (?, 'studio', 'planned', ?, ?, ?, 1, ?, '{}')
                 """,
                 (
+                    eff_ws_id,
                     suggestion_id,
                     voice_lang,
                     cfg.telegram.default_caption_lang,
@@ -206,8 +245,9 @@ def accept_suggestion(
         formula=formula_obj,
         suggestion_id=suggestion_id,
         auto_render=auto_render,
+        workspace_id=eff_ws_id,
     )
-    job_id = enqueue_job(paths.db_file, "plan", ref_id=ref_key)
+    job_id = enqueue_job(paths.db_file, "plan", ref_id=ref_key, workspace_id=eff_ws_id)
     return job_id
 
 

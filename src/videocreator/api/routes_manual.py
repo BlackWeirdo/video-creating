@@ -20,7 +20,7 @@ router = APIRouter()
 
 
 @router.get("/manual", response_class=HTMLResponse)
-async def manual_page(
+def manual_page(
     request: Request,
     msg: str | None = None,
 ) -> HTMLResponse:
@@ -46,7 +46,7 @@ async def manual_page(
 
 
 @router.post("/manual/create")
-async def create_ticket_route(
+def create_ticket_route(
     request: Request,
     prompt: str = Form(...),
     seconds: int = Form(6),
@@ -78,7 +78,7 @@ async def upload_ticket_video_route(
 
 
 @router.post("/manual/{ticket_id}/cancel")
-async def cancel_ticket_route(
+def cancel_ticket_route(
     request: Request,
     ticket_id: int,
 ) -> RedirectResponse:

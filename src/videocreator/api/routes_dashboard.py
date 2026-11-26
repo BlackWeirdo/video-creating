@@ -126,7 +126,7 @@ def _collect_dashboard_stats(db_file: Path, settings: Settings) -> dict[str, Any
 
 
 @router.get("/", response_class=HTMLResponse)
-async def index(request: Request) -> HTMLResponse:
+def index(request: Request) -> HTMLResponse:
     paths: AppPaths = request.app.state.paths
     templates = get_templates(paths)
     cfg = load_settings(paths.config_file)

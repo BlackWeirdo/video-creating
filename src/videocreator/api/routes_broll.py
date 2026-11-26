@@ -28,7 +28,7 @@ SUGGEST_CANCELLED_ERROR = "Đã huỷ bởi người dùng"
 
 
 @router.get("/broll", response_class=HTMLResponse)
-async def broll_page(
+def broll_page(
     request: Request,
     msg: str | None = None,
     err: str | None = None,
@@ -92,7 +92,7 @@ async def broll_page(
 
 
 @router.post("/broll/suggest")
-async def suggest_broll_route(request: Request) -> RedirectResponse:
+def suggest_broll_route(request: Request) -> RedirectResponse:
     """Queues one `broll_suggest` job; a second click while one is pending does nothing."""
     paths: AppPaths = request.app.state.paths
     placeholders = ",".join("?" for _ in _ACTIVE_JOB_STATUSES)
@@ -107,7 +107,7 @@ async def suggest_broll_route(request: Request) -> RedirectResponse:
 
 
 @router.post("/broll/suggest/cancel")
-async def cancel_broll_suggest_route(request: Request) -> RedirectResponse:
+def cancel_broll_suggest_route(request: Request) -> RedirectResponse:
     """Cancels a `broll_suggest` job that is queued or waiting for AI quota."""
     paths: AppPaths = request.app.state.paths
     placeholders = ",".join("?" for _ in _CANCELLABLE_JOB_STATUSES)
@@ -162,7 +162,7 @@ async def create_broll_route(
 
 
 @router.post("/broll/{shot_id}/delete")
-async def delete_broll_shot_route(
+def delete_broll_shot_route(
     request: Request,
     shot_id: int,
 ) -> RedirectResponse:

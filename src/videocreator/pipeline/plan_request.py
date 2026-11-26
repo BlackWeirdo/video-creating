@@ -5,6 +5,7 @@ import json
 import threading
 from typing import Any, Literal
 
+from videocreator.db import get_conn, query_one
 from videocreator.paths import AppPaths
 from videocreator.pipeline.planner import create_remix_plans
 
@@ -23,6 +24,7 @@ def save_plan_request_params(
     suggestion_id: int | None = None,
     auto_render: bool = False,
     preset_body: str | None = None,
+    workspace_id: int | None = None,
 ) -> None:
     req_file = paths.work_dir / f"plan_req_{footage_id}.json"
     req_file.parent.mkdir(parents=True, exist_ok=True)
@@ -35,6 +37,7 @@ def save_plan_request_params(
         "suggestion_id": suggestion_id,
         "auto_render": auto_render,
         "preset_body": preset_body,
+        "workspace_id": int(workspace_id) if workspace_id is not None else None,
     }
     with _PLAN_REQ_LOCK:
         queue: list[dict[str, Any]] = []
@@ -63,6 +66,7 @@ def run_plan_footage(paths: AppPaths, footage_id: int) -> str:
         "suggestion_id": None,
         "auto_render": False,
         "preset_body": None,
+        "workspace_id": None,
     }
     with _PLAN_REQ_LOCK:
         if req_file.exists():
@@ -85,16 +89,34 @@ def run_plan_footage(paths: AppPaths, footage_id: int) -> str:
                 req_file.unlink(missing_ok=True)
 
     target_ftg: int | None = footage_id if footage_id > 0 else None
-    vids = create_remix_plans(
-        paths,
-        target_ftg,
-        count=int(params["count"]),
-        voice_lang=params["voice_lang"],
-        caption_lang=params["caption_lang"],
-        target_duration_s=float(params["target_duration_s"]),
-        formula=params.get("formula"),
-        suggestion_id=params.get("suggestion_id"),
-        auto_render=bool(params.get("auto_render", False)),
-        preset_body=params.get("preset_body"),
-    )
+    sug_id = params.get("suggestion_id")
+    try:
+        vids = create_remix_plans(
+            paths,
+            target_ftg,
+            count=int(params["count"]),
+            voice_lang=params["voice_lang"],
+            caption_lang=params["caption_lang"],
+            target_duration_s=float(params["target_duration_s"]),
+            formula=params.get("formula"),
+            suggestion_id=sug_id,
+            auto_render=bool(params.get("auto_render", False)),
+            preset_body=params.get("preset_body"),
+            workspace_id=params.get("workspace_id"),
+        )
+    except Exception:
+        if sug_id:
+            existing_vid = query_one(
+                paths.db_file,
+                "SELECT id FROM videos WHERE suggestion_id = ? LIMIT 1",
+                (int(sug_id),),
+            )
+            if existing_vid is None:
+                # Reopen as 'sent', not 'new': 'new' would make Telegram push the same card again.
+                with get_conn(paths.db_file) as conn:
+                    conn.execute(
+                        "UPDATE suggestions SET status = 'sent' WHERE id = ? AND status = 'accepted'",
+                        (int(sug_id),),
+                    )
+        raise
     return f"Created {len(vids)} video plans: {vids}"

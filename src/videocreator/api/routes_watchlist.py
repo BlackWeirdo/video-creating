@@ -21,7 +21,7 @@ router = APIRouter()
 
 
 @router.get("/watchlist", response_class=HTMLResponse)
-async def watchlist_page(
+def watchlist_page(
     request: Request,
     msg: str | None = None,
     err: str | None = None,
@@ -66,7 +66,7 @@ def _watchlist_error(message: str) -> RedirectResponse:
 
 
 @router.post("/watchlist/add")
-async def add_watch_item_route(
+def add_watch_item_route(
     request: Request,
     source: str = Form("youtube"),
     kind: str = Form("keyword"),
@@ -105,7 +105,7 @@ async def add_watch_item_route(
 
 
 @router.post("/watchlist/{item_id}/toggle")
-async def toggle_watch_item_route(request: Request, item_id: int) -> RedirectResponse:
+def toggle_watch_item_route(request: Request, item_id: int) -> RedirectResponse:
     paths: AppPaths = request.app.state.paths
     with get_conn(paths.db_file) as conn:
         conn.execute(
@@ -116,7 +116,7 @@ async def toggle_watch_item_route(request: Request, item_id: int) -> RedirectRes
 
 
 @router.post("/watchlist/{item_id}/delete")
-async def delete_watch_item_route(request: Request, item_id: int) -> RedirectResponse:
+def delete_watch_item_route(request: Request, item_id: int) -> RedirectResponse:
     paths: AppPaths = request.app.state.paths
     with get_conn(paths.db_file) as conn:
         conn.execute("DELETE FROM watch_items WHERE id = ?", (item_id,))

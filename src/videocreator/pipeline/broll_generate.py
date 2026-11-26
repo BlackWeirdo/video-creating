@@ -20,8 +20,8 @@ logger = logging.getLogger("videocreator.pipeline.broll")
 BROLL_PRESET_PROMPTS: list[dict[str, str]] = [
     {
         "id": "workbench",
-        "label": "Bàn thợ bạc thủ công (ánh đèn vàng ấm)",
-        "prompt": "Cận cảnh bàn gỗ của nghệ nhân kim hoàn, dụng cụ chạm khắc cổ điển, bụi bạc lấp lánh dưới ánh đèn vàng ấm, chuyển động máy chậm, 9:16 dọc, không có trang sức hoàn thiện",
+        "label": "Bàn làm việc thủ công (ánh đèn vàng ấm)",
+        "prompt": "Cận cảnh mặt bàn gỗ làm việc với dụng cụ cầm tay xếp gọn, bụi mịn lấp lánh dưới ánh đèn vàng ấm, đôi tay đang chuẩn bị nguyên liệu, chuyển động máy chậm, 9:16 dọc",
     },
     {
         "id": "smoke_light",

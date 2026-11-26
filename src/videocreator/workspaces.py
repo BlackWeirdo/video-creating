@@ -91,6 +91,32 @@ def get_workspace(db_file: Path, workspace_id: int) -> dict[str, Any] | None:
     return _parse_workspace_row(row) if row is not None else None
 
 
+DEFAULT_CHANNEL_LABEL = "thương hiệu của bạn"
+
+
+def channel_label(db_file: Path, workspace_id: int | None) -> str:
+    """How AI prompts name the channel: "<name> (ngành hàng: <niche>)", taken from the workspace
+    profile so a prompt never assumes one industry."""
+    ws = get_workspace(db_file, int(workspace_id)) if workspace_id else None
+    if ws is None:
+        ws = get_workspace(db_file, DEFAULT_WORKSPACE_ID)
+    if ws is None:
+        return DEFAULT_CHANNEL_LABEL
+    name = ws["name"].strip()
+    niche = ws["niche"].strip()
+    if niche and niche.lower() != "general":
+        return f"{name} (ngành hàng: {niche})" if name else f"kênh ngành {niche}"
+    return name or DEFAULT_CHANNEL_LABEL
+
+
+def niche_hashtag(niche: str | None) -> str:
+    """`niche` as one hashtag word ("Ẩm thực Việt" -> "amthucviet"); empty for the `general` niche."""
+    clean = (niche or "").strip()
+    if not clean or clean.lower() == "general":
+        return ""
+    return _slugify(clean).replace("-", "")
+
+
 def get_workspace_by_slug(db_file: Path, slug: str) -> dict[str, Any] | None:
     row = query_one(db_file, "SELECT * FROM workspaces WHERE slug = ?", (slug.strip(),))
     return _parse_workspace_row(row) if row is not None else None

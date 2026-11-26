@@ -32,7 +32,7 @@ router = APIRouter()
 
 
 @router.get("/footage", response_class=HTMLResponse)
-async def footage_page(
+def footage_page(
     request: Request,
     msg: str | None = None,
     err: str | None = None,
@@ -152,7 +152,7 @@ async def import_footage_by_path(
 
 
 @router.post("/footage/{footage_id}/crop")
-async def update_footage_crop(
+def update_footage_crop(
     request: Request,
     footage_id: int,
     mode: str = Form("blur_pad"),
@@ -182,7 +182,7 @@ async def update_footage_crop(
 
 
 @router.post("/footage/{footage_id}/reanalyse")
-async def reanalyse_footage(request: Request, footage_id: int) -> RedirectResponse:
+def reanalyse_footage(request: Request, footage_id: int) -> RedirectResponse:
     paths: AppPaths = request.app.state.paths
     row = query_one(paths.db_file, "SELECT id FROM footage WHERE id = ?", (footage_id,))
     if row is None:

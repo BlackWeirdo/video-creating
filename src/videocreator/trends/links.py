@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from videocreator.db import get_conn, query_one, record_audit
+from videocreator.db import get_conn, query_all, query_one, record_audit
 from videocreator.ai.base import BudgetExceeded
 from videocreator.ai.budget import budget_day
 from videocreator.jobs import QuotaWaitRequested
@@ -123,13 +123,29 @@ def suggest_after_analysis(
 
     made: list[int] = []
     if pinned:
+        item_ws = query_one(paths.db_file, "SELECT workspace_id FROM trend_items WHERE id = ?", (trend_item_id,))
         made += make_suggestions(
-            paths, trend_item_ids=[trend_item_id], max_suggestions=1, writer_provider=writer_provider
+            paths,
+            trend_item_ids=[trend_item_id],
+            max_suggestions=1,
+            writer_provider=writer_provider,
+            workspace_id=int((item_ws or {}).get("workspace_id") or 1),
         )
     # Whichever analysis ends last (scanned or pasted) closes the batch, so scanned videos are
     # never left without suggestions because a pasted link happened to finish after them.
+    # Each channel is suggested on its own, against its own shot library and daily cap.
     if not other_analysis_jobs_pending(paths, trend_item_id):
-        made += make_suggestions(paths, writer_provider=writer_provider)
+        ws_rows = query_all(
+            paths.db_file,
+            """
+            SELECT DISTINCT COALESCE(t.workspace_id, 1) AS ws_id FROM trend_items t
+            WHERE t.analysis_json IS NOT NULL AND t.analysis_json != ''
+              AND NOT EXISTS (SELECT 1 FROM suggestions s WHERE s.trend_item_id = t.id)
+            ORDER BY ws_id ASC
+            """,
+        )
+        for ws_row in ws_rows:
+            made += make_suggestions(paths, writer_provider=writer_provider, workspace_id=int(ws_row["ws_id"]))
     return made
 
 

@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   Clapperboard,
   Download,
+  Info,
   Play,
   RefreshCw,
   Save,
@@ -71,12 +72,29 @@ interface StylePreset {
   subtitle_style: string;
 }
 
+interface ShotInfo {
+  id: number;
+  description: string;
+}
+
+const VIDEO_STATUS_LABELS: Record<string, string> = {
+  planned: "Đã lên kịch bản",
+  rendering: "Đang xuất video...",
+  pending_approval: "Chờ duyệt đăng",
+  approved: "Đã duyệt",
+  scheduled: "Đã lên lịch",
+  posted: "Đã đăng",
+  rejected: "Từ chối",
+  failed: "Lỗi xuất video",
+};
+
 export default function VideoDetailPage() {
   const params = useParams<{ id: string }>();
   const videoId = Number(params.id);
 
   const [video, setVideo] = useState<VideoDetail | null>(null);
   const [styles, setStyles] = useState<StylePreset[]>([]);
+  const [shotDescMap, setShotDescMap] = useState<Record<number, string>>({});
   const [title, setTitle] = useState("");
   const [shots, setShots] = useState<
     Array<{ shot_id: number; start_s: number; duration_s: number; text: string }>
@@ -91,6 +109,7 @@ export default function VideoDetailPage() {
   const { error: err, setError: setErr, reload: load } = useApiQuery<{
     video: VideoDetail;
     styles: StylePreset[];
+    shotList: ShotInfo[];
   }>(
     async (signal) => {
       const res = await apiFetch<{ video: VideoDetail }>(
@@ -98,18 +117,29 @@ export default function VideoDetailPage() {
         { signal }
       );
       const v = res.video;
-      const st = await apiFetch<{ styles: StylePreset[] }>(
-        `/api/v1/styles?workspace_id=${v.workspace_id}`,
-        { signal }
-      );
-      return { video: v, styles: st.styles || [] };
+      const [st, sh] = await Promise.all([
+        apiFetch<{ styles: StylePreset[] }>(
+          `/api/v1/styles?workspace_id=${v.workspace_id}`,
+          { signal }
+        ),
+        apiFetch<{ shots: ShotInfo[] }>(
+          `/api/v1/shots?workspace_id=${v.workspace_id}`,
+          { signal }
+        ).catch(() => ({ shots: [] })),
+      ]);
+      return { video: v, styles: st.styles || [], shotList: sh.shots || [] };
     },
     [videoId],
     {
       fallbackError: "Không tải được chi tiết video",
-      onSuccess: ({ video: v, styles: stList }) => {
+      onSuccess: ({ video: v, styles: stList, shotList }) => {
         setVideo(v);
         setStyles(stList);
+        const descMap: Record<number, string> = {};
+        for (const s of shotList) {
+          descMap[s.id] = s.description || "";
+        }
+        setShotDescMap(descMap);
         setTitle(v.plan?.title || "");
         setShots(v.plan?.shots || []);
         setStyleId(v.style_preset || "tiktok_karaoke");
@@ -228,7 +258,9 @@ export default function VideoDetailPage() {
         title={`Video #${video.id} — ${video.plan?.title || "Biên tập kịch bản"}`}
         badges={
           <>
-            <Badge tone="cluster">{video.status}</Badge>
+            <Badge tone="cluster">
+              {VIDEO_STATUS_LABELS[video.status] || video.status}
+            </Badge>
             <Badge tone="neutral" className="tabular-nums">
               {video.duration_s
                 ? `${video.duration_s.toFixed(1)}s`
@@ -296,6 +328,31 @@ export default function VideoDetailPage() {
         label={`Video #${video.id}`}
         onDismiss={() => setActiveJobId(null)}
       />
+
+      {shots.some((s) => {
+        const d = (shotDescMap[s.shot_id] || "").toLowerCase();
+        return d.includes("canvas") || d.includes("chưa có footage");
+      }) && (
+        <div
+          role="status"
+          className="rounded-[11px] border border-[var(--st-amber-bd)] bg-[var(--st-amber-bg)] px-4 py-3 text-[12.5px] text-[var(--st-amber-tx)] flex items-start gap-2.5"
+        >
+          <Info className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>
+            <strong>Chưa có video gốc sản phẩm trong Kho Footage:</strong> Kịch
+            bản này đang dựng tạm trên nền chuyển động mẫu của Studio. Để ghép
+            hình ảnh sản phẩm thật, bạn hãy tải video quay thật vào mục{" "}
+            <Link href="/footage" className="underline font-semibold">
+              Kho Footage &amp; Shot
+            </Link>{" "}
+            hoặc tạo clip tại{" "}
+            <Link href="/characters" className="underline font-semibold">
+              Nhân vật &amp; Ảnh AI
+            </Link>
+            .
+          </span>
+        </div>
+      )}
 
       <div className="grid lg:grid-cols-5 gap-5">
         <Card tinted className="lg:col-span-3 space-y-4">
@@ -365,6 +422,9 @@ export default function VideoDetailPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
                     <strong className="text-[var(--text-primary)] tabular-nums">
                       Cảnh #{idx + 1} (Shot #{shot.shot_id} • {shot.duration_s}s)
+                      {shotDescMap[shot.shot_id]
+                        ? ` — ${shotDescMap[shot.shot_id]}`
+                        : ""}
                     </strong>
                     <div className="flex items-center gap-2">
                       {budget && (

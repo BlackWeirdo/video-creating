@@ -4,8 +4,9 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, Clapperboard, Plus } from "lucide-react";
 import { toast } from "sonner";
-import { apiFetch, useWorkspace } from "@/lib/api";
+import { apiFetch, JobRecord, useWorkspace } from "@/lib/api";
 import { useApiQuery } from "@/hooks/useApiQuery";
+import { JobProgressBanner, useJobProgress } from "@/components/JobProgressBanner";
 import { PageHeader } from "@/components/vc/PageHeader";
 import { EmptyState } from "@/components/vc/StatCard";
 import { Card, SectionHeading } from "@/components/ui/card";
@@ -39,6 +40,17 @@ interface VideoSummary {
   output_url: string | null;
 }
 
+const VIDEO_STATUS_LABELS: Record<string, string> = {
+  planned: "Đã lên kịch bản",
+  rendering: "Đang xuất video...",
+  pending_approval: "Chờ duyệt đăng",
+  approved: "Đã duyệt",
+  scheduled: "Đã lên lịch",
+  posted: "Đã đăng",
+  rejected: "Từ chối",
+  failed: "Lỗi xuất video",
+};
+
 export default function VideosPage() {
   const { activeWorkspaceId, activeWorkspace } = useWorkspace();
   const [title, setTitle] = useState("");
@@ -47,6 +59,7 @@ export default function VideosPage() {
   const [styleId, setStyleId] = useState("tiktok_karaoke");
   const [ratio, setRatio] = useState<"9:16" | "16:9" | "1:1">("9:16");
   const [voiceLang, setVoiceLang] = useState<"none" | "vi" | "en">("vi");
+  const [activePlanJobId, setActivePlanJobId] = useState<number | null>(null);
 
   useEffect(() => {
     if (activeWorkspace?.default_aspect_ratio) {
@@ -100,6 +113,56 @@ export default function VideosPage() {
   const shots = data?.shots || [];
   const styles = data?.styles || [];
 
+  useEffect(() => {
+    let cancelled = false;
+    void apiFetch<{ jobs: JobRecord[] }>(
+      `/api/v1/jobs?workspace_id=${activeWorkspaceId}&limit=12`
+    )
+      .then((res) => {
+        if (cancelled) return;
+        const active = (res.jobs || []).find(
+          (j) =>
+            (j.kind === "plan" ||
+              j.kind === "replan" ||
+              j.kind === "render" ||
+              j.kind === "batch_run") &&
+            (j.status === "queued" ||
+              j.status === "running" ||
+              j.status === "waiting_quota")
+        );
+        if (active) {
+          setActivePlanJobId(active.id);
+        } else {
+          const recentFailedPlan = (res.jobs || []).find(
+            (j) => j.kind === "plan" && j.status === "failed" && j.error
+          );
+          if (recentFailedPlan && videos.length === 0) {
+            setErr(`Lập kịch bản gần nhất gặp lỗi: ${recentFailedPlan.error}`);
+          }
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeWorkspaceId, videos.length, setErr]);
+
+  const { job: activePlanJob } = useJobProgress(activePlanJobId, {
+    onCompleted: () => {
+      toast.success("Đã tạo xong kịch bản mới!");
+      setActivePlanJobId(null);
+      void load();
+    },
+    onFailed: (failedJob) => {
+      if (failedJob.error) {
+        setErr(failedJob.error);
+        toast.error(failedJob.error);
+      }
+      setActivePlanJobId(null);
+      void load();
+    },
+  });
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr("");
@@ -151,6 +214,13 @@ export default function VideosPage() {
           </Badge>
         }
         description="Lập kịch bản gắn cảnh quay thật, biên tập lời bình khớp hạn mức âm tiết, xuất video chuẩn -14 LUFS và đổi phong cách phụ đề nhanh."
+      />
+
+      <JobProgressBanner
+        job={activePlanJob}
+        jobId={activePlanJobId}
+        label="Lập kịch bản & Sản xuất"
+        onDismiss={() => setActivePlanJobId(null)}
       />
 
       {err && (
@@ -278,10 +348,11 @@ export default function VideosPage() {
                           : "sky"
                     }
                   >
-                    {v.status}
+                    {VIDEO_STATUS_LABELS[v.status] || v.status}
                   </Badge>
                 </div>
                 <div className="text-[12.5px] text-[var(--text-muted)] tabular-nums">
+                  {v.plan?.shots?.length ? `${v.plan.shots.length} cảnh • ` : ""}
                   Phong cách:{" "}
                   <strong className="text-[var(--text-secondary)]">
                     {v.style_preset}

@@ -60,7 +60,7 @@ def _pending_plan(paths: AppPaths, session: dict[str, Any]) -> list[dict[str, An
 
 
 @router.get("/studio", response_class=HTMLResponse)
-async def studio_page(
+def studio_page(
     request: Request,
     msg: str | None = None,
 ) -> HTMLResponse:
@@ -93,7 +93,7 @@ async def studio_page(
 
 
 @router.post("/studio/create")
-async def create_studio_session_route(
+def create_studio_session_route(
     request: Request,
     prompt: str = Form(...),
     voice_lang: str = Form("none"),
@@ -112,7 +112,7 @@ async def create_studio_session_route(
 
 
 @router.post("/studio/{session_id}/confirm")
-async def confirm_studio_plan_route(request: Request, session_id: int) -> RedirectResponse:
+def confirm_studio_plan_route(request: Request, session_id: int) -> RedirectResponse:
     paths: AppPaths = request.app.state.paths
     try:
         confirm_studio_plan(paths, session_id)
@@ -122,7 +122,7 @@ async def confirm_studio_plan_route(request: Request, session_id: int) -> Redire
 
 
 @router.post("/studio/{session_id}/revise")
-async def revise_studio_session_route(
+def revise_studio_session_route(
     request: Request,
     session_id: int,
     prompt: str = Form(...),
@@ -136,7 +136,7 @@ async def revise_studio_session_route(
 
 
 @router.post("/studio/{session_id}/save-template")
-async def save_studio_template_route(
+def save_studio_template_route(
     request: Request,
     session_id: int,
     name: str = Form(...),
@@ -150,7 +150,7 @@ async def save_studio_template_route(
 
 
 @router.post("/studio/templates/{template_id}/render")
-async def render_from_template_route(
+def render_from_template_route(
     request: Request,
     template_id: int,
     shot_ids: list[int] = Form(default=[]),

@@ -69,6 +69,7 @@ def load_source_shots(
     *,
     preferred_shot_ids: list[int] | None = None,
     collection: bool = False,
+    workspace_id: int | None = None,
 ) -> list[dict[str, Any]]:
     """Shots of one footage, or a focused part of the shot library when `footage_id` is None.
 
@@ -76,7 +77,46 @@ def load_source_shots(
     `LIBRARY_SHOT_LIMIT` of them, see `select_library_shots`. Shots a suggestion recommends are
     kept even if undescribed; a library with no description at all falls back to every shot."""
     if footage_id is None:
-        all_shots = query_all(paths.db_file, "SELECT * FROM shots ORDER BY quality DESC, id ASC")
+        all_shots: list[dict[str, Any]] = []
+        if workspace_id is not None and int(workspace_id) > 0:
+            all_shots = query_all(
+                paths.db_file,
+                """
+                SELECT s.* FROM shots s
+                LEFT JOIN footage f ON s.footage_id = f.id
+                LEFT JOIN assets a ON s.asset_id = a.id
+                WHERE COALESCE(f.workspace_id, a.workspace_id, 1) = ?
+                ORDER BY s.quality DESC, s.id ASC
+                """,
+                (int(workspace_id),),
+            )
+        if not all_shots and workspace_id is None:
+            all_shots = query_all(paths.db_file, "SELECT * FROM shots ORDER BY quality DESC, id ASC")
+        if not all_shots and workspace_id is not None and int(workspace_id) > 0:
+            ws_row = query_one(
+                paths.db_file,
+                "SELECT content_policy, default_aspect_ratio FROM workspaces WHERE id = ?",
+                (int(workspace_id),),
+            )
+            if ws_row and str(ws_row.get("content_policy") or "") in ("hybrid_remix", "full_ai"):
+                from videocreator.pipeline.assembly import ensure_full_ai_canvas_shot
+
+                ensure_full_ai_canvas_shot(
+                    paths,
+                    int(workspace_id),
+                    str(ws_row.get("default_aspect_ratio") or "9:16"),
+                )
+                all_shots = query_all(
+                    paths.db_file,
+                    """
+                    SELECT s.* FROM shots s
+                    LEFT JOIN footage f ON s.footage_id = f.id
+                    LEFT JOIN assets a ON s.asset_id = a.id
+                    WHERE COALESCE(f.workspace_id, a.workspace_id, 1) = ?
+                    ORDER BY s.quality DESC, s.id ASC
+                    """,
+                    (int(workspace_id),),
+                )
         if not all_shots:
             raise ValueError("Kho shot hiện đang trống; hãy nạp và phân tích footage trước")
         wanted = set(preferred_shot_ids or [])
@@ -169,6 +209,7 @@ def save_plan(
     replace_video_id: int | None,
     suggestion_id: int | None,
     auto_render: bool,
+    workspace_id: int = 1,
 ) -> int:
     """Writes a validated plan into the `planned` row being redone, or into a new `videos` row."""
     product_ids_json = json.dumps(plan["product_ids"])
@@ -185,17 +226,25 @@ def save_plan(
             (product_ids_json, plan_json, captions_json, claims_json, replace_video_id),
         )
         return int(replace_video_id)
+    eff_ws = max(1, int(workspace_id or 1))
+    ws_meta = conn.execute(
+        "SELECT style_preset, default_aspect_ratio FROM workspaces WHERE id = ?",
+        (eff_ws,),
+    ).fetchone()
+    style_preset = str(ws_meta["style_preset"] or "tiktok_karaoke") if ws_meta else "tiktok_karaoke"
+    aspect_ratio = str(ws_meta["default_aspect_ratio"] or "9:16") if ws_meta else "9:16"
     default_engine = "mpt" if plan["voice_lang"] in ("vi", "en") else "ffmpeg"
     cur = conn.execute(
         """
         INSERT INTO videos (
-            footage_id, product_ids_json, engine, status, plan_json,
+            workspace_id, footage_id, product_ids_json, engine, status, plan_json,
             voice_lang, caption_lang, captions_json, unsupported_claims_json,
-            suggestion_id, auto_render
+            suggestion_id, auto_render, style_preset, aspect_ratio
         )
-        VALUES (?, ?, ?, 'planned', ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, 'planned', ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
+            eff_ws,
             plan["footage_id"],
             product_ids_json,
             default_engine,
@@ -206,6 +255,8 @@ def save_plan(
             claims_json,
             suggestion_id,
             1 if auto_render else 0,
+            style_preset,
+            aspect_ratio,
         ),
     )
     return int(cur.lastrowid or 0)

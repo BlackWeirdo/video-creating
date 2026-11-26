@@ -5,7 +5,7 @@ import logging
 from typing import Any, Literal
 
 from videocreator.ai import AIProvider, get_provider
-from videocreator.db import get_conn, record_audit
+from videocreator.db import get_conn, query_one, record_audit
 from videocreator.paths import AppPaths
 from videocreator.pipeline.plan_prompts import build_planner_prompt, check_plan_facts
 from videocreator.pipeline.plan_schema import RemixPlansBatch
@@ -22,6 +22,7 @@ from videocreator.pipeline.plan_validate import (
     validate_and_normalize_plan,
 )
 from videocreator.products import list_products
+from videocreator.workspaces import channel_label
 
 logger = logging.getLogger("videocreator.pipeline.planner")
 
@@ -42,6 +43,7 @@ def create_remix_plans(
     checker_provider: AIProvider | None = None,
     replace_video_id: int | None = None,
     fix_hint: str | None = None,
+    workspace_id: int | None = None,
 ) -> list[int]:
     """Generates `count` remix plans for `footage_id` (or the whole shot library when `footage_id` is None/0),
     validates, deduplicates via Jaccard, runs fact-checking (`BR-PRD-06`), and inserts rows into `videos`.
@@ -56,6 +58,20 @@ def create_remix_plans(
     use_library = footage_id is None or int(footage_id) <= 0
     source_footage_id: int | None = None if use_library else int(footage_id)  # type: ignore[arg-type]
 
+    eff_ws_id = int(workspace_id) if workspace_id is not None and int(workspace_id) > 0 else 0
+    if eff_ws_id <= 0 and source_footage_id is not None:
+        ftg_ws = query_one(
+            paths.db_file, "SELECT workspace_id FROM footage WHERE id = ?", (source_footage_id,)
+        )
+        eff_ws_id = int((ftg_ws or {}).get("workspace_id") or 0)
+    if eff_ws_id <= 0 and suggestion_id is not None:
+        sug_ws = query_one(
+            paths.db_file, "SELECT workspace_id FROM suggestions WHERE id = ?", (int(suggestion_id),)
+        )
+        eff_ws_id = int((sug_ws or {}).get("workspace_id") or 0)
+    if eff_ws_id <= 0:
+        eff_ws_id = 1
+
     formula_dict = formula if isinstance(formula, dict) else {}
     formula_name = str(formula_dict.get("formula") or (formula if isinstance(formula, str) else ""))
     shots = [
@@ -65,9 +81,13 @@ def create_remix_plans(
             source_footage_id,
             preferred_shot_ids=[int(i) for i in formula_dict.get("recommended_shot_ids") or [] if str(i).isdigit()],
             collection=is_collection_formula(formula_name),
+            workspace_id=eff_ws_id if workspace_id is not None or suggestion_id is not None else None,
         )
     ]
     shot_map: dict[int, dict[str, Any]] = {int(shot["id"]): shot for shot in shots}
+    only_asset_shots = bool(shots) and all(
+        shot.get("asset_id") and not shot.get("footage_id") for shot in shots
+    )
     referenced_product_ids = {pid for shot in shots for pid in shot["product_ids"]}
 
     product_map = {p["id"]: p for p in list_products(paths.db_file, include_hidden=True)}
@@ -82,6 +102,7 @@ def create_remix_plans(
         existing_sets.extend(anc_sets)
         existing_formulas.update(anc_formulas)
 
+    channel = channel_label(paths.db_file, eff_ws_id)
     writer = writer_provider or get_provider(paths, "writer")
     prompt = build_planner_prompt(
         shots=shots,
@@ -93,6 +114,7 @@ def create_remix_plans(
         formula=formula,
         preset_body=preset_body,
         fix_hint=fix_hint,
+        channel=channel,
     )
     batch = writer.generate_json(prompt, RemixPlansBatch)
 
@@ -120,6 +142,8 @@ def create_remix_plans(
                 voice_lang=voice_lang,
                 caption_lang=caption_lang,
                 target_duration_s=target_duration_s,
+                allow_broll_hook=only_asset_shots,
+                allow_unlimited_broll=only_asset_shots,
                 reference_cut_pace_s=ref_cut_pace,
             )
         except ValueError as val_err:
@@ -127,7 +151,10 @@ def create_remix_plans(
             continue
 
         candidate_set = {int(s["shot_id"]) for s in normalized["shots"]}
-        if any(jaccard_similarity(candidate_set, prev) > 0.70 for prev in existing_sets):
+        skip_jaccard_for_tiny_ai_lib = only_asset_shots and len(shots) < 3 and suggestion_id is not None
+        if not skip_jaccard_for_tiny_ai_lib and any(
+            jaccard_similarity(candidate_set, prev) > 0.70 for prev in existing_sets
+        ):
             logger.info(
                 "Skipping duplicate plan candidate (Jaccard > 0.70) for source=%s",
                 source_footage_id or "library",
@@ -142,6 +169,7 @@ def create_remix_plans(
             normalized,
             linked_products,
             checker_provider=checker_provider,
+            channel=channel,
         )
         normalized["unverified_claims"] = unverified
         normalized["footage_id"] = source_footage_id
@@ -156,6 +184,7 @@ def create_remix_plans(
                 replace_video_id=replace_video_id,
                 suggestion_id=suggestion_id,
                 auto_render=auto_render,
+                workspace_id=eff_ws_id,
             )
             created_video_ids.append(video_id)
             existing_sets.append(candidate_set)
@@ -170,7 +199,7 @@ def create_remix_plans(
             )
 
         if auto_render:
-            enqueue_job(paths.db_file, "render", ref_id=video_id)
+            enqueue_job(paths.db_file, "render", ref_id=video_id, workspace_id=eff_ws_id, lane="compute")
 
     if not created_video_ids:
         if len(shots) < 6 and existing_sets:

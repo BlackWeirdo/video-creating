@@ -26,7 +26,7 @@ _PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
 
 @router.get("/approval", response_class=HTMLResponse)
-async def approval_page(
+def approval_page(
     request: Request,
     msg: str | None = None,
 ) -> HTMLResponse:
@@ -125,7 +125,7 @@ async def approve_video_route(
 
 
 @router.post("/videos/{video_id}/reject")
-async def reject_video_route(
+def reject_video_route(
     request: Request,
     video_id: int,
     reason: str = Form(""),
@@ -143,7 +143,7 @@ async def reject_video_route(
 
 
 @router.post("/videos/{video_id}/redo")
-async def redo_video_route(
+def redo_video_route(
     request: Request,
     video_id: int,
 ) -> RedirectResponse:

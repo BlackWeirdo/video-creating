@@ -1,6 +1,6 @@
 """Trend suggestion routes: list, accept, dismiss."""
 from __future__ import annotations
-from fastapi import APIRouter, Form, Request
+from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from videocreator import __version__
@@ -15,7 +15,7 @@ router = APIRouter()
 
 
 @router.get("/suggestions", response_class=HTMLResponse)
-async def suggestions_page(
+def suggestions_page(
     request: Request,
     msg: str | None = None,
 ) -> HTMLResponse:
@@ -52,20 +52,23 @@ async def suggestions_page(
 
 
 @router.post("/suggestions/{suggestion_id}/accept")
-async def accept_suggestion_route(
+def accept_suggestion_route(
     request: Request,
     suggestion_id: int,
     count: int = Form(1),
     auto_render: bool = Form(True),
 ) -> RedirectResponse:
     paths: AppPaths = request.app.state.paths
-    job_id = accept_suggestion(paths, suggestion_id, count=count, auto_render=auto_render, actor="ui")
+    try:
+        job_id = accept_suggestion(paths, suggestion_id, count=count, auto_render=auto_render, actor="ui")
+    except RuntimeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     msg_key = "accepted" if job_id is not None else "already_handled"
     return RedirectResponse(url=f"/suggestions?msg={msg_key}", status_code=303)
 
 
 @router.post("/suggestions/{suggestion_id}/dismiss")
-async def dismiss_suggestion_route(
+def dismiss_suggestion_route(
     request: Request,
     suggestion_id: int,
 ) -> RedirectResponse:

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from videocreator.db import get_conn, query_all, query_one
@@ -141,8 +142,14 @@ def plan_batch_item(
         tr = query_one(paths.db_file, "SELECT * FROM trend_items WHERE id = ?", (tid,))
         if tr is None:
             raise ValueError(f"Trend #{tid} not found")
-        subject = str(tr.get("caption") or f"Trend #{tid}")[:40]
-        detail = str(tr.get("author") or "Xu hướng nổi bật")
+        raw_cap = re.sub(r"[#@]\S+", "", str(tr.get("caption") or ""))
+        raw_cap = re.sub(r"[_─━\-]{3,}", " ", raw_cap)
+        raw_cap = " ".join(raw_cap.split()).strip()
+        analysis = loads_or(tr.get("analysis_json"), {})
+        hook_txt = str(analysis.get("hook") or "").strip() if isinstance(analysis, dict) else ""
+        why_txt = str(analysis.get("why_it_works") or "").strip() if isinstance(analysis, dict) else ""
+        subject = (raw_cap or hook_txt or f"Xu hướng #{tid}")[:48]
+        detail = hook_txt or why_txt or raw_cap or "Khám phá chi tiết mẫu mới ngay hôm nay"
     else:
         prompt = str(ref.get("prompt") or run_row["title"]).strip()
         subject = prompt[:42]
@@ -167,7 +174,9 @@ def plan_batch_item(
     shots[0]["text"] = l1
     shots[1]["text"] = l2
 
+    plan_title = f"{subject} (Bản {item_row['variant_label']})"
     plan_payload = {
+        "title": plan_title,
         "batch_id": int(run_row["id"]),
         "variant": item_row["variant_label"],
         "hook_angle": hook_angle,

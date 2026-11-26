@@ -26,6 +26,7 @@ from videocreator.studio.plan import (
     write_plan_ts,
 )
 from videocreator.studio.prompts import build_plan_prompt, build_revise_prompt, build_scene_prompt
+from videocreator.workspaces import DEFAULT_CHANNEL_LABEL, niche_hashtag
 from videocreator.studio.remotion import (
     StudioRenderError,
     render_session,
@@ -110,7 +111,9 @@ class StudioRun:
         captions = extract_plan_captions(plan)
         if not captions and (self.brief.get("trend_blueprint") or self.options.get("suggestion_id")):
             cap_lang = str(self.options.get("caption_lang") or self.settings.telegram.default_caption_lang or "vi")
-            captions = build_fallback_captions(title, scenes, caption_lang=cap_lang)
+            captions = build_fallback_captions(
+                title, scenes, caption_lang=cap_lang, niche_tag=niche_hashtag(self.brief.get("niche"))
+            )
         return CheckedScript(title, scenes, clips, problems, formula=formula, captions=captions or None)
 
     def save_video_plan(self, script: CheckedScript, claims: list[str]) -> dict[str, Any]:
@@ -164,9 +167,13 @@ class StudioRun:
         problems: list[str] = []
         for attempt in (1, 2):
             if self.scene_file.exists() and self.revision:
-                prompt = build_revise_prompt(self.user_prompt, self.revision, problems, self.settings)
+                prompt = build_revise_prompt(
+                    self.user_prompt, self.revision, problems, self.settings, channel=self.brief.get("channel", "")
+                )
             else:
-                prompt = build_plan_prompt(self.user_prompt, self.revision, problems)
+                prompt = build_plan_prompt(
+                    self.user_prompt, self.revision, problems, channel=self.brief.get("channel", "")
+                )
             self.call_agent(prompt, attempt)
             script = self.checked_script()
             problems = script.problems
@@ -180,6 +187,7 @@ class StudioRun:
             {"shots": [{"text": s["text"]} for s in script.scenes], "captions": script.captions or {}},
             self.brief["products"],
             checker_provider=self.checker_provider,
+            channel=self.brief.get("channel") or DEFAULT_CHANNEL_LABEL,
         )
         return script, self.save_video_plan(script, claims)
 
@@ -199,7 +207,12 @@ class StudioRun:
             if attempt == 2 or not self.scene_file.exists():
                 if self.from_template or self.generate is None:
                     break
-                self.call_agent(build_scene_prompt(self.user_prompt, problems, self.settings), attempt)
+                self.call_agent(
+                    build_scene_prompt(
+                        self.user_prompt, problems, self.settings, channel=self.brief.get("channel", "")
+                    ),
+                    attempt,
+                )
             # App-owned files are rewritten before every render, whatever the agent did to them.
             self.scaffold()
             write_plan_ts(self.session_dir, script.title, script.scenes)

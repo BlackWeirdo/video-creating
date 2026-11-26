@@ -108,7 +108,7 @@ def count_workspace_shots(db_file: Path, workspace_id: int) -> int:
 
 
 def ensure_full_ai_canvas_shot(paths: AppPaths, workspace_id: int, aspect_ratio: str) -> int:
-    """Ensure a deterministic non-product canvas b-roll shot exists for `full_ai`/`hybrid_remix` studios."""
+    """Ensure a clean dark-studio animated backdrop shot exists for `full_ai`/`hybrid_remix` studios."""
     existing = query_one(
         paths.db_file,
         """
@@ -125,39 +125,54 @@ def ensure_full_ai_canvas_shot(paths: AppPaths, workspace_id: int, aspect_ratio:
 
     ratio_tag = aspect_ratio.replace(":", "x")
     w, h = (
-        (640, 360)
+        (960, 540)
         if aspect_ratio == "16:9"
-        else ((480, 480) if aspect_ratio == "1:1" else (360, 640))
+        else ((720, 720) if aspect_ratio == "1:1" else (540, 960))
     )
     rel_path = f"assets/ai_canvas_ws{workspace_id}_{ratio_tag}.mp4"
     dest = paths.media_dir / rel_path
     dest.parent.mkdir(parents=True, exist_ok=True)
-    run_ffmpeg(
-        [
-            "-f",
-            "lavfi",
-            "-i",
-            f"testsrc2=s={w}x{h}:r=30:d=5.6",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "veryfast",
-            "-pix_fmt",
-            "yuv420p",
-            "-an",
-            str(dest),
-        ]
-    )
+
+    still_png = dest.with_suffix(".backdrop.png")
+    try:
+        render_styled_still_png(still_png, w=w, h=h, seed=int(workspace_id) + 7)
+        frames = 168  # 5.6s at 30fps
+        zp = (
+            f"zoompan=z='min(zoom+0.0018,1.22)':d={frames}:"
+            f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={w}x{h}:fps=30,format=yuv420p"
+        )
+        run_ffmpeg(
+            [
+                "-i",
+                str(still_png.resolve()),
+                "-vf",
+                zp,
+                "-t",
+                "5.60",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-pix_fmt",
+                "yuv420p",
+                "-an",
+                str(dest.resolve()),
+            ],
+            allow_creative_filters=True,
+        )
+    finally:
+        still_png.unlink(missing_ok=True)
+
     with get_conn(paths.db_file) as conn:
         a_id = int(
             conn.execute(
-                "INSERT INTO assets (workspace_id, kind, path, duration_s, meta_json) VALUES (?, 'broll', ?, 5.6, '{}')",
+                "INSERT INTO assets (workspace_id, kind, path, duration_s, meta_json) VALUES (?, 'broll', ?, 5.6, '{\"studio_backdrop\": true}')",
                 (int(workspace_id), rel_path),
             ).lastrowid
         )
         s_id = int(
             conn.execute(
-                "INSERT INTO shots (asset_id, idx, start_s, end_s, description, has_product, quality) VALUES (?, 0, 0.0, 5.4, 'AI Canvas Motion', 0, 4)",
+                "INSERT INTO shots (asset_id, idx, start_s, end_s, description, has_product, quality) VALUES (?, 0, 0.0, 5.4, 'Nền Studio Chuyển Động (Chưa có footage thật)', 0, 4)",
                 (a_id,),
             ).lastrowid
         )
