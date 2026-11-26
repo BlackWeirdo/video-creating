@@ -129,11 +129,12 @@ export const SECRET_GUIDES: Record<string, SecretGuideMeta> = {
     costTone: "emerald",
     portalUrl: "https://aistudio.google.com/apikey",
     portalLabel: "Mở Google AI Studio",
-    formatExample: "AIzaSy...",
+    formatExample: "AQ.... hoặc AIzaSy...",
     steps: [
-      "Mở Google AI Studio và đăng nhập bằng tài khoản Google.",
-      "Bấm nút Create API key (hoặc Get API key ở cột bên trái).",
-      "Chọn tạo khóa trong project mới hoặc project sẵn có → sao chép chuỗi AIza... dán vào đây.",
+      "Mở Google AI Studio (aistudio.google.com/apikey) và đăng nhập bằng tài khoản Google.",
+      "Bấm nút Create API key → chọn project và bấm tạo khóa.",
+      "Sao chép mã bắt đầu bằng 'AQ....' (chuẩn Auth Key đời mới của Google AI Studio) hoặc 'AIzaSy...' dán vào ô GEMINI_API_KEY này.",
+      "Lưu ý phân biệt: Mã 'AQ....' dùng riêng cho GEMINI_API_KEY; còn ô YOUTUBE_API_KEY ở trên phải dùng mã 'AIzaSy...' tạo từ Google Cloud Console.",
     ],
   },
   FAL_API_KEY: {

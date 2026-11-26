@@ -156,7 +156,7 @@ export function StepAiKeysBudget({
             placeholder={
               geminiSaved
                 ? "Đã lưu trên máy — để trống nếu giữ nguyên"
-                : "AIza..."
+                : "AQ.... hoặc AIzaSy..."
             }
           />
         </div>
