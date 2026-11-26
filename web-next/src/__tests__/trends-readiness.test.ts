@@ -162,5 +162,23 @@ describe("trends readiness-utils", () => {
     assert.equal(computeJobElapsedSeconds(baseJob, Date.now()), 14);
     assert.equal(formatElapsedSeconds(14), "00:14");
     assert.equal(formatElapsedSeconds(125), "02:05");
+
+    const zeroSkippedDisp = classifyJobDisplay({
+      ...baseJob,
+      step: "Hoàn tất: 0 xu hướng, bỏ qua 1 nguồn",
+      log_tail:
+        "Hoàn tất: 0 xu hướng, bỏ qua 1 nguồn | Nguồn lỗi/bỏ qua: youtube: HTTP 401",
+    });
+    assert.equal(zeroSkippedDisp.tone, "rose");
+    assert.equal(zeroSkippedDisp.badgeLabel, "⚠ Nguồn quét báo lỗi");
+
+    const partialSkippedDisp = classifyJobDisplay({
+      ...baseJob,
+      step: "Hoàn tất: 12 xu hướng, bỏ qua 1 nguồn",
+      log_tail:
+        "Hoàn tất: 12 xu hướng, bỏ qua 1 nguồn | Nguồn lỗi/bỏ qua: youtube: HTTP 401",
+    });
+    assert.equal(partialSkippedDisp.tone, "amber");
+    assert.equal(partialSkippedDisp.badgeLabel, "⚠ Hoàn tất một phần");
   });
 });

@@ -362,3 +362,63 @@ def test_ai_readiness_and_pasted_link_daily_cap_lock(tmp_path: Path) -> None:
     assert lr["ready"] is False
     assert lr["state"] == "locked"
     assert lr["used_today"] == MAX_PASTED_LINKS_PER_DAY
+
+
+def test_youtube_rejects_mismatched_gemini_aq_or_oauth_keys_and_splits_comma_keywords(
+    tmp_path: Path,
+) -> None:
+    from videocreator.trends.youtube import (
+        YouTubeTrendSource,
+        get_youtube_quota_used,
+        normalize_youtube_keyword_query,
+    )
+
+    assert (
+        normalize_youtube_keyword_query("khuyên tai bạc, mặt dây chuyền bạc, nhẫn bạc")
+        == "khuyên tai bạc | mặt dây chuyền bạc | nhẫn bạc"
+    )
+    assert normalize_youtube_keyword_query("nhẫn bạc s925") == "nhẫn bạc s925"
+
+    app = create_app(data_dir=tmp_path, start_worker=False)
+    paths: AppPaths = app.state.paths
+    sec = app.state.secrets
+
+    # Pasting a Gemini/Vertex Express key (AQ....) into YOUTUBE_API_KEY locks YouTube immediately
+    sec.set("YOUTUBE_API_KEY", "AQ.Ab8RN6ExampleGeminiExpressKeyNotValidForYouTubeDataApi")
+    statuses = evaluate_source_statuses(paths, sec, check_apify_live=False)
+    yt_status = next(s for s in statuses if s["name"] == "youtube")
+    assert yt_status["state"] == "locked"
+    assert "AQ." in yt_status["reason"]
+    assert "AIzaSy" in yt_status["reason"]
+
+    # Also verify HTTP 401 from YouTube API does NOT consume internal quota and persists red lock
+    sec.set("YOUTUBE_API_KEY", "AIzaSyFakeKeyReturning401")
+
+    def responder_401(_path: str, _headers: dict[str, str]) -> tuple[int, dict[str, Any]]:
+        return 401, {
+            "error": {
+                "code": 401,
+                "message": "API keys are not supported by this API.",
+                "details": [{"reason": "CREDENTIALS_MISSING"}],
+            }
+        }
+
+    with _LocalTestServer(responder_401) as srv:
+        import httpx
+        import videocreator.trends.youtube as yt_mod
+
+        orig_base = yt_mod.YOUTUBE_API_BASE
+        yt_mod.YOUTUBE_API_BASE = srv.base_url
+        try:
+            src = YouTubeTrendSource(paths, sec, http_client=httpx.Client(timeout=5.0))
+            with pytest.raises(RuntimeError) as exc_info:
+                src.fetch(WatchItem(id=1, source="youtube", kind="keyword", value="nhẫn bạc", enabled=True))
+            assert "HTTP 401" in str(exc_info.value)
+            assert "AIzaSy" in str(exc_info.value)
+            assert get_youtube_quota_used(paths.db_file) == 0
+        finally:
+            yt_mod.YOUTUBE_API_BASE = orig_base
+
+    statuses_after = evaluate_source_statuses(paths, sec, check_apify_live=False)
+    yt_after = next(s for s in statuses_after if s["name"] == "youtube")
+    assert yt_after["state"] == "locked"

@@ -82,9 +82,9 @@ export const SECRET_GUIDES: Record<string, SecretGuideMeta> = {
     formatExample: "AIzaSy...",
     steps: [
       "Đăng nhập Google Cloud Console → chọn hoặc tạo 1 Project mới (góc trên bên trái).",
-      "Tại trang YouTube Data API v3, bấm nút Enable (Bật API).",
+      "Tại trang YouTube Data API v3, bắt buộc bấm nút Enable (Bật API) cho Project đó.",
       "Vào menu APIs & Services → Credentials → bấm + Create Credentials → chọn API key.",
-      "Sao chép chuỗi bắt đầu bằng AIza... và dán vào ô bên trên rồi bấm Lưu.",
+      "Sao chép chuỗi bắt đầu bằng AIzaSy... dán vào ô bên trên rồi bấm Lưu (LƯU Ý: không dùng mã bắt đầu bằng 'AQ....' của Gemini Express hay mã 'GOCSPX-...' của OAuth vì YouTube sẽ báo lỗi 401).",
     ],
   },
   APIFY_API_TOKEN: {

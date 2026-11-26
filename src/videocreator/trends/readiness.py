@@ -34,7 +34,9 @@ from videocreator.trends.youtube import (
     VIDEOS_COST_UNITS,
     YOUTUBE_API_BASE,
     add_youtube_quota_used,
+    format_youtube_http_error,
     get_youtube_quota_used,
+    validate_youtube_api_key_format,
 )
 
 logger = logging.getLogger("videocreator.trends.readiness")
@@ -407,9 +409,11 @@ def evaluate_source_statuses(
         warning: str | None = None
 
         if name == "youtube":
-            if not secrets.has("YOUTUBE_API_KEY"):
+            yt_raw = secrets.get("YOUTUBE_API_KEY")
+            fmt_err = validate_youtube_api_key_format(yt_raw)
+            if fmt_err:
                 state = "locked"
-                reason = "Thiếu khóa YOUTUBE_API_KEY trong Cài đặt → Kho Khóa API."
+                reason = fmt_err
             else:
                 can_test = True
                 used = get_youtube_quota_used(paths.db_file)
@@ -556,13 +560,16 @@ def probe_source_connection(
     fp = _source_credential_fingerprint(paths, secrets, clean)
 
     if clean == "youtube":
-        api_key = secrets.get("YOUTUBE_API_KEY") or ""
-        if not api_key:
+        api_key = (secrets.get("YOUTUBE_API_KEY") or "").strip()
+        fmt_err = validate_youtube_api_key_format(api_key)
+        if fmt_err:
+            if api_key:
+                _save_connection_check(paths.db_file, clean, ok=False, message=fmt_err, fingerprint=fp, now_dt=now_dt)
             return {
                 "source": clean,
                 "ok": False,
                 "state": "locked",
-                "message": "Chưa cài YOUTUBE_API_KEY trong Cài đặt → Kho Khóa API.",
+                "message": fmt_err,
             }
         own = http_client is None
         client = http_client or httpx.Client(timeout=TEST_HTTP_TIMEOUT_S)
@@ -576,9 +583,8 @@ def probe_source_connection(
                 msg = "Kết nối YouTube Data API v3 thành công (tốn 1 unit)."
                 _save_connection_check(paths.db_file, clean, ok=True, message=msg, fingerprint=fp, now_dt=now_dt)
                 return {"source": clean, "ok": True, "state": "ready", "message": msg}
-            err_msg = _extract_api_error(resp)
-            lower = err_msg.lower()
-            if resp.status_code == 403 and "quota" in lower:
+            vi_msg, is_auth_err = format_youtube_http_error(resp)
+            if resp.status_code == 403 and not is_auth_err:
                 reopen = _next_utc_midnight_local_label(paths.db_file, now_dt)
                 return {
                     "source": clean,
@@ -586,9 +592,8 @@ def probe_source_connection(
                     "state": "temporarily_locked",
                     "message": f"YouTube báo hết quota hôm nay (mở lại lúc {reopen}).",
                 }
-            msg = f"Key YOUTUBE_API_KEY không hợp lệ hoặc chưa bật API ({resp.status_code}{': ' + err_msg if err_msg else ''})."
-            _save_connection_check(paths.db_file, clean, ok=False, message=msg, fingerprint=fp, now_dt=now_dt)
-            return {"source": clean, "ok": False, "state": "locked", "message": msg}
+            _save_connection_check(paths.db_file, clean, ok=False, message=vi_msg, fingerprint=fp, now_dt=now_dt)
+            return {"source": clean, "ok": False, "state": "locked", "message": vi_msg}
         except Exception as exc:
             return {
                 "source": clean,

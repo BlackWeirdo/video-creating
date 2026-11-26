@@ -142,13 +142,28 @@ export function classifyJobDisplay(job: JobRecord): JobDisplayInfo {
   if (job.status === "done") {
     const staleRunningStep =
       !job.step || job.step.startsWith("Đang khởi chạy") || job.step.startsWith("Đang ");
+    const stepClean = staleRunningStep ? "Hoàn tất" : job.step;
+    const combined = `${stepClean} ${job.log_tail || ""}`;
+    const hasSkippedOrError =
+      combined.includes("Nguồn lỗi/bỏ qua:") || combined.includes("bỏ qua ");
+    const zeroTrends = combined.includes("0 xu hướng");
+    if (hasSkippedOrError) {
+      return {
+        tone: zeroTrends ? "rose" : "amber",
+        badgeLabel: zeroTrends ? "⚠ Nguồn quét báo lỗi" : "⚠ Hoàn tất một phần",
+        isCancelled: false,
+        isActive: false,
+        canCancel: false,
+        stepText: stepClean,
+      };
+    }
     return {
       tone: "emerald",
       badgeLabel: "✓ Hoàn tất",
       isCancelled: false,
       isActive: false,
       canCancel: false,
-      stepText: staleRunningStep ? "Hoàn tất" : job.step,
+      stepText: stepClean,
     };
   }
   if (isCancelled) {

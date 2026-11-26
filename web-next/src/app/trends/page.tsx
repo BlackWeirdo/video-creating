@@ -115,8 +115,19 @@ export default function TrendsPage() {
     {
       onCompleted: (doneJob) => {
         const summary = doneJob.step || "Đã hoàn tất quét xu hướng.";
-        setMsg(summary);
-        toast.success(summary);
+        const tail = `${summary} ${doneJob.log_tail || ""}`;
+        if (tail.includes("Nguồn lỗi/bỏ qua:") || tail.includes("bỏ qua ")) {
+          if (tail.includes("0 xu hướng")) {
+            setErr(doneJob.log_tail || summary);
+            toast.error(summary);
+          } else {
+            setMsg(summary);
+            toast.warning(summary);
+          }
+        } else {
+          setMsg(summary);
+          toast.success(summary);
+        }
         void loadAll();
       },
       onFailed: (failedJob) => {

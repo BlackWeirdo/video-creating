@@ -170,6 +170,9 @@ export function JobProgressBanner({
 
   const info = job ? classifyJobDisplay(job) : null;
   const isDone = status === "done";
+  const isDoneWithWarning =
+    isDone && (info?.tone === "amber" || info?.tone === "rose");
+  const isDoneZeroFailure = isDone && info?.tone === "rose";
   const isCancelled = Boolean(info?.isCancelled);
   const isFailed = status === "failed" && !isCancelled;
   const canCancel = Boolean(
@@ -204,13 +207,15 @@ export function JobProgressBanner({
   return (
     <div
       className={`rounded-[13px] border px-4 py-3 text-[13px] space-y-2 ${
-        isFailed
+        isFailed || isDoneZeroFailure
           ? "bg-[var(--st-rose-bg)] border-[var(--st-rose-bd)] text-[var(--st-rose-tx)]"
-          : isCancelled
-            ? "bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--text-secondary)]"
-            : isDone
-              ? "bg-[var(--st-emerald-bg)] border-[var(--st-emerald-bd)] text-[var(--st-emerald-tx)]"
-              : "bg-[var(--bg-card)] border-[var(--c-bd)] text-[var(--text-primary)] shadow-[var(--shadow-sm)]"
+          : isDoneWithWarning
+            ? "bg-[var(--st-amber-bg)] border-[var(--st-amber-bd)] text-[var(--st-amber-tx)]"
+            : isCancelled
+              ? "bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--text-secondary)]"
+              : isDone
+                ? "bg-[var(--st-emerald-bg)] border-[var(--st-emerald-bd)] text-[var(--st-emerald-tx)]"
+                : "bg-[var(--bg-card)] border-[var(--c-bd)] text-[var(--text-primary)] shadow-[var(--shadow-sm)]"
       }`}
     >
       <span role="status" aria-live="polite" className="sr-only">
@@ -218,7 +223,7 @@ export function JobProgressBanner({
       </span>
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex flex-wrap items-center gap-2 font-semibold">
-          {isFailed ? (
+          {isFailed || isDoneWithWarning ? (
             <AlertCircle className="w-4 h-4 shrink-0" />
           ) : isCancelled ? (
             <Ban className="w-4 h-4 shrink-0" />
@@ -229,19 +234,23 @@ export function JobProgressBanner({
           )}
           <Badge
             tone={
-              isFailed
+              isFailed || isDoneZeroFailure
                 ? "rose"
-                : isCancelled
-                  ? "neutral"
-                  : isDone
-                    ? "emerald"
-                    : "cluster"
+                : isDoneWithWarning
+                  ? "amber"
+                  : isCancelled
+                    ? "neutral"
+                    : isDone
+                      ? "emerald"
+                      : "cluster"
             }
             className="tabular-nums"
           >
             {isCancelled
               ? "Đã hủy"
-              : `${STATUS_LABEL_VI[status] || status} • ${pct}%`}
+              : isDoneWithWarning && info
+                ? info.badgeLabel
+                : `${STATUS_LABEL_VI[status] || status} • ${pct}%`}
           </Badge>
           <span>
             {label ? `${label} • ` : ""}Tác vụ #{jobId} ({laneLabel})
@@ -287,13 +296,15 @@ export function JobProgressBanner({
       >
         <div
           className={`h-full transition-all duration-300 ${
-            isFailed
+            isFailed || isDoneZeroFailure
               ? "bg-rose-500"
-              : isCancelled
-                ? "bg-slate-400"
-                : isDone
-                  ? "bg-emerald-500"
-                  : "bg-[var(--c-solid)]"
+              : isDoneWithWarning
+                ? "bg-amber-500"
+                : isCancelled
+                  ? "bg-slate-400"
+                  : isDone
+                    ? "bg-emerald-500"
+                    : "bg-[var(--c-solid)]"
           }`}
           style={{ width: `${pct}%` }}
         />
