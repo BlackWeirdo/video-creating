@@ -14,6 +14,11 @@ from videocreator.db import get_conn, query_all, query_one, record_audit
 from videocreator.jobs import enqueue_job
 from videocreator.jsonutil import loads_or
 from videocreator.paths import AppPaths
+from videocreator.pipeline.asset_resolver import (
+    RESOLVE_ASSETS_JOB_KIND,
+    list_suggestion_asset_requests,
+    summarize_asset_requests_by_suggestion,
+)
 from videocreator.secrets_store import SecretsStore
 from videocreator.trends.analyse_queue import (
     enqueue_trend_analysis,
@@ -474,14 +479,45 @@ def api_v1_list_suggestions(
         params.append(status.strip())
     sql += " ORDER BY id DESC LIMIT 100"
     rows = query_all(paths.db_file, sql, params)
+    summaries = summarize_asset_requests_by_suggestion(
+        paths.db_file, [int(r["id"]) for r in rows]
+    )
     items = [
         {
             **r,
             "formula": loads_or(r.get("formula_json"), {}),
+            "asset_summary": summaries.get(int(r["id"])),
         }
         for r in rows
     ]
     return JSONResponse({"suggestions": items, "workspace_id": ws_id})
+
+
+@router.get("/suggestions/{suggestion_id}/assets")
+def api_v1_list_suggestion_assets(
+    request: Request,
+    suggestion_id: int,
+) -> JSONResponse:
+    paths: AppPaths = request.app.state.paths
+    sug_row = query_one(
+        paths.db_file,
+        "SELECT id, workspace_id FROM suggestions WHERE id = ?",
+        (suggestion_id,),
+    )
+    if sug_row is None:
+        raise HTTPException(status_code=404, detail=f"Suggestion #{suggestion_id} not found")
+    assets = list_suggestion_asset_requests(paths.db_file, suggestion_id)
+    summary = summarize_asset_requests_by_suggestion(paths.db_file, [suggestion_id]).get(
+        suggestion_id
+    ) or {"total": 0, "ready": 0, "generating": 0, "rejected": 0, "failed": 0}
+    return JSONResponse(
+        {
+            "suggestion_id": suggestion_id,
+            "workspace_id": int(sug_row.get("workspace_id") or 1),
+            "assets": assets,
+            "summary": summary,
+        }
+    )
 
 
 @router.post("/suggestions/{suggestion_id}/accept")
@@ -511,6 +547,7 @@ def api_v1_accept_suggestion(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    job_kind: str | None = None
     if job_id is not None:
         with get_conn(paths.db_file) as conn:
             conn.execute(
@@ -521,8 +558,16 @@ def api_v1_accept_suggestion(
                 "UPDATE videos SET workspace_id = ? WHERE suggestion_id = ?",
                 (ws_id, suggestion_id),
             )
+        jrow = query_one(paths.db_file, "SELECT kind FROM jobs WHERE id = ?", (int(job_id),))
+        job_kind = str(jrow["kind"]) if jrow and jrow.get("kind") else None
     return JSONResponse(
-        {"accepted": job_id is not None, "job_id": job_id, "suggestion_id": suggestion_id}
+        {
+            "accepted": job_id is not None,
+            "job_id": job_id,
+            "job_kind": job_kind,
+            "producing_assets": job_kind == RESOLVE_ASSETS_JOB_KIND,
+            "suggestion_id": suggestion_id,
+        }
     )
 
 

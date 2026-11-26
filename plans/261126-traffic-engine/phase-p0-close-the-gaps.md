@@ -41,7 +41,7 @@ Mục tiêu: một đề xuất xu hướng ở workspace `hybrid_remix` / `full
 
 **Nghiệm thu:** upload thật vào thư mục tạm, kiểm tra đường dẫn không thoát khỏi `media_dir`, từ chối phần mở rộng lạ.
 
-## WP-0.4 Asset Resolver v1 — nhịp thiếu hình → Muse
+## WP-0.4 Asset Resolver v1 — nhịp thiếu hình → Muse ✅
 
 **Ý tưởng:** đặt một bước giữa "nhận đề xuất" và "lập kịch bản". Với workspace `hybrid_remix`/`full_ai`, nếu kho shot của workspace không đủ cho các nhịp của công thức, sinh cảnh còn thiếu bằng Muse, chờ về đủ rồi mới lập kịch bản trên chính các shot đó.
 

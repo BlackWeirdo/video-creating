@@ -9,6 +9,12 @@ from videocreator.config import Settings, load_settings
 from videocreator.db import get_conn, query_all, query_one, record_audit
 from videocreator.jobs import enqueue_job
 from videocreator.paths import REPO_ROOT, AppPaths
+from videocreator.pipeline.asset_resolver import (
+    RESOLVE_ASSETS_JOB_KIND,
+    is_muse_gateway_online,
+    plan_missing_beats,
+    request_assets,
+)
 from videocreator.pipeline.plan_request import save_plan_request_params
 from videocreator.pipeline.render_inputs import pick_music_asset_record
 from videocreator.studio.api_agent import can_start_studio_editor
@@ -54,6 +60,7 @@ def _has_usable_shots(paths: AppPaths, workspace_id: int | None = None) -> bool:
             LEFT JOIN footage f ON s.footage_id = f.id
             LEFT JOIN assets a ON s.asset_id = a.id
             WHERE (f.path IS NOT NULL OR a.path IS NOT NULL)
+              AND COALESCE(json_extract(a.meta_json, '$.studio_backdrop'), 0) != 1
               AND COALESCE(f.workspace_id, a.workspace_id, 1) = ?
             LIMIT 20
             """,
@@ -67,7 +74,8 @@ def _has_usable_shots(paths: AppPaths, workspace_id: int | None = None) -> bool:
         FROM shots s
         LEFT JOIN footage f ON s.footage_id = f.id
         LEFT JOIN assets a ON s.asset_id = a.id
-        WHERE f.path IS NOT NULL OR a.path IS NOT NULL
+        WHERE (f.path IS NOT NULL OR a.path IS NOT NULL)
+          AND COALESCE(json_extract(a.meta_json, '$.studio_backdrop'), 0) != 1
         LIMIT 20
         """,
     )
@@ -135,7 +143,13 @@ def accept_suggestion(
     voice_lang, target_duration_s = _derive_voice_and_duration(cfg, trend_analysis)
 
     shots_ok = _has_usable_shots(paths, eff_ws_id)
-    if not shots_ok:
+    use_asset_resolver = False
+    if ws_policy in ("hybrid_remix", "full_ai"):
+        missing_beats = plan_missing_beats(paths, suggestion_id)
+        if missing_beats and is_muse_gateway_online(paths):
+            use_asset_resolver = True
+
+    if not shots_ok and not use_asset_resolver:
         if ws_policy in ("hybrid_remix", "full_ai"):
             from videocreator.pipeline.assembly import ensure_full_ai_canvas_shot
 
@@ -148,7 +162,12 @@ def accept_suggestion(
                 "hoặc chuyển Workspace sang chế độ Hybrid / Full AI."
             )
 
-    want_studio = auto_render and int(count) == 1 and effective_mode in ("studio_preferred", "studio_only")
+    want_studio = (
+        not use_asset_resolver
+        and auto_render
+        and int(count) == 1
+        and effective_mode in ("studio_preferred", "studio_only")
+    )
     studio_ready = False
     if want_studio:
         ed_ok, ed_reason = can_start_studio_editor(paths, cfg)
@@ -157,6 +176,11 @@ def accept_suggestion(
             reason = ed_reason if shots_ok else "Kho shot đang trống; hãy nạp footage trước."
             raise RuntimeError(f"Chế độ Studio bắt buộc nhưng chưa sẵn sàng: {reason}")
 
+    mode_label = (
+        "asset_resolver"
+        if use_asset_resolver
+        else ("studio" if studio_ready else "ffmpeg_enhanced")
+    )
     with get_conn(paths.db_file) as conn:
         cur = conn.execute(
             """
@@ -174,8 +198,33 @@ def accept_suggestion(
             action="suggestion.accepted",
             object_type="suggestion",
             object_id=suggestion_id,
-            detail=f"count={count}, auto_render={auto_render}, mode={'studio' if studio_ready else 'ffmpeg_enhanced'}",
+            detail=f"count={count}, auto_render={auto_render}, mode={mode_label}",
         )
+
+    if use_asset_resolver:
+        with get_conn(paths.db_file) as conn:
+            conn.execute(
+                "UPDATE suggestions SET workspace_id = ? WHERE id = ?",
+                (eff_ws_id, suggestion_id),
+            )
+        created_reqs = request_assets(
+            paths,
+            suggestion_id,
+            count=max(1, int(count)),
+            auto_render=auto_render,
+            voice_lang=voice_lang,
+            caption_lang=cfg.telegram.default_caption_lang,
+            target_duration_s=target_duration_s,
+            actor=actor,
+        )
+        if created_reqs > 0:
+            return enqueue_job(
+                paths.db_file,
+                RESOLVE_ASSETS_JOB_KIND,
+                ref_id=int(suggestion_id),
+                workspace_id=eff_ws_id,
+                dedupe_active=True,
+            )
 
     if want_studio and studio_ready:
         music_rec = pick_music_asset_record(

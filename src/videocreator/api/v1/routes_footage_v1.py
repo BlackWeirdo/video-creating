@@ -62,6 +62,20 @@ def serialize_footage_row(row: dict[str, Any], product_map: dict[int, str]) -> d
     }
 
 
+def _detect_shot_source_kind(row: dict[str, Any], tags: list[str]) -> str:
+    if row.get("footage_id") is not None:
+        return "footage"
+    meta = loads_or(row.get("asset_meta_json"), {})
+    if isinstance(meta, dict):
+        if meta.get("studio_backdrop"):
+            return "studio_backdrop"
+        if str(meta.get("source") or "") == "muse":
+            return "muse"
+    if "muse_video" in tags:
+        return "muse"
+    return "asset"
+
+
 def serialize_shot_row(row: dict[str, Any], pmap: dict[int, str]) -> dict[str, Any]:
     pids = parse_int_list(row.get("product_ids_json"))
     tags = parse_str_list(row.get("tags_json"))
@@ -78,6 +92,7 @@ def serialize_shot_row(row: dict[str, Any], pmap: dict[int, str]) -> dict[str, A
         "duration_s": round(float(row.get("end_s") or 0.0) - float(row.get("start_s") or 0.0), 2),
         "description": str(row.get("description") or ""),
         "tags": tags,
+        "source_kind": _detect_shot_source_kind(row, tags),
         "has_product": bool(row.get("has_product")),
         "product_ids": pids,
         "product_names": [pmap.get(pid, f"#{pid}") for pid in pids],
@@ -206,7 +221,7 @@ def api_v1_list_shots(
     pmap = product_name_map(paths.db_file, workspace_id=ws_id)
 
     sql = """
-        SELECT s.*, f.path AS footage_path, a.path AS asset_path,
+        SELECT s.*, f.path AS footage_path, a.path AS asset_path, a.meta_json AS asset_meta_json,
                COALESCE(f.workspace_id, a.workspace_id, 1) AS ws_id
         FROM shots s
         LEFT JOIN footage f ON s.footage_id = f.id
@@ -240,7 +255,7 @@ def api_v1_update_shot(
     row = query_one(
         paths.db_file,
         """
-        SELECT s.*, f.path AS footage_path, a.path AS asset_path,
+        SELECT s.*, f.path AS footage_path, a.path AS asset_path, a.meta_json AS asset_meta_json,
                COALESCE(f.workspace_id, a.workspace_id, 1) AS ws_id
         FROM shots s
         LEFT JOIN footage f ON s.footage_id = f.id
@@ -310,7 +325,7 @@ def api_v1_update_shot(
     updated = query_one(
         paths.db_file,
         """
-        SELECT s.*, f.path AS footage_path, a.path AS asset_path,
+        SELECT s.*, f.path AS footage_path, a.path AS asset_path, a.meta_json AS asset_meta_json,
                COALESCE(f.workspace_id, a.workspace_id, 1) AS ws_id
         FROM shots s
         LEFT JOIN footage f ON s.footage_id = f.id

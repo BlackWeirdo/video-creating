@@ -1226,6 +1226,14 @@
   {
     "kind": "http",
     "methods": [
+      "GET"
+    ],
+    "path": "/api/v1/suggestions/{suggestion_id}/assets",
+    "module": "videocreator.api.v1.routes_trends_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
       "POST"
     ],
     "path": "/api/v1/suggestions/{suggestion_id}/accept",

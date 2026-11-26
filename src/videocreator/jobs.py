@@ -155,6 +155,7 @@ USER_FACING_KINDS = frozenset(
         "workflow_run",
         "muse_storyboard_assemble",
         "batch_run",
+        "resolve_assets",
     }
 )
 

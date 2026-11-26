@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from videocreator.db import get_conn, query_one, record_audit
+from videocreator.jsonutil import loads_or
 from videocreator.muse_gateway.errors import MuseInputError
 from videocreator.paths import AppPaths
 from videocreator.pipeline.ffmpeg import run_ffmpeg
@@ -148,11 +149,15 @@ def resolve_task_refs_to_data_urls(
                 raise MuseInputError(f"Ảnh AI #{iid} không tồn tại")
             out.append(_file_to_data_url(resolve_within(paths.media_dir, rel)))
         elif rtype == "product":
-            pid = int(ref.get("id") or 0)
-            row = query_one(paths.db_file, "SELECT photo_path FROM products WHERE id = ?", (pid,))
-            rel = str((row or {}).get("photo_path") or "")
+            rel = str(ref.get("path") or "").strip()
             if not rel:
-                raise MuseInputError(f"Sản phẩm #{pid} chưa có ảnh")
+                pid = int(ref.get("id") or 0)
+                row = query_one(paths.db_file, "SELECT images_json FROM products WHERE id = ?", (pid,))
+                imgs = loads_or((row or {}).get("images_json"), [])
+                if isinstance(imgs, list) and imgs:
+                    rel = str(imgs[0] or "").strip()
+                if not rel:
+                    raise MuseInputError(f"Sản phẩm #{pid} chưa có ảnh")
             out.append(_file_to_data_url(resolve_within(paths.media_dir, rel)))
         elif rtype == "upload":
             uid = str(ref.get("upload_id") or "").strip()

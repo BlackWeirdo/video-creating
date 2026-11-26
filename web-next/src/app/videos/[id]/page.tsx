@@ -75,7 +75,18 @@ interface StylePreset {
 interface ShotInfo {
   id: number;
   description: string;
+  source_kind?: "footage" | "muse" | "studio_backdrop" | "asset" | string;
 }
+
+const SHOT_SOURCE_META: Record<
+  string,
+  { label: string; tone: "emerald" | "sky" | "amber" | "neutral" }
+> = {
+  footage: { label: "Footage thật", tone: "emerald" },
+  muse: { label: "Muse AI", tone: "sky" },
+  studio_backdrop: { label: "Nền Studio", tone: "amber" },
+  asset: { label: "Kho tư liệu", tone: "neutral" },
+};
 
 const VIDEO_STATUS_LABELS: Record<string, string> = {
   planned: "Đã lên kịch bản",
@@ -95,6 +106,7 @@ export default function VideoDetailPage() {
   const [video, setVideo] = useState<VideoDetail | null>(null);
   const [styles, setStyles] = useState<StylePreset[]>([]);
   const [shotDescMap, setShotDescMap] = useState<Record<number, string>>({});
+  const [shotSourceMap, setShotSourceMap] = useState<Record<number, string>>({});
   const [title, setTitle] = useState("");
   const [shots, setShots] = useState<
     Array<{ shot_id: number; start_s: number; duration_s: number; text: string }>
@@ -136,10 +148,13 @@ export default function VideoDetailPage() {
         setVideo(v);
         setStyles(stList);
         const descMap: Record<number, string> = {};
+        const srcMap: Record<number, string> = {};
         for (const s of shotList) {
           descMap[s.id] = s.description || "";
+          srcMap[s.id] = s.source_kind || "asset";
         }
         setShotDescMap(descMap);
+        setShotSourceMap(srcMap);
         setTitle(v.plan?.title || "");
         setShots(v.plan?.shots || []);
         setStyleId(v.style_preset || "tiktok_karaoke");
@@ -330,6 +345,7 @@ export default function VideoDetailPage() {
       />
 
       {shots.some((s) => {
+        if (shotSourceMap[s.shot_id] === "studio_backdrop") return true;
         const d = (shotDescMap[s.shot_id] || "").toLowerCase();
         return d.includes("canvas") || d.includes("chưa có footage");
       }) && (
@@ -414,18 +430,27 @@ export default function VideoDetailPage() {
             </SectionHeading>
             {shots.map((shot, idx) => {
               const budget = video.syllable_budget?.[idx];
+              const srcKey = shotSourceMap[shot.shot_id];
+              const srcMeta = srcKey ? SHOT_SOURCE_META[srcKey] : null;
               return (
                 <div
                   key={idx}
                   className="rounded-[11px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 space-y-2"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
-                    <strong className="text-[var(--text-primary)] tabular-nums">
-                      Cảnh #{idx + 1} (Shot #{shot.shot_id} • {shot.duration_s}s)
-                      {shotDescMap[shot.shot_id]
-                        ? ` — ${shotDescMap[shot.shot_id]}`
-                        : ""}
-                    </strong>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <strong className="text-[var(--text-primary)] tabular-nums">
+                        Cảnh #{idx + 1} (Shot #{shot.shot_id} • {shot.duration_s}s)
+                        {shotDescMap[shot.shot_id]
+                          ? ` — ${shotDescMap[shot.shot_id]}`
+                          : ""}
+                      </strong>
+                      {srcMeta && (
+                        <Badge tone={srcMeta.tone} className="text-[11px]">
+                          {srcMeta.label}
+                        </Badge>
+                      )}
+                    </div>
                     <div className="flex items-center gap-2">
                       {budget && (
                         <Badge

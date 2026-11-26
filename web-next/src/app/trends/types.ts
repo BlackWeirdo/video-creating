@@ -222,9 +222,35 @@ export interface RetryFailedTrendsResponse {
   queued_count: number;
 }
 
+export interface SuggestionAssetSummary {
+  total: number;
+  ready: number;
+  generating: number;
+  rejected: number;
+  failed: number;
+}
+
+export interface SuggestionAssetRequest {
+  id: number;
+  workspace_id: number;
+  suggestion_id: number;
+  beat_idx: number;
+  role: string;
+  prompt: string;
+  product_id: number | null;
+  muse_task_id: number | null;
+  shot_id: number | null;
+  status: "pending" | "generating" | "ready" | "rejected" | "failed" | string;
+  attempts: number;
+  error: string | null;
+  created_at: string;
+  media_url: string | null;
+}
+
 export interface SuggestionItem {
   id: number;
   text: string;
   status: string;
   formula: Record<string, unknown>;
+  asset_summary?: SuggestionAssetSummary | null;
 }

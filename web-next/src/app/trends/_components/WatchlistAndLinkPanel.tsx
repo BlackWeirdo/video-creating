@@ -175,16 +175,21 @@ export function WatchlistAndLinkPanel({
   const handleSuggestion = async (id: number, action: "accept" | "dismiss") => {
     onError("");
     try {
-      await apiFetch(`/api/v1/suggestions/${id}/${action}`, {
-        method: "POST",
-        body:
-          action === "accept"
-            ? JSON.stringify({ workspace_id: workspaceId })
-            : undefined,
-      });
+      const res = await apiFetch<{ producing_assets?: boolean }>(
+        `/api/v1/suggestions/${id}/${action}`,
+        {
+          method: "POST",
+          body:
+            action === "accept"
+              ? JSON.stringify({ workspace_id: workspaceId })
+              : undefined,
+        }
+      );
       const m =
         action === "accept"
-          ? `Đã nhận đề xuất #${id} — AI đang viết kịch bản chi tiết (xem tại mục Kịch bản & Sản xuất).`
+          ? res.producing_assets
+            ? `Đã nhận đề xuất #${id} — Muse AI đang tự sinh các cảnh còn thiếu trước khi lên kịch bản.`
+            : `Đã nhận đề xuất #${id} — AI đang viết kịch bản chi tiết (xem tại mục Kịch bản & Sản xuất).`
           : `Đã bỏ qua đề xuất #${id}.`;
       onMessage(m);
       toast.success(m);

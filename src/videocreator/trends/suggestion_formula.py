@@ -11,6 +11,8 @@ from videocreator.jsonutil import loads_or
 ANALYSIS_KEYS: tuple[str, ...] = (
     "hook",
     "structure",
+    "beats",
+    "look",
     "cut_pace_s",
     "text_style",
     "music_mood",

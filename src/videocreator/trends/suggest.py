@@ -46,11 +46,12 @@ class SuggestionsBatchSchema(BaseModel):
 
 def summarize_shot_library(db_file: Path, workspace_id: int | None = None) -> dict[str, Any]:
     """Summarizes available shots (of one workspace when `workspace_id` is set) by tag, product presence, and IDs."""
-    ws_filter = ""
-    params: tuple[Any, ...] = ()
+    clauses = ["COALESCE(json_extract(a.meta_json, '$.studio_backdrop'), 0) != 1"]
+    params: list[Any] = []
     if workspace_id is not None and int(workspace_id) > 0:
-        ws_filter = "WHERE COALESCE(f.workspace_id, a.workspace_id, 1) = ?"
-        params = (int(workspace_id),)
+        clauses.append("COALESCE(f.workspace_id, a.workspace_id, 1) = ?")
+        params.append(int(workspace_id))
+    ws_filter = "WHERE " + " AND ".join(clauses)
     rows = query_all(
         db_file,
         f"""

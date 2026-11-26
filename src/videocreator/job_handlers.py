@@ -9,6 +9,10 @@ from videocreator.muse_gateway.storyboard import (
     run_storyboard_assemble_job,
 )
 from videocreator.paths import AppPaths
+from videocreator.pipeline.asset_resolver import (
+    RESOLVE_ASSETS_JOB_KIND,
+    run_resolve_assets_job,
+)
 from videocreator.pipeline.broll_suggest import BROLL_SUGGEST_JOB_KIND, run_broll_suggest_job
 from videocreator.pipeline.batch_studio import run_batch_run_job
 from videocreator.pipeline.describe import run_describe_footage
@@ -44,6 +48,10 @@ def register_job_handlers(job_registry: JobRegistry, paths: AppPaths) -> None:
     job_registry.register(
         "plan",
         lambda ref_id: run_plan_footage(paths, int(ref_id or 0)),
+    )
+    job_registry.register(
+        RESOLVE_ASSETS_JOB_KIND,
+        lambda ref_id: run_resolve_assets_job(paths, int(ref_id or 0)),
     )
     job_registry.register(
         "replan",

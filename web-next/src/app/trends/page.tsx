@@ -180,18 +180,21 @@ export default function TrendsPage() {
     (t) => (t.analysis_status || "").toLowerCase() === "failed" && !t.analysis
   ).length;
 
-  // Auto-refresh while any trend item is queued or running AI analysis so results appear live
+  // Auto-refresh while any trend item is queued/running AI analysis or any accepted suggestion is generating Muse scenes
   const hasActiveAnalysis = trends.some(
     (t) => t.analysis_status === "queued" || t.analysis_status === "running"
   );
+  const hasActiveAssetGen = suggestions.some(
+    (s) => (s.asset_summary?.generating ?? 0) > 0
+  );
   useEffect(() => {
-    if (!hasActiveAnalysis) return;
+    if (!hasActiveAnalysis && !hasActiveAssetGen) return;
     const timer = window.setInterval(() => {
       skipWatchlistRef.current = true;
       void loadAll();
     }, 3500);
     return () => window.clearInterval(timer);
-  }, [hasActiveAnalysis, loadAll]);
+  }, [hasActiveAnalysis, hasActiveAssetGen, loadAll]);
 
   const triggerScan = async () => {
     if (scanDisabled) return;

@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from videocreator.config import load_settings
 from videocreator.db import get_conn, query_one
+from videocreator.jsonutil import loads_or
 from videocreator.muse_gateway.client import MuseGatewayClient
 from videocreator.muse_gateway.store import (
     ACTIVE_MUSE_TASK_STATUSES,
@@ -51,9 +52,10 @@ def run_muse_video_node(
             if ch and (ch.get("cutout_image_path") or ch.get("ref_image_path")):
                 refs.append({"type": "character", "id": cid})
     for pid in prod_ids[:2]:
-        pr = query_one(st.paths.db_file, "SELECT photo_path FROM products WHERE id = ?", (pid,))
-        if pr and pr.get("photo_path"):
-            refs.append({"type": "product", "id": pid})
+        pr = query_one(st.paths.db_file, "SELECT images_json FROM products WHERE id = ?", (pid,))
+        imgs = loads_or((pr or {}).get("images_json"), [])
+        if isinstance(imgs, list) and imgs and str(imgs[0] or "").strip():
+            refs.append({"type": "product", "id": pid, "path": str(imgs[0]).strip()})
 
     existing = [
         t
