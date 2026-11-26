@@ -1,10 +1,29 @@
 "use client";
 
-import React, { useState } from "react";
-import { CheckCircle2, Eye, EyeOff, KeyRound, Plus, Save, Trash2 } from "lucide-react";
+import React, { useMemo, useState } from "react";
+import {
+  BookOpen,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  HelpCircle,
+  KeyRound,
+  Plus,
+  Save,
+  Search,
+  Trash2,
+} from "lucide-react";
 import { toast } from "sonner";
 import { apiFetch } from "@/lib/api";
 import { PooledKeyRow, SecretMeta } from "@/app/settings/types";
+import {
+  SECRET_GROUPS,
+  SecretGroupId,
+  getSecretGuide,
+} from "@/app/settings/secret-guides";
 import {
   AnthropicConfigCard,
   ClaudeProviderMode,
@@ -46,6 +65,9 @@ export function AiKeysPoolTab({
 }) {
   const [secretInputs, setSecretInputs] = useState<Record<string, string>>({});
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
+  const [openGuides, setOpenGuides] = useState<Record<string, boolean>>({});
+  const [expandAllGuides, setExpandAllGuides] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
   const [secretsSavedNotice, setSecretsSavedNotice] = useState("");
   const [savingSecrets, setSavingSecrets] = useState(false);
 
@@ -118,6 +140,11 @@ export function AiKeysPoolTab({
     }
   };
 
+  const pendingSecretCount = useMemo(
+    () => Object.values(secretInputs).filter((v) => v.trim().length > 0).length,
+    [secretInputs]
+  );
+
   const saveSecrets = async (e: React.FormEvent) => {
     e.preventDefault();
     onError?.("");
@@ -177,11 +204,49 @@ export function AiKeysPoolTab({
   };
 
   // Show Anthropic keys in the dedicated card above so the user always sees mode + URL + key together
-  const otherSecrets = secrets.filter(
-    (s) =>
-      s.name !== "ANTHROPIC_API_KEY" &&
-      s.name !== "ANTHROPIC_THIRD_PARTY_API_KEY"
+  const otherSecrets = useMemo(
+    () =>
+      secrets.filter(
+        (s) =>
+          s.name !== "ANTHROPIC_API_KEY" &&
+          s.name !== "ANTHROPIC_THIRD_PARTY_API_KEY"
+      ),
+    [secrets]
   );
+
+  const groupedSecrets = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const byGroup: Record<SecretGroupId, SecretMeta[]> = {
+      trends: [],
+      ai: [],
+      publishing: [],
+      muse: [],
+      ops: [],
+    };
+    for (const item of otherSecrets) {
+      const guide = getSecretGuide(item.name, item.label);
+      if (q) {
+        const hay =
+          `${item.name} ${item.label} ${guide.title} ${guide.purpose} ${guide.steps.join(" ")}`.toLowerCase();
+        if (!hay.includes(q)) continue;
+      }
+      byGroup[guide.group].push(item);
+    }
+    return SECRET_GROUPS.map((g) => ({
+      ...g,
+      items: byGroup[g.id],
+    })).filter((g) => g.items.length > 0);
+  }, [otherSecrets, searchQuery]);
+
+  const toggleAllGuides = () => {
+    const next = !expandAllGuides;
+    setExpandAllGuides(next);
+    const map: Record<string, boolean> = {};
+    for (const s of otherSecrets) {
+      map[s.name] = next;
+    }
+    setOpenGuides(map);
+  };
 
   return (
     <div className="space-y-4">
@@ -209,63 +274,221 @@ export function AiKeysPoolTab({
 
       <Card tinted>
         <form onSubmit={saveSecrets} className="space-y-4">
-          <SectionHeading>
-            <KeyRound className="w-4 h-4 text-[var(--c-icon)]" /> Kho Khóa API
-            Khác (Mã hóa Windows DPAPI)
-          </SectionHeading>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <SectionHeading className="mb-0">
+                <KeyRound className="w-4 h-4 text-[var(--c-icon)]" /> Kho Khóa
+                API Khác &amp; Hướng Dẫn Lấy Khóa (Mã hóa Windows DPAPI)
+              </SectionHeading>
+              <p className="text-[12.5px] text-[var(--text-muted)]">
+                Bạn <strong>không cần nhập tất cả</strong> — chỉ cần cài những
+                nhóm tính năng mình sử dụng. Bấm{" "}
+                <strong>&ldquo;Cách lấy khóa&rdquo;</strong> ở từng ô để xem
+                hướng dẫn từng bước và mở thẳng trang đăng ký.
+              </p>
+            </div>
 
-          <div className="grid md:grid-cols-2 gap-3.5">
-            {otherSecrets.map((item) => {
-              const isVis = Boolean(revealed[item.name]);
-              return (
-                <div key={item.name}>
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <FieldLabel htmlFor={`sec-${item.name}`} className="mb-0">
-                      {item.name}
-                    </FieldLabel>
-                    <Badge tone={item.configured ? "emerald" : "neutral"}>
-                      {item.configured ? "✓ Đã cấu hình" : "Chưa đặt"}
-                    </Badge>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative w-56">
+                <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <TextInput
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Tìm khóa hoặc nền tảng..."
+                  className="pl-8 min-h-[34px] py-1 text-[12.5px]"
+                />
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={toggleAllGuides}
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                {expandAllGuides ? "Thu gọn hướng dẫn" : "Mở tất cả hướng dẫn"}
+              </Button>
+            </div>
+          </div>
+
+          <div className="space-y-5">
+            {groupedSecrets.length === 0 ? (
+              <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-5 text-center text-[13px] text-[var(--text-muted)]">
+                Không tìm thấy khóa API nào khớp với &ldquo;{searchQuery}&rdquo;.
+              </div>
+            ) : (
+              groupedSecrets.map((group) => {
+                const configuredInGroup = group.items.filter(
+                  (i) => i.configured
+                ).length;
+                return (
+                  <div
+                    key={group.id}
+                    className="space-y-3 rounded-[12px] border border-[var(--border-subtle)] bg-[var(--bg-card)]/70 p-3.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-[13.5px] font-bold text-[var(--text-primary)]">
+                            {group.title}
+                          </h3>
+                          <Badge tone={group.badgeTone} className="text-[11px]">
+                            {group.badgeText}
+                          </Badge>
+                          <Badge
+                            tone={configuredInGroup > 0 ? "emerald" : "neutral"}
+                            className="text-[11px] tabular-nums"
+                          >
+                            {configuredInGroup}/{group.items.length} đã cấu hình
+                          </Badge>
+                        </div>
+                        <p className="text-[12px] text-[var(--text-muted)] mt-0.5">
+                          {group.subtitle}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid md:grid-cols-2 gap-3.5">
+                      {group.items.map((item) => {
+                        const isVis = Boolean(revealed[item.name]);
+                        const guide = getSecretGuide(item.name, item.label);
+                        const guideOpen = Boolean(openGuides[item.name]);
+                        return (
+                          <div
+                            key={item.name}
+                            className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/65 p-3 space-y-2 flex flex-col justify-between"
+                          >
+                            <div className="space-y-1.5">
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <FieldLabel
+                                    htmlFor={`sec-${item.name}`}
+                                    className="mb-0 text-[13px] font-bold text-[var(--text-primary)]"
+                                  >
+                                    {guide.title}
+                                  </FieldLabel>
+                                  <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                                    <code className="text-[11px] px-1.5 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--text-muted)]">
+                                      {item.name}
+                                    </code>
+                                    <Badge
+                                      tone={guide.costTone}
+                                      className="text-[10.5px] px-2 py-0"
+                                    >
+                                      {guide.costLabel}
+                                    </Badge>
+                                  </div>
+                                </div>
+                                <Badge
+                                  tone={item.configured ? "emerald" : "neutral"}
+                                >
+                                  {item.configured ? "✓ Đã cấu hình" : "Chưa đặt"}
+                                </Badge>
+                              </div>
+
+                              <p className="text-[12px] text-[var(--text-secondary)] leading-relaxed">
+                                {guide.purpose}
+                              </p>
+
+                              <div className="relative">
+                                <TextInput
+                                  id={`sec-${item.name}`}
+                                  type={isVis ? "text" : "password"}
+                                  placeholder={
+                                    item.configured
+                                      ? "Đã lưu trên máy — để trống nếu giữ nguyên"
+                                      : guide.formatExample
+                                        ? `VD: ${guide.formatExample}`
+                                        : item.label
+                                  }
+                                  value={secretInputs[item.name] || ""}
+                                  onChange={(e) =>
+                                    setSecretInputs((prev) => ({
+                                      ...prev,
+                                      [item.name]: e.target.value,
+                                    }))
+                                  }
+                                  className="pr-10"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setRevealed((prev) => ({
+                                      ...prev,
+                                      [item.name]: !prev[item.name],
+                                    }))
+                                  }
+                                  aria-label={
+                                    isVis
+                                      ? `Ẩn ${item.name}`
+                                      : `Hiện ${item.name}`
+                                  }
+                                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                                >
+                                  {isVis ? (
+                                    <EyeOff className="w-4 h-4" />
+                                  ) : (
+                                    <Eye className="w-4 h-4" />
+                                  )}
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="space-y-2 pt-0.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setOpenGuides((prev) => ({
+                                      ...prev,
+                                      [item.name]: !prev[item.name],
+                                    }))
+                                  }
+                                  aria-expanded={guideOpen}
+                                  className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--c-tx)] hover:underline cursor-pointer"
+                                >
+                                  <HelpCircle className="w-3.5 h-3.5" />
+                                  <span>Cách lấy khóa</span>
+                                  {guideOpen ? (
+                                    <ChevronUp className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <ChevronDown className="w-3.5 h-3.5" />
+                                  )}
+                                </button>
+
+                                {guide.portalUrl && (
+                                  <a
+                                    href={guide.portalUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--c-tx)] hover:underline"
+                                  >
+                                    <span>
+                                      {guide.portalLabel || "Mở trang lấy khóa"}
+                                    </span>
+                                    <ExternalLink className="w-3 h-3" />
+                                  </a>
+                                )}
+                              </div>
+
+                              {guideOpen && (
+                                <ol className="list-decimal pl-5 space-y-1 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-2 text-[12px] text-[var(--text-secondary)]">
+                                  {guide.steps.map((st, idx) => (
+                                    <li key={idx} className="leading-relaxed">
+                                      {st}
+                                    </li>
+                                  ))}
+                                </ol>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <div className="relative">
-                    <TextInput
-                      id={`sec-${item.name}`}
-                      type={isVis ? "text" : "password"}
-                      placeholder={
-                        item.configured
-                          ? `Đã lưu — để trống nếu giữ nguyên (${item.label})`
-                          : item.label
-                      }
-                      value={secretInputs[item.name] || ""}
-                      onChange={(e) =>
-                        setSecretInputs((prev) => ({
-                          ...prev,
-                          [item.name]: e.target.value,
-                        }))
-                      }
-                      className="pr-10"
-                    />
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setRevealed((prev) => ({
-                          ...prev,
-                          [item.name]: !prev[item.name],
-                        }))
-                      }
-                      aria-label={isVis ? `Ẩn ${item.name}` : `Hiện ${item.name}`}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-                    >
-                      {isVis ? (
-                        <EyeOff className="w-4 h-4" />
-                      ) : (
-                        <Eye className="w-4 h-4" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
 
           {secretsSavedNotice && (
@@ -278,10 +501,22 @@ export function AiKeysPoolTab({
             </div>
           )}
 
-          <Button type="submit" disabled={savingSecrets}>
-            <Save className="w-4 h-4" />{" "}
-            {savingSecrets ? "Đang lưu..." : "Lưu Khóa API Mới"}
-          </Button>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="submit" disabled={savingSecrets}>
+              <Save className="w-4 h-4" />{" "}
+              {savingSecrets
+                ? "Đang lưu..."
+                : pendingSecretCount > 0
+                  ? `Lưu ${pendingSecretCount} Khóa API Mới`
+                  : "Lưu Khóa API Mới"}
+            </Button>
+            {pendingSecretCount > 0 && (
+              <span className="text-[12px] text-[var(--c-tx)] font-medium">
+                Đang có {pendingSecretCount} khóa chưa lưu — bấm nút để mã hóa
+                xuống máy.
+              </span>
+            )}
+          </div>
         </form>
       </Card>
 

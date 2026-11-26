@@ -3,9 +3,13 @@
 import React, { useState } from "react";
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  ExternalLink,
   Eye,
   EyeOff,
   Globe,
+  HelpCircle,
   Loader2,
   PlugZap,
   Save,
@@ -74,6 +78,7 @@ export function AnthropicConfigCard({
   compact?: boolean;
 }) {
   const [revealKey, setRevealKey] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
   const [probing, setProbing] = useState(false);
   const [probeRes, setProbeRes] = useState<ClaudeProbeResponse | null>(null);
 
@@ -364,6 +369,79 @@ export function AnthropicConfigCard({
             </div>
           </div>
         )}
+
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+        <button
+          type="button"
+          onClick={() => setShowGuide((v) => !v)}
+          aria-expanded={showGuide}
+          className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--c-tx)] hover:underline cursor-pointer"
+        >
+          <HelpCircle className="w-3.5 h-3.5" />
+          <span>
+            {isOfficial
+              ? "Cách lấy khóa Anthropic chính hãng"
+              : "Cách lấy Base URL & khóa từ bên thứ 3"}
+          </span>
+          {showGuide ? (
+            <ChevronUp className="w-3.5 h-3.5" />
+          ) : (
+            <ChevronDown className="w-3.5 h-3.5" />
+          )}
+        </button>
+
+        {isOfficial && (
+          <a
+            href="https://console.anthropic.com/settings/keys"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--c-tx)] hover:underline"
+          >
+            <span>Mở Anthropic Console</span>
+            <ExternalLink className="w-3 h-3" />
+          </a>
+        )}
+      </div>
+
+      {showGuide && (
+        <ol className="list-decimal pl-5 space-y-1 rounded-[9px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-[12px] text-[var(--text-secondary)]">
+          {isOfficial ? (
+            <>
+              <li>
+                Truy cập <strong>console.anthropic.com</strong>, đăng nhập và nạp
+                tối thiểu $5 credit ở mục <strong>Billing</strong>.
+              </li>
+              <li>
+                Vào mục <strong>API Keys</strong> → bấm{" "}
+                <strong>+ Create Key</strong>, đặt tên gợi nhớ.
+              </li>
+              <li>
+                Sao chép ngay chuỗi bắt đầu bằng <code>sk-ant-api03-...</code>{" "}
+                (chỉ hiển thị 1 lần) rồi dán vào ô trên và bấm{" "}
+                <strong>Lưu</strong>.
+              </li>
+            </>
+          ) : (
+            <>
+              <li>
+                Mua gói / nạp số dư tại nhà cung cấp proxy tương thích Anthropic
+                API (VD: ShopDonk, proxy nội bộ, reseller).
+              </li>
+              <li>
+                Lấy đúng <strong>Base URL</strong> do nhà cung cấp gửi (phải bắt
+                đầu bằng <code>https://</code>, thường kết thúc bằng{" "}
+                <code>/v1</code>) và dán vào ô <strong>Base URL bên thứ 3</strong>.
+              </li>
+              <li>
+                Tạo / sao chép API Key trên trang quản trị của nhà cung cấp đó,
+                dán vào ô <strong>Khóa API bên thứ 3</strong>, kiểm tra lại tên
+                model nếu họ dùng mã khác, rồi bấm <strong>Lưu</strong> và{" "}
+                <strong>Kiểm tra kết nối Claude</strong>.
+              </li>
+            </>
+          )}
+        </ol>
+      )}
 
       {probeRes && (
         <div
