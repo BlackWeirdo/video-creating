@@ -9,6 +9,7 @@ import {
   Languages,
   Layers,
   LayoutDashboard,
+  LifeBuoy,
   LucideIcon,
   Mic,
   Newspaper,
@@ -70,6 +71,15 @@ export const WELCOME_NAV_ITEM: NavItemConfig = {
   clusterId: "produce",
   clusterLabel: "Thiết lập ban đầu",
   keywords: "welcome wizard huong dan thiet lap ban dau",
+};
+
+export const GUIDE_NAV_ITEM: NavItemConfig = {
+  href: "/guide",
+  label: "Hướng dẫn sử dụng",
+  icon: LifeBuoy,
+  clusterId: "produce",
+  clusterLabel: "Trợ giúp",
+  keywords: "huong dan su dung tro giup guide help lo trinh bat dau cach dung",
 };
 
 export const NAV_CLUSTERS: NavClusterConfig[] = [
@@ -249,6 +259,7 @@ export const ALL_NAV_ITEMS: NavItemConfig[] = [
   ...NAV_CLUSTERS.flatMap((c) => c.items),
   SETTINGS_NAV_ITEM,
   WELCOME_NAV_ITEM,
+  GUIDE_NAV_ITEM,
 ];
 
 export function isRouteActive(pathname: string, itemHref: string): boolean {

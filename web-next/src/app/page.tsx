@@ -22,6 +22,7 @@ import { useQueueSnapshot } from "@/hooks/useQueueSnapshot";
 import type { MuseStatus } from "@/app/muse/types";
 import { NAV_CLUSTERS } from "@/config/navigation";
 import { PageHeader } from "@/components/vc/PageHeader";
+import { GettingStartedRoadmap } from "@/components/vc/GettingStartedRoadmap";
 import { PolicyBadge } from "@/components/vc/PolicyBadge";
 import { EmptyState, StatCard } from "@/components/vc/StatCard";
 import { Card, CardTitleRow, SectionHeading } from "@/components/ui/card";
@@ -136,6 +137,9 @@ export default function DashboardPage() {
           {error}
         </div>
       )}
+
+      {/* Auto-ticking Getting Started Roadmap */}
+      <GettingStartedRoadmap mode="dashboard" />
 
       {/* 4 Core KPI StatCards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

@@ -32,6 +32,10 @@ export function BackupRestoreTab({
   const handleExport = async () => {
     onError("");
     onMessage("");
+    if (backupPassword.length < 8) {
+      onError("Mật khẩu mã hóa tệp .vcx cần có tối thiểu 8 ký tự.");
+      return;
+    }
     try {
       const blob = await apiFetchBlob("/api/v1/backup/export", {
         method: "POST",
@@ -52,7 +56,7 @@ export function BackupRestoreTab({
       onError(
         err instanceof Error
           ? err.message
-          : "Xuất sao lưu thất bại (kiểm tra mật khẩu từ 4 ký tự trở lên)."
+          : "Xuất sao lưu thất bại (kiểm tra mật khẩu từ 8 ký tự trở lên)."
       );
     }
   };
@@ -126,7 +130,7 @@ export function BackupRestoreTab({
           </div>
           <div>
             <FieldLabel htmlFor="bk-export-pw">
-              Mật khẩu mã hóa (tối thiểu 4 ký tự)
+              Mật khẩu mã hóa (tối thiểu 8 ký tự)
             </FieldLabel>
             <TextInput
               id="bk-export-pw"

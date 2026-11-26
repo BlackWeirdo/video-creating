@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
@@ -21,6 +21,7 @@ from videocreator.onboarding import (
     reset_onboarding,
 )
 from videocreator.paths import AppPaths
+from videocreator.services.guide_progress import get_guide_progress
 from videocreator.transfer import (
     MIN_VCX_PASSWORD_LEN,
     ExportPasswordError,
@@ -82,6 +83,21 @@ async def api_v1_onboarding_reset(request: Request) -> JSONResponse:
     return JSONResponse(
         reset_onboarding(paths, secrets_store=request.app.state.secrets)
     )
+
+
+@router.get("/guide/progress")
+async def api_v1_guide_progress(
+    request: Request,
+    workspace_id: int | None = Query(default=None),
+) -> JSONResponse:
+    paths: AppPaths = request.app.state.paths
+    data = await asyncio.to_thread(
+        get_guide_progress,
+        paths,
+        workspace_id=workspace_id,
+        secrets_store=request.app.state.secrets,
+    )
+    return JSONResponse(data)
 
 
 @router.get("/backup/summary")

@@ -59,6 +59,64 @@ export function ModalDialog({
   );
 }
 
+/** Right-side sliding panel (non-blocking reading drawer) built on Radix Dialog. */
+export function SideDrawer({
+  open,
+  onOpenChange,
+  title,
+  description,
+  children,
+  footer,
+  widthClass = "w-[min(480px,calc(100vw-2rem))]",
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: React.ReactNode;
+  description?: React.ReactNode;
+  children: React.ReactNode;
+  footer?: React.ReactNode;
+  widthClass?: string;
+}) {
+  return (
+    <RadixDialog.Root open={open} onOpenChange={onOpenChange} modal={false}>
+      <RadixDialog.Portal>
+        <RadixDialog.Content
+          onInteractOutside={(e) => e.preventDefault()}
+          className={cn(
+            "fixed right-0 top-0 z-50 flex h-screen flex-col border-l border-[var(--border-strong)] bg-[var(--bg-card)] shadow-[var(--shadow-xl)] focus:outline-none",
+            widthClass
+          )}
+        >
+          <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-4">
+            <div className="min-w-0">
+              <RadixDialog.Title className="text-[16px] font-bold text-[var(--text-primary)]">
+                {title}
+              </RadixDialog.Title>
+              {description ? (
+                <RadixDialog.Description className="text-[12.5px] text-[var(--text-muted)] mt-0.5">
+                  {description}
+                </RadixDialog.Description>
+              ) : (
+                <RadixDialog.Description className="sr-only">Ngăn hướng dẫn</RadixDialog.Description>
+              )}
+            </div>
+            <RadixDialog.Close
+              aria-label="Đóng ngăn hướng dẫn"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </RadixDialog.Close>
+          </div>
+          <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
+          {footer && (
+            <div className="border-t border-[var(--border-subtle)] px-5 py-3">{footer}</div>
+          )}
+        </RadixDialog.Content>
+      </RadixDialog.Portal>
+    </RadixDialog.Root>
+  );
+}
+
 export const DropdownRoot = RadixDropdown.Root;
 export const DropdownTrigger = RadixDropdown.Trigger;
 export function DropdownPanel({

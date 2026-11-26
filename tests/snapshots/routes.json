@@ -1988,6 +1988,14 @@
     "methods": [
       "GET"
     ],
+    "path": "/api/v1/guide/progress",
+    "module": "videocreator.api.v1.routes_onboarding_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "GET"
+    ],
     "path": "/api/v1/backup/summary",
     "module": "videocreator.api.v1.routes_onboarding_v1"
   },

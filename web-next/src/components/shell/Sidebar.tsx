@@ -13,6 +13,7 @@ import {
 import {
   ALL_NAV_ITEMS,
   ClusterId,
+  GUIDE_NAV_ITEM,
   isRouteActive,
   NAV_CLUSTERS,
   OVERVIEW_NAV_ITEM,
@@ -330,6 +331,12 @@ export function Sidebar({
             navCounts={navCounts}
           />
         )}
+        <NavItemRow
+          item={GUIDE_NAV_ITEM}
+          active={isRouteActive(pathname, GUIDE_NAV_ITEM.href)}
+          collapsed={collapsed}
+          navCounts={navCounts}
+        />
         <NavItemRow
           item={SETTINGS_NAV_ITEM}
           active={isRouteActive(pathname, SETTINGS_NAV_ITEM.href)}

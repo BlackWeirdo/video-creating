@@ -3,13 +3,14 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Rocket } from "lucide-react";
+import { HelpCircle, Rocket } from "lucide-react";
 import { toast } from "sonner";
 import { apiFetch, JobRecord, NavCounts, QueueSummary } from "@/lib/api";
 import { resolveRouteMeta, STORAGE_KEYS } from "@/config/navigation";
 import { Sidebar } from "@/components/shell/Sidebar";
 import { CreateWorkspaceDialog } from "@/components/shell/WorkspaceSwitcher";
 import { CommandPalette } from "@/components/shell/CommandPalette";
+import { ContextualHelpDrawer } from "@/components/shell/ContextualHelpDrawer";
 import { QueueBar, ThemeToggle } from "@/components/shell/QueueBar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -27,6 +28,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [wizardNeeded, setWizardNeeded] = useState(false);
   const [showNewWs, setShowNewWs] = useState(false);
   const [cmdkOpen, setCmdkOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [manualCollapsed, setManualCollapsed] = useState<boolean | null>(null);
 
@@ -193,7 +195,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {routeMeta.itemLabel}
             </span>
           </div>
-          <ThemeToggle />
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              aria-label="Mở hướng dẫn sử dụng của trang hiện tại"
+              onClick={() => setHelpOpen((prev) => !prev)}
+            >
+              <HelpCircle className="w-4 h-4 text-[var(--c-icon)]" />
+              <span className="hidden sm:inline">Hướng dẫn trang này</span>
+            </Button>
+            <ThemeToggle />
+          </div>
         </header>
 
         {wizardNeeded && pathname !== "/welcome" && (
@@ -228,6 +242,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       <CreateWorkspaceDialog open={showNewWs} onOpenChange={setShowNewWs} />
+      <ContextualHelpDrawer open={helpOpen} onOpenChange={setHelpOpen} />
       <CommandPalette
         open={cmdkOpen}
         onOpenChange={setCmdkOpen}

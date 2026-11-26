@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   CheckCircle2,
   Cpu,
@@ -19,10 +20,12 @@ import { StepSystemCheck } from "@/app/welcome/_components/StepSystemCheck";
 import { StepWorkspaceSetup } from "@/app/welcome/_components/StepWorkspaceSetup";
 import { StepAiKeysBudget } from "@/app/welcome/_components/StepAiKeysBudget";
 import { StepVoiceFinish } from "@/app/welcome/_components/StepVoiceFinish";
+import { ROADMAP_DISMISSED_KEY } from "@/components/vc/GettingStartedRoadmap";
 import { PageHeader, PipelineStepItem } from "@/components/vc/PageHeader";
 import { Button } from "@/components/ui/button";
 
 export default function WelcomeWizardPage() {
+  const router = useRouter();
   const { refreshWorkspaces, activateWorkspace } = useWorkspace();
   const [step, setStep] = useState(1);
   const [status, setStatus] = useState<OnboardingStatus | null>(null);
@@ -195,12 +198,18 @@ export default function WelcomeWizardPage() {
       setAnthropicThirdPartyKey("");
       setApifyToken("");
       if (typeof window !== "undefined") {
+        try {
+          localStorage.removeItem(ROADMAP_DISMISSED_KEY);
+        } catch {
+          // ignore
+        }
         window.dispatchEvent(new Event("vc:onboarding-updated"));
       }
       const ok =
-        "Hoàn tất thiết lập ban đầu! Bạn có thể bắt đầu sản xuất video ngay.";
+        "Hoàn tất thiết lập ban đầu! Đang chuyển sang Lộ trình bắt đầu tại Tổng quan...";
       setMsg(ok);
       toast.success(ok);
+      router.push("/");
     } catch (e2) {
       setErr(e2 instanceof Error ? e2.message : "Lỗi hoàn tất hướng dẫn thiết lập");
     } finally {
