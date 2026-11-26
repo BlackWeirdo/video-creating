@@ -28,9 +28,16 @@ pytestmark = pytest.mark.local
 class _LocalAnthropicProxy:
     """Real localhost HTTP server verifying x-api-key headers and /v1/models + /v1/messages fallback."""
 
-    def __init__(self, *, models_status: int = 200, messages_status: int = 200) -> None:
+    def __init__(
+        self,
+        *,
+        models_status: int = 200,
+        messages_status: int = 200,
+        messages_text: str = "ok",
+    ) -> None:
         self.models_status = models_status
         self.messages_status = messages_status
+        self.messages_text = messages_text
         self.seen_requests: list[tuple[str, str, str]] = []
         parent = self
 
@@ -51,10 +58,25 @@ class _LocalAnthropicProxy:
                 length = int(self.headers.get("Content-Length") or 0)
                 if length > 0:
                     self.rfile.read(length)
-                key = str(self.headers.get("x-api-key") or "")
+                key = str(
+                    self.headers.get("x-api-key")
+                    or str(self.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
+                )
                 parent.seen_requests.append(("POST", self.path, key))
                 code = parent.messages_status
-                payload = {"id": "msg_1", "content": [{"type": "text", "text": "ok"}]} if code == 200 else {"error": {"message": "Invalid API key"}}
+                payload = (
+                    {
+                        "id": "msg_1",
+                        "type": "message",
+                        "role": "assistant",
+                        "model": "claude-haiku-5-5",
+                        "stop_reason": "end_turn",
+                        "usage": {"input_tokens": 10, "output_tokens": 5},
+                        "content": [{"type": "text", "text": parent.messages_text}],
+                    }
+                    if code == 200
+                    else {"error": {"message": "Invalid API key"}}
+                )
                 body = json.dumps(payload).encode("utf-8")
                 self.send_response(code)
                 self.send_header("Content-Type", "application/json")
@@ -195,3 +217,39 @@ def test_probe_claude_api_connection_models_and_messages_fallback(tmp_path: Path
         )
         assert res_401["ok"] is False
         assert "401" in res_401["message"]
+
+
+def test_claude_api_provider_uses_sdk_compatible_timeout_and_strips_trailing_v1(
+    tmp_path: Path,
+) -> None:
+    from pydantic import BaseModel
+    from videocreator.ai.claude import ClaudeAPIProvider
+
+    class _SampleSchema(BaseModel):
+        status: str
+
+    app = create_app(data_dir=tmp_path, start_worker=False)
+    paths: AppPaths = app.state.paths
+    sec = app.state.secrets
+    sec.set(CLAUDE_THIRD_PARTY_KEY_NAME, "sk-3p-sdk-test")
+
+    with _LocalAnthropicProxy(
+        models_status=200,
+        messages_status=200,
+        messages_text='```json\n{"status": "ok"}\n```',
+    ) as srv:
+        cfg = load_settings(paths.config_file)
+        cfg.ai.claude_provider_mode = "third_party"
+        # `srv.base_url` ends with `/v1` — ensure SDK normalizes root and never calls `/v1/v1/messages`
+        cfg.ai.claude_base_url = srv.base_url
+        save_settings(paths.config_file, cfg)
+
+        prov = ClaudeAPIProvider(
+            paths.db_file, paths.config_file, sec, role="writer", model="claude-haiku-5-5"
+        )
+        client = prov._get_client()
+        assert str(client.base_url).rstrip("/") == srv.base_url[:-3].rstrip("/")
+
+        out = prov.generate_json("Test prompt", _SampleSchema)
+        assert out.status == "ok"
+        assert ("POST", "/v1/messages", "sk-3p-sdk-test") in srv.seen_requests

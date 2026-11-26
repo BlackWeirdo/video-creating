@@ -151,6 +151,7 @@ def probe_claude_api_connection(
     eff_model = (model or cfg.ai.claude_checker_model or cfg.ai.claude_writer_model or "claude-haiku-5-5").strip()
     headers = {
         "x-api-key": eff_key,
+        "Authorization": f"Bearer {eff_key}",
         "anthropic-version": "2023-06-01",
         "content-type": "application/json",
     }
@@ -259,25 +260,51 @@ class ClaudeAPIProvider:
             return cached
         import anthropic
 
+        timeout_cfg: Any = (
+            anthropic.Timeout(120.0, connect=10.0)
+            if hasattr(anthropic, "Timeout")
+            else 120.0
+        )
         client_kwargs: dict[str, Any] = {
             "api_key": api_key,
+            "auth_token": None,
             "max_retries": 0,
-            "timeout": httpx.Timeout(120.0, connect=10.0),
+            "timeout": timeout_cfg,
         }
         if base_url:
-            client_kwargs["base_url"] = base_url
+            client_kwargs["base_url"] = _normalize_anthropic_api_root(base_url)
         client = anthropic.Anthropic(**client_kwargs)
         self._client_cache[cache_key] = client
         return client
 
     def _send_messages(self, client: Any, content_blocks: list[dict[str, Any]], schema: type[T]) -> Any:
         if hasattr(client.messages, "parse"):
-            return client.messages.parse(
-                model=self.model,
-                max_tokens=4096,
-                messages=[{"role": "user", "content": content_blocks}],
-                output_format=schema,
-            )
+            try:
+                return client.messages.parse(
+                    model=self.model,
+                    max_tokens=4096,
+                    messages=[{"role": "user", "content": content_blocks}],
+                    output_format=schema,
+                )
+            except Exception as exc:
+                # Some third-party Anthropic-compatible proxies reject `output_config`; fall back to plain messages.create
+                err_name = exc.__class__.__name__
+                err_txt = str(exc).lower()
+                if err_name == "BadRequestError" and (
+                    "output_config" in err_txt or "output_format" in err_txt or "extra inputs" in err_txt
+                ):
+                    return client.messages.create(
+                        model=self.model,
+                        max_tokens=4096,
+                        messages=[{"role": "user", "content": content_blocks}],
+                    )
+                if isinstance(exc, ValidationError):
+                    return client.messages.create(
+                        model=self.model,
+                        max_tokens=4096,
+                        messages=[{"role": "user", "content": content_blocks}],
+                    )
+                raise
         return client.messages.create(
             model=self.model,
             max_tokens=4096,
@@ -337,6 +364,13 @@ class ClaudeAPIProvider:
                             if getattr(b, "type", "") == "text"
                         ]
                         raw_text = "\n".join(text_parts).strip()
+                        if raw_text.startswith("```"):
+                            lines = raw_text.splitlines()
+                            if lines and lines[0].startswith("```"):
+                                lines = lines[1:]
+                            if lines and lines[-1].strip() == "```":
+                                lines = lines[:-1]
+                            raw_text = "\n".join(lines).strip()
                         return schema.model_validate_json(raw_text)
                     except ValidationError as val_exc:
                         last_val_err = val_exc
