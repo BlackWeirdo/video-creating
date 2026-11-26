@@ -38,6 +38,7 @@ MAX_GENERATED_SCENES_PER_SUGGESTION = 4
 MAX_FIDELITY_ATTEMPTS = 2  # 1 initial generation + at most 1 fidelity retry
 ASSET_RESOLVER_PURPOSE = "asset_resolver"
 RESOLVE_ASSETS_JOB_KIND = "resolve_assets"
+FIDELITY_UNCHECKED_PREFIX = "fidelity_unchecked:"
 _NON_PRODUCT_ROLES: frozenset[str] = frozenset({"broll", "ambient", "environment", "lifestyle_bg"})
 
 
@@ -466,6 +467,7 @@ def request_assets(
         ws_ratio = "9:16"
 
     created = 0
+    had_failed = False
     for beat in missing:
         b_idx = int(beat["beat_idx"])
         role = str(beat["role"])
@@ -487,38 +489,56 @@ def request_assets(
             )
             req_id = int(cur.lastrowid or 0)
 
-        task = create_muse_task(
-            paths.db_file,
-            workspace_id=ws_id,
-            kind="video",
-            model=chosen_model,
-            purpose=ASSET_RESOLVER_PURPOSE,
-            ref_type="suggestion",
-            ref_id=int(suggestion_id),
-            prompt=prompt,
-            params={
-                "duration": int(beat["duration_s"]),
-                "ratio": ws_ratio,
-                "new_chat": True,
-                "beat_idx": b_idx,
-                "asset_request_id": req_id,
-            },
-            refs=beat_refs,
-        )
-        with get_conn(paths.db_file) as conn:
-            conn.execute(
-                "UPDATE asset_requests SET muse_task_id = ? WHERE id = ?",
-                (int(task["id"]), req_id),
+        try:
+            task = create_muse_task(
+                paths.db_file,
+                workspace_id=ws_id,
+                kind="video",
+                model=chosen_model,
+                purpose=ASSET_RESOLVER_PURPOSE,
+                ref_type="suggestion",
+                ref_id=int(suggestion_id),
+                prompt=prompt,
+                params={
+                    "duration": int(beat["duration_s"]),
+                    "ratio": ws_ratio,
+                    "new_chat": True,
+                    "beat_idx": b_idx,
+                    "asset_request_id": req_id,
+                },
+                refs=beat_refs,
             )
-            record_audit(
-                conn,
-                actor=actor,
-                action="asset_resolver.requested",
-                object_type="asset_request",
-                object_id=req_id,
-                detail=f"suggestion={suggestion_id} beat={b_idx} muse_task={task['id']}",
+            with get_conn(paths.db_file) as conn:
+                conn.execute(
+                    "UPDATE asset_requests SET muse_task_id = ? WHERE id = ?",
+                    (int(task["id"]), req_id),
+                )
+                record_audit(
+                    conn,
+                    actor=actor,
+                    action="asset_resolver.requested",
+                    object_type="asset_request",
+                    object_id=req_id,
+                    detail=f"suggestion={suggestion_id} beat={b_idx} muse_task={task['id']}",
+                )
+            created += 1
+        except Exception as exc:
+            had_failed = True
+            logger.error(
+                "Failed to queue Muse task for suggestion #%s beat #%d (request #%d): %s",
+                suggestion_id,
+                b_idx,
+                req_id,
+                exc,
             )
-        created += 1
+            with get_conn(paths.db_file) as conn:
+                conn.execute(
+                    "UPDATE asset_requests SET status = 'failed', error = ? WHERE id = ?",
+                    (str(exc)[:500], req_id),
+                )
+
+    if had_failed:
+        _finalize_suggestion_assets_into_plan(paths, int(suggestion_id))
 
     return created
 
@@ -766,12 +786,37 @@ def on_muse_task_finished(
         shot_id = int(task_row["shot_id"])
         pid = int(req_row["product_id"]) if req_row.get("product_id") is not None else None
         if pid is not None:
-            passed, reason = check_product_fidelity(
-                paths,
-                shot_id,
-                pid,
-                vision_provider=vision_provider,
-            )
+            try:
+                passed, reason = check_product_fidelity(
+                    paths,
+                    shot_id,
+                    pid,
+                    vision_provider=vision_provider,
+                )
+            except Exception as exc:
+                err_msg = f"{FIDELITY_UNCHECKED_PREFIX} {str(exc)[:300]}"
+                logger.warning(
+                    "Product fidelity check failed on shot #%d (request #%d); keeping shot for manual review: %s",
+                    shot_id,
+                    req_id,
+                    exc,
+                )
+                with get_conn(paths.db_file) as conn:
+                    conn.execute(
+                        "UPDATE asset_requests SET shot_id = ?, status = 'ready', error = ? WHERE id = ?",
+                        (shot_id, err_msg, req_id),
+                    )
+                    record_audit(
+                        conn,
+                        actor="fidelity_check",
+                        action="asset_resolver.fidelity_unchecked",
+                        object_type="asset_request",
+                        object_id=req_id,
+                        detail=f"shot={shot_id} err={str(exc)[:160]}",
+                    )
+                _finalize_suggestion_assets_into_plan(paths, suggestion_id)
+                return
+
             if not passed:
                 attempts = int(req_row.get("attempts") or 1)
                 with get_conn(paths.db_file) as conn:
@@ -907,6 +952,7 @@ __all__ = [
     "ASSET_RESOLVER_PURPOSE",
     "BeatPromptBatch",
     "BeatPromptItem",
+    "FIDELITY_UNCHECKED_PREFIX",
     "MAX_GENERATED_SCENES_PER_SUGGESTION",
     "RESOLVE_ASSETS_JOB_KIND",
     "build_beat_prompts",

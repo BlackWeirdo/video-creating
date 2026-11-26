@@ -13,6 +13,7 @@ HARD_GATE_CODES: tuple[str, ...] = (
     "product_late",
     "unverified_claims",
     "fidelity_failed",
+    "fidelity_unchecked",
 )
 
 
@@ -43,6 +44,33 @@ def _has_rejected_asset_request_shots(paths: AppPaths, shot_ids: list[int]) -> b
     return hit is not None
 
 
+def _has_unchecked_fidelity_shots(paths: AppPaths, shot_ids: list[int]) -> bool:
+    if not shot_ids:
+        return False
+    from videocreator.pipeline.asset_resolver import FIDELITY_UNCHECKED_PREFIX
+
+    tbl = query_one(
+        paths.db_file,
+        "SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'asset_requests'",
+    )
+    if tbl is None:
+        return False
+    placeholders = ",".join("?" for _ in shot_ids)
+    hit = query_one(
+        paths.db_file,
+        f"""
+        SELECT 1 AS bad
+        FROM asset_requests
+        WHERE shot_id IN ({placeholders})
+          AND status = 'ready'
+          AND error LIKE ?
+        LIMIT 1
+        """,
+        [*shot_ids, f"{FIDELITY_UNCHECKED_PREFIX}%"],
+    )
+    return hit is not None
+
+
 def evaluate_hard_gates(paths: AppPaths, video_id: int) -> list[str]:
     """Evaluates hard QA gates for `video_id`, persists `qc_json.hard_gates`, and returns violation codes.
 
@@ -51,6 +79,8 @@ def evaluate_hard_gates(paths: AppPaths, video_id: int) -> list[str]:
     2. `product_late`: video has `product_ids` but no shot with `has_product=1` starts within the first 2.0s.
     3. `unverified_claims`: `unsupported_claims_json` is non-empty.
     4. `fidelity_failed`: at least one shot in `plan_json.shots` comes from a `rejected` row in `asset_requests`.
+    5. `fidelity_unchecked`: at least one shot in `plan_json.shots` comes from a `ready` row in `asset_requests`
+       whose `error` starts with `FIDELITY_UNCHECKED_PREFIX`.
     """
     vid = int(video_id)
     row = query_one(
@@ -125,6 +155,10 @@ def evaluate_hard_gates(paths: AppPaths, video_id: int) -> list[str]:
     # 4. fidelity_failed
     if _has_rejected_asset_request_shots(paths, shot_ids):
         violations.append("fidelity_failed")
+
+    # 5. fidelity_unchecked
+    if _has_unchecked_fidelity_shots(paths, shot_ids):
+        violations.append("fidelity_unchecked")
 
     with get_write_conn(paths.db_file) as conn:
         cur_row = conn.execute(

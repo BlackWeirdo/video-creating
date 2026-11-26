@@ -11,17 +11,25 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fakes.fake_muse_gateway import FakeMuseGatewayServer  # noqa: E402
 
+from videocreator.ai.base import BudgetExceeded
 from videocreator.app import create_app
+from videocreator.approvals import try_autopilot_approve
 from videocreator.config import load_settings, save_settings
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.muse_gateway.dispatcher import run_muse_dispatcher_tick
-from videocreator.pipeline.asset_resolver import request_assets
+from videocreator.pipeline.asset_resolver import (
+    BeatPromptBatch,
+    FIDELITY_UNCHECKED_PREFIX,
+    request_assets,
+)
 from videocreator.pipeline.ffmpeg import run_ffmpeg
 from videocreator.pipeline.fidelity import (
     FidelityVerdict,
     bind_fidelity_vision_provider,
     check_product_fidelity,
 )
+from videocreator.pipeline.qa_gates import evaluate_hard_gates
+from videocreator.posting.accounts import upsert_account
 from videocreator.products import add_product_image, create_product
 from videocreator.workspaces import create_workspace
 
@@ -424,4 +432,236 @@ def test_fidelity_retry_succeeds_on_second_attempt_and_promotes_shot_to_ready(
 
         saved_req = json.loads((paths.work_dir / "plan_req_-901.json").read_text(encoding="utf-8"))[0]
         assert saved_req["formula"]["recommended_shot_ids"] == [good_shot_id]
+
+
+class _BudgetExceededVision:
+    """In-process `AIProvider` raising `BudgetExceeded` on `describe_video`."""
+
+    name = "local_budget_vision"
+    route_kind = "api"
+
+    def describe_video(
+        self,
+        video: Path,
+        prompt: str,
+        schema: Any,
+        *,
+        thumbnails: list[Path] | None = None,
+    ) -> Any:
+        raise BudgetExceeded("Đã chạm trần ngân sách AI Vision trong ngày")
+
+    def generate_json(self, prompt: str, schema: Any) -> Any:
+        raise NotImplementedError
+
+
+class _BeatPromptTriggerWriter:
+    """In-process `AIProvider` returning prompts where beat #1 carries a DB trigger sentinel."""
+
+    name = "local_trigger_writer"
+    route_kind = "local"
+
+    def generate_json(self, prompt: str, schema: Any) -> Any:
+        assert schema is BeatPromptBatch
+        return schema.model_validate(
+            {
+                "prompts": [
+                    {
+                        "beat_idx": 0,
+                        "role": "hook",
+                        "prompt": "Macro shot of ceramic cup steaming in warm morning sun, slow push-in.",
+                    },
+                    {
+                        "beat_idx": 1,
+                        "role": "process",
+                        "prompt": "FAIL_INSERT_MUSE_TASK_SENTINEL pouring hot water into ceramic cup.",
+                    },
+                    {
+                        "beat_idx": 2,
+                        "role": "payoff",
+                        "prompt": "Close-up of glazed ceramic cup on wooden tray, soft bokeh background.",
+                    },
+                ]
+            }
+        )
+
+
+def test_fidelity_exception_marks_request_ready_unchecked_enqueues_plan_and_blocks_autopilot(
+    tmp_path: Path,
+) -> None:
+    app = create_app(data_dir=tmp_path / "data_unchecked", start_worker=False)
+    paths = app.state.paths
+
+    with FakeMuseGatewayServer(tmp_path) as gw:
+        cfg = load_settings(paths.config_file)
+        cfg.muse_gateway.enabled = True
+        cfg.muse_gateway.base_url = gw.base_url
+        cfg.muse_gateway.use_webhook = False
+        cfg.ai.routes.writer = []
+        save_settings(paths.config_file, cfg)
+
+        ws_id = create_workspace(
+            paths.db_file,
+            name="Nến Thơm Tinh Dầu",
+            slug="nen-thom-tinh-dau",
+            content_policy="full_ai",
+            approval_mode="autopilot",
+        )
+        acct_id = upsert_account(
+            paths,
+            platform="youtube",
+            external_id="UC_F2_TEST",
+            name="Nến Thơm Shorts",
+            access_token="tok_f2",
+            workspace_id=ws_id,
+            approval_mode="autopilot",
+            autopilot_min_score=8.0,
+        )
+        prod_id = create_product(
+            paths.db_file,
+            name="Nến Thơm Hổ Phách",
+            material="Sáp đậu nành tự nhiên",
+            workspace_id=ws_id,
+        )
+        add_product_image(
+            paths,
+            prod_id,
+            temp_file=_make_sample_png(tmp_path / "candle.png"),
+            original_filename="nen_thom.png",
+        )
+
+        with get_conn(paths.db_file) as conn:
+            conn.execute(
+                """
+                INSERT INTO trend_items (id, workspace_id, source, external_id, url, published_at, analysis_json, analysis_status)
+                VALUES (61, ?, 'tiktok', 'tt_61', 'https://tiktok.com/61', '2026-11-26T00:00:00Z',
+                        '{"hook":"Thắp nến buổi tối","structure":[{"duration_s":5.0,"role":"hook","what":"Đốt bấc gỗ nến thơm"}]}', 'done')
+                """,
+                (ws_id,),
+            )
+            conn.execute(
+                """
+                INSERT INTO suggestions (id, workspace_id, trend_item_id, text, formula_json, status)
+                VALUES (1001, ?, 61, 'Đề xuất Nến Thơm Hổ Phách', '{"formula":"hook-first"}', 'accepted')
+                """,
+                (ws_id,),
+            )
+
+        assert request_assets(paths, 1001) == 1
+        with bind_fidelity_vision_provider(_BudgetExceededVision()):
+            assert run_muse_dispatcher_tick(paths)["submitted_now"] == 1
+            assert run_muse_dispatcher_tick(paths)["completed_now"] == 1
+
+        req_row = query_one(
+            paths.db_file,
+            "SELECT * FROM asset_requests WHERE suggestion_id = 1001 AND beat_idx = 0",
+        )
+        assert req_row is not None
+        assert req_row["status"] == "ready"
+        assert str(req_row["error"] or "").startswith(FIDELITY_UNCHECKED_PREFIX)
+        shot_id = int(req_row["shot_id"])
+
+        shot_row = query_one(paths.db_file, "SELECT * FROM shots WHERE id = ?", (shot_id,))
+        assert shot_row is not None
+        assert int(shot_row["has_product"]) == 0
+
+        plan_jobs = query_all(
+            paths.db_file, "SELECT * FROM jobs WHERE kind = 'plan' AND ref_id = -1001"
+        )
+        assert len(plan_jobs) == 1
+
+        # Insert a rendered video waiting for approval that uses this unchecked shot -> blocked by `fidelity_unchecked`
+        out_rel = "outputs/vid_f2_unchecked.mp4"
+        _make_sample_shot_mp4(paths.media_dir / out_rel)
+        plan_obj = {
+            "title": "Nến Thơm Hổ Phách Buổi Tối",
+            "shots": [{"shot_id": shot_id, "start_s": 0.0, "duration_s": 2.2, "text": "Hương ấm áp"}],
+        }
+        with get_conn(paths.db_file) as conn:
+            vid_id = int(
+                conn.execute(
+                    """
+                    INSERT INTO videos (
+                        workspace_id, product_ids_json, engine, status, plan_json,
+                        output_path, qc_json, quality_score, target_accounts_json
+                    )
+                    VALUES (?, '[]', 'ffmpeg', 'pending_approval', ?, ?, '{"passed": true}', 9.1, ?)
+                    """,
+                    (
+                        ws_id,
+                        json.dumps(plan_obj, ensure_ascii=False),
+                        out_rel,
+                        json.dumps([acct_id]),
+                    ),
+                ).lastrowid
+            )
+
+        gates = evaluate_hard_gates(paths, vid_id)
+        assert "fidelity_unchecked" in gates
+        assert try_autopilot_approve(paths, vid_id) is False
+        v_after = query_one(paths.db_file, "SELECT status FROM videos WHERE id = ?", (vid_id,))
+        assert v_after == {"status": "pending_approval"}
+
+
+def test_create_muse_task_error_marks_single_beat_failed_without_orphaning_or_blocking_siblings(
+    tmp_path: Path,
+) -> None:
+    app = create_app(data_dir=tmp_path / "data_task_err", start_worker=False)
+    paths = app.state.paths
+
+    ws_id = create_workspace(
+        paths.db_file,
+        name="Cốc Gốm Thủ Công",
+        slug="coc-gom-thu-cong",
+        content_policy="full_ai",
+    )
+    three_beats = {
+        "hook": "Cận cảnh cốc gốm",
+        "structure": [
+            {"duration_s": 5.0, "role": "hook", "what": "Cảnh 1"},
+            {"duration_s": 5.0, "role": "process", "what": "Cảnh 2"},
+            {"duration_s": 5.0, "role": "payoff", "what": "Cảnh 3"},
+        ],
+    }
+    with get_conn(paths.db_file) as conn:
+        conn.execute(
+            """
+            CREATE TRIGGER abort_muse_task_sentinel
+            BEFORE INSERT ON muse_tasks
+            WHEN instr(NEW.prompt, 'FAIL_INSERT_MUSE_TASK_SENTINEL') > 0
+            BEGIN
+                SELECT RAISE(ABORT, 'muse_tasks constraint rejected beat 1');
+            END;
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO trend_items (id, workspace_id, source, external_id, url, published_at, analysis_json, analysis_status)
+            VALUES (62, ?, 'tiktok', 'tt_62', 'https://tiktok.com/62', '2026-11-26T00:00:00Z', ?, 'done')
+            """,
+            (ws_id, json.dumps(three_beats, ensure_ascii=False)),
+        )
+        conn.execute(
+            """
+            INSERT INTO suggestions (id, workspace_id, trend_item_id, text, formula_json, status)
+            VALUES (1002, ?, 62, 'Đề xuất 3 nhịp thử lỗi tạo muse_task', '{"formula":"three-beat"}', 'accepted')
+            """,
+            (ws_id,),
+        )
+
+    created = request_assets(paths, 1002, writer_provider=_BeatPromptTriggerWriter())
+    assert created == 2
+
+    reqs = query_all(
+        paths.db_file,
+        "SELECT beat_idx, status, muse_task_id, error FROM asset_requests WHERE suggestion_id = 1002 ORDER BY beat_idx ASC",
+    )
+    assert len(reqs) == 3
+    assert reqs[0]["status"] == "generating" and reqs[0]["muse_task_id"] is not None
+    assert reqs[1]["status"] == "failed" and reqs[1]["muse_task_id"] is None
+    assert "muse_tasks constraint rejected beat 1" in str(reqs[1]["error"] or "")
+    assert reqs[2]["status"] == "generating" and reqs[2]["muse_task_id"] is not None
+
+    # `plan` is not queued yet because beats 0 and 2 are still generating
+    assert query_all(paths.db_file, "SELECT * FROM jobs WHERE kind = 'plan' AND ref_id = -1002") == []
+
 

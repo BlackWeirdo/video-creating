@@ -23,6 +23,8 @@ export const HARD_GATE_LABELS: Record<string, string> = {
   product_late: "Sản phẩm xuất hiện trễ sau 2 giây đầu",
   unverified_claims: "Còn tuyên bố thông số chưa đối chiếu dữ kiện sản phẩm",
   fidelity_failed: "Có cảnh AI không khớp ngoại hình sản phẩm",
+  fidelity_unchecked:
+    "Chưa kiểm được cảnh AI có đúng sản phẩm không (Vision AI lỗi/hết hạn mức)",
 };
 
 export interface ApprovalVideo {
