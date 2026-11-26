@@ -198,7 +198,12 @@ def plan_missing_beats(paths: AppPaths, suggestion_id: int) -> list[dict[str, An
 def _select_workspace_product(
     db_file: Path, workspace_id: int, suggestion_text: str, hook_text: str
 ) -> dict[str, Any] | None:
-    """Picks the most relevant workspace product that has at least 1 reference image."""
+    """Picks the workspace product (with >=1 image) to anchor AI scene generation.
+
+    Uses the sole imaged product when the workspace has exactly one; when multiple imaged products
+    exist, requires an explicit case-insensitive name match in the suggestion or reference hook,
+    returning `None` otherwise so scenes are never anchored to an arbitrary wrong product.
+    """
     products = [
         p
         for p in list_products(db_file, workspace_id=workspace_id)
@@ -206,12 +211,19 @@ def _select_workspace_product(
     ]
     if not products:
         return None
+    if len(products) == 1:
+        return products[0]
     haystack = f"{suggestion_text} {hook_text}".lower()
     for prod in products:
         pname = str(prod.get("name") or "").strip().lower()
         if pname and pname in haystack:
             return prod
-    return products[0]
+    logger.info(
+        "Workspace #%d has %d products with images but none matched suggestion/hook; skipping product ref",
+        workspace_id,
+        len(products),
+    )
+    return None
 
 
 def _extract_look_summary(trend_analysis: dict[str, Any]) -> str:

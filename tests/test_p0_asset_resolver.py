@@ -521,3 +521,129 @@ def test_accept_succeeds_when_writer_out_of_quota_and_resolve_job_handles_quota_
             saved_req = json.loads((paths.work_dir / "plan_req_-1102.json").read_text(encoding="utf-8"))[0]
             assert saved_req["formula"]["recommended_shot_ids"] == [real_sid]
 
+
+def test_product_selection_uses_single_product_but_avoids_guessing_when_multiple_unmentioned(
+    tmp_path: Path,
+) -> None:
+    app = create_app(data_dir=tmp_path / "data_f6", start_worker=False)
+    paths = app.state.paths
+
+    cfg = load_settings(paths.config_file)
+    cfg.ai.routes.writer = []
+    save_settings(paths.config_file, cfg)
+
+    # 1. Workspace with 1 imaged product -> uses it even when suggestion text does not mention its name
+    ws_single = create_workspace(
+        paths.db_file,
+        name="Trà Cụ Độc Bản",
+        slug="tra-cu-doc-ban",
+        content_policy="full_ai",
+    )
+    p_single = create_product(
+        paths.db_file,
+        name="Ấm Trà Tử Sa Nghi Hưng",
+        material="Đất tử sa",
+        workspace_id=ws_single,
+    )
+    add_product_image(
+        paths,
+        p_single,
+        temp_file=_make_sample_product_png(tmp_path / "teapot.png"),
+        original_filename="am_tu_sa.png",
+    )
+
+    # 2. Workspace with 2 imaged products -> unmentioned suggestion leaves product_id=None and refs=[]
+    ws_multi = create_workspace(
+        paths.db_file,
+        name="Phụ Kiện Thủ Công",
+        slug="phu-kien-thu-cong",
+        content_policy="full_ai",
+    )
+    p_one = create_product(
+        paths.db_file,
+        name="Nhẫn Bạc Trơn Tối Giản",
+        material="Bạc S925",
+        workspace_id=ws_multi,
+    )
+    add_product_image(
+        paths,
+        p_one,
+        temp_file=_make_sample_product_png(tmp_path / "ring.png"),
+        original_filename="nhan_bac.png",
+    )
+    p_two = create_product(
+        paths.db_file,
+        name="Vòng Tay Đá Mặt Trăng",
+        material="Bạc S925 & Moonstone",
+        workspace_id=ws_multi,
+    )
+    add_product_image(
+        paths,
+        p_two,
+        temp_file=_make_sample_product_png(tmp_path / "bracelet.png"),
+        original_filename="vong_da.png",
+    )
+
+    two_beats_json = json.dumps(
+        {
+            "hook": "3 thói quen nhỏ giữ góc bàn luôn gọn gàng",
+            "structure": [
+                {"duration_s": 5.0, "role": "hook", "what": "Cảnh mở đầu ánh nắng sớm"},
+                {"duration_s": 5.0, "role": "payoff", "what": "Cảnh kết góc làm việc"},
+            ],
+        },
+        ensure_ascii=False,
+    )
+    with get_conn(paths.db_file) as conn:
+        conn.execute(
+            """
+            INSERT INTO trend_items (id, workspace_id, source, external_id, url, published_at, analysis_json, analysis_status)
+            VALUES
+                (81, ?, 'tiktok', 'tt_81', 'https://tiktok.com/81', '2026-11-26T00:00:00Z', ?, 'done'),
+                (82, ?, 'tiktok', 'tt_82', 'https://tiktok.com/82', '2026-11-26T00:00:00Z', ?, 'done'),
+                (83, ?, 'tiktok', 'tt_83', 'https://tiktok.com/83', '2026-11-26T00:00:00Z', ?, 'done')
+            """,
+            (ws_single, two_beats_json, ws_multi, two_beats_json, ws_multi, two_beats_json),
+        )
+        conn.execute(
+            """
+            INSERT INTO suggestions (id, workspace_id, trend_item_id, text, formula_json, status)
+            VALUES
+                (1201, ?, 81, 'Góc tĩnh lặng buổi sáng cuối tuần', '{"formula":"two-beat"}', 'accepted'),
+                (1202, ?, 82, 'Mẹo bảo quản phụ kiện sáng đẹp tại nhà', '{"formula":"two-beat"}', 'accepted'),
+                (1203, ?, 83, 'Cách phối Vòng Tay Đá Mặt Trăng đi tiệc tối', '{"formula":"two-beat"}', 'accepted')
+            """,
+            (ws_single, ws_multi, ws_multi),
+        )
+
+    assert request_assets(paths, 1201) == 2
+    reqs_single = query_all(
+        paths.db_file, "SELECT product_id FROM asset_requests WHERE suggestion_id = 1201"
+    )
+    tasks_single = query_all(
+        paths.db_file, "SELECT refs_json FROM muse_tasks WHERE ref_id = 1201"
+    )
+    assert all(r["product_id"] == p_single for r in reqs_single)
+    assert all(len(json.loads(t["refs_json"])) == 1 for t in tasks_single)
+
+    assert request_assets(paths, 1202) == 2
+    reqs_unmentioned = query_all(
+        paths.db_file, "SELECT product_id FROM asset_requests WHERE suggestion_id = 1202"
+    )
+    tasks_unmentioned = query_all(
+        paths.db_file, "SELECT refs_json FROM muse_tasks WHERE ref_id = 1202"
+    )
+    assert all(r["product_id"] is None for r in reqs_unmentioned)
+    assert all(json.loads(t["refs_json"]) == [] for t in tasks_unmentioned)
+
+    assert request_assets(paths, 1203) == 2
+    reqs_matched = query_all(
+        paths.db_file, "SELECT product_id FROM asset_requests WHERE suggestion_id = 1203"
+    )
+    tasks_matched = query_all(
+        paths.db_file, "SELECT refs_json FROM muse_tasks WHERE ref_id = 1203"
+    )
+    assert all(r["product_id"] == p_two for r in reqs_matched)
+    assert all(json.loads(t["refs_json"])[0]["id"] == p_two for t in tasks_matched)
+
+
