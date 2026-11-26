@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Archive, Cpu, KeyRound, Palette, Settings, Sparkles } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useApiQuery } from "@/hooks/useApiQuery";
@@ -54,6 +54,18 @@ export default function SettingsPage() {
   const [msg, setMsg] = useState("");
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [museCfgVersion, setMuseCfgVersion] = useState(0);
+  const [activeTab, setActiveTab] = useState("appearance");
+
+  useEffect(() => {
+    try {
+      const tab = new URLSearchParams(window.location.search).get("tab");
+      if (tab && ["appearance", "keys", "models", "muse", "backup"].includes(tab)) {
+        setActiveTab(tab);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const { error: err, setError: setErr, reload: load } = useApiQuery(
     async (signal) => {
@@ -190,7 +202,7 @@ export default function SettingsPage() {
         </div>
       )}
 
-      <TabsRoot defaultValue="appearance" className="space-y-4">
+      <TabsRoot value={activeTab} onValueChange={setActiveTab} className="space-y-4">
         <TabsBar aria-label="Các phân mục cài đặt">
           <TabTrigger value="appearance">
             <Palette className="w-4 h-4" /> Giao diện &amp; Hệ thống

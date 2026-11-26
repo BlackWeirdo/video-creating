@@ -1,9 +1,15 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { AlertCircle, CheckCircle2, Loader2, X } from "lucide-react";
+import { AlertCircle, Ban, CheckCircle2, Clock, Loader2, X } from "lucide-react";
 import { apiFetch, JobRecord } from "@/lib/api";
+import {
+  classifyJobDisplay,
+  computeJobElapsedSeconds,
+  formatElapsedSeconds,
+} from "@/app/trends/readiness-utils";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 
 interface QueueSnapshotEventDetail {
   recent_jobs?: JobRecord[];
@@ -83,7 +89,9 @@ export function useJobProgress(
       if (cancelled || isTerminal || inFlight) return;
       inFlight = true;
       try {
-        const res = await apiFetch<{ job: JobRecord }>(`/api/v1/jobs/${activeJobId}`);
+        const res = await apiFetch<{ job: JobRecord }>(
+          `/api/v1/jobs/${activeJobId}`
+        );
         if (res?.job) applyUpdate(res.job);
       } catch {
         // Ignore transient polling failures
@@ -112,7 +120,11 @@ export function useJobProgress(
   }, [activeJobId]);
 
   const isRunning = Boolean(
-    activeJobId && (!job || job.status === "queued" || job.status === "running")
+    activeJobId &&
+      (!job ||
+        job.status === "queued" ||
+        job.status === "running" ||
+        job.status === "waiting_quota")
   );
 
   return { job, isRunning };
@@ -131,70 +143,139 @@ export function JobProgressBanner({
   jobId,
   label,
   onDismiss,
+  onCancel,
 }: {
   job: JobRecord | null;
   jobId: number | null;
   label?: string;
   onDismiss?: () => void;
+  onCancel?: (jobId: number) => void | Promise<void>;
 }) {
-  if (!jobId) return null;
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [cancelling, setCancelling] = useState(false);
 
   const status = job?.status || "queued";
-  const pct =
-    status === "done"
-      ? 100
-      : Math.max(4, Math.min(99, Math.round((job?.progress || 0.04) * 100)));
+  const isActive =
+    Boolean(jobId) &&
+    (status === "queued" || status === "running" || status === "waiting_quota");
+
+  useEffect(() => {
+    if (!isActive) return;
+    setNowMs(Date.now());
+    const t = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [isActive]);
+
+  if (!jobId) return null;
+
+  const info = job ? classifyJobDisplay(job) : null;
+  const isDone = status === "done";
+  const isCancelled = Boolean(info?.isCancelled);
+  const isFailed = status === "failed" && !isCancelled;
+  const canCancel = Boolean(
+    onCancel && (status === "queued" || status === "waiting_quota")
+  );
+
+  const pct = isDone
+    ? 100
+    : Math.max(4, Math.min(99, Math.round((job?.progress || 0.04) * 100)));
+
   const stepText =
-    job?.step ||
+    info?.stepText ||
     (status === "queued"
       ? "Tác vụ đã vào hàng đợi xử lý nền..."
       : status === "done"
         ? "Tác vụ đã hoàn tất."
         : "Hệ thống đang xử lý...");
 
-  const isDone = status === "done";
-  const isFailed = status === "failed";
   const laneLabel = job?.lane === "io" ? "Tải & đăng" : "Xử lý video";
+  const elapsedSec = computeJobElapsedSeconds(job, nowMs);
+
+  const handleCancel = async () => {
+    if (!onCancel || cancelling) return;
+    setCancelling(true);
+    try {
+      await onCancel(jobId);
+    } finally {
+      setCancelling(false);
+    }
+  };
 
   return (
     <div
       className={`rounded-[13px] border px-4 py-3 text-[13px] space-y-2 ${
         isFailed
           ? "bg-[var(--st-rose-bg)] border-[var(--st-rose-bd)] text-[var(--st-rose-tx)]"
-          : isDone
-            ? "bg-[var(--st-emerald-bg)] border-[var(--st-emerald-bd)] text-[var(--st-emerald-tx)]"
-            : "bg-[var(--bg-card)] border-[var(--c-bd)] text-[var(--text-primary)] shadow-[var(--shadow-sm)]"
+          : isCancelled
+            ? "bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--text-secondary)]"
+            : isDone
+              ? "bg-[var(--st-emerald-bg)] border-[var(--st-emerald-bd)] text-[var(--st-emerald-tx)]"
+              : "bg-[var(--bg-card)] border-[var(--c-bd)] text-[var(--text-primary)] shadow-[var(--shadow-sm)]"
       }`}
     >
       <span role="status" aria-live="polite" className="sr-only">
-        {STATUS_LABEL_VI[status] || status}: {stepText}
+        {isCancelled ? "Đã hủy" : STATUS_LABEL_VI[status] || status}: {stepText}
       </span>
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex flex-wrap items-center gap-2 font-semibold">
           {isFailed ? (
             <AlertCircle className="w-4 h-4 shrink-0" />
+          ) : isCancelled ? (
+            <Ban className="w-4 h-4 shrink-0" />
           ) : isDone ? (
             <CheckCircle2 className="w-4 h-4 shrink-0" />
           ) : (
             <Loader2 className="w-4 h-4 text-[var(--c-icon)] animate-spin shrink-0" />
           )}
-          <Badge tone={isFailed ? "rose" : isDone ? "emerald" : "cluster"} className="tabular-nums">
-            {STATUS_LABEL_VI[status] || status} • {pct}%
+          <Badge
+            tone={
+              isFailed
+                ? "rose"
+                : isCancelled
+                  ? "neutral"
+                  : isDone
+                    ? "emerald"
+                    : "cluster"
+            }
+            className="tabular-nums"
+          >
+            {isCancelled
+              ? "Đã hủy"
+              : `${STATUS_LABEL_VI[status] || status} • ${pct}%`}
           </Badge>
           <span>
             {label ? `${label} • ` : ""}Tác vụ #{jobId} ({laneLabel})
           </span>
+          {elapsedSec !== null && (
+            <Badge tone="neutral" className="tabular-nums">
+              <Clock className="w-3 h-3" /> {formatElapsedSeconds(elapsedSec)}
+            </Badge>
+          )}
         </div>
-        {(isDone || isFailed) && onDismiss && (
-          <button
-            type="button"
-            onClick={onDismiss}
-            aria-label="Ẩn thanh tiến trình"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        )}
+
+        <div className="flex items-center gap-1.5">
+          {canCancel && (
+            <Button
+              type="button"
+              size="sm"
+              variant="danger"
+              disabled={cancelling}
+              onClick={() => void handleCancel()}
+            >
+              {cancelling ? "Đang hủy..." : "Hủy tác vụ"}
+            </Button>
+          )}
+          {(isDone || isFailed || isCancelled) && onDismiss && (
+            <button
+              type="button"
+              onClick={onDismiss}
+              aria-label="Ẩn thanh tiến trình"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
       </div>
 
       <div
@@ -208,9 +289,11 @@ export function JobProgressBanner({
           className={`h-full transition-all duration-300 ${
             isFailed
               ? "bg-rose-500"
-              : isDone
-                ? "bg-emerald-500"
-                : "bg-[var(--c-solid)]"
+              : isCancelled
+                ? "bg-slate-400"
+                : isDone
+                  ? "bg-emerald-500"
+                  : "bg-[var(--c-solid)]"
           }`}
           style={{ width: `${pct}%` }}
         />
@@ -219,9 +302,17 @@ export function JobProgressBanner({
       <div className="text-[12.5px] text-[var(--text-secondary)] flex flex-wrap justify-between gap-2">
         <span>{stepText}</span>
         {isFailed && job?.error && (
-          <span className="text-[var(--st-rose-tx)] font-semibold">{job.error}</span>
+          <span className="text-[var(--st-rose-tx)] font-semibold">
+            {job.error}
+          </span>
         )}
       </div>
+
+      {isDone && job?.log_tail && job.log_tail !== stepText && (
+        <div className="text-[12px] text-[var(--text-muted)] border-t border-[var(--border-subtle)] pt-1.5 break-words">
+          {job.log_tail}
+        </div>
+      )}
     </div>
   );
 }

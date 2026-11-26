@@ -23,6 +23,7 @@ export interface JobRecord {
   id: number;
   workspace_id: number;
   kind: string;
+  ref_id?: number | null;
   lane: "io" | "compute";
   status: string;
   progress: number;
@@ -30,6 +31,9 @@ export interface JobRecord {
   attempts?: number;
   error: string | null;
   log_tail: string | null;
+  created_at?: string | null;
+  started_at?: string | null;
+  finished_at?: string | null;
 }
 
 export interface NavCounts {

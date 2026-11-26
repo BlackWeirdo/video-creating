@@ -1,21 +1,49 @@
 "use client";
 
-import React, { useState } from "react";
-import { Flame, RefreshCw } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  AlertTriangle,
+  Clock,
+  ExternalLink,
+  Flame,
+  Loader2,
+  Lock,
+  RefreshCw,
+} from "lucide-react";
 import { toast } from "sonner";
-import { apiFetch, useWorkspace } from "@/lib/api";
+import { apiFetch, JobRecord, useWorkspace } from "@/lib/api";
 import { useApiQuery } from "@/hooks/useApiQuery";
-import type { SuggestionItem, TrendItem, WatchItem } from "@/app/trends/types";
+import type {
+  AiReadiness,
+  LinkReadiness,
+  ScanReadiness,
+  SuggestionItem,
+  TrendItem,
+  TrendSourceStatus,
+  WatchItem,
+  WatchlistResponse,
+} from "@/app/trends/types";
+import { TrendSourcesGuide } from "@/app/trends/_components/TrendSourcesGuide";
 import { WatchlistAndLinkPanel } from "@/app/trends/_components/WatchlistAndLinkPanel";
 import { TrendItemsGrid } from "@/app/trends/_components/TrendItemsGrid";
+import { JobProgressBanner, useJobProgress } from "@/components/JobProgressBanner";
 import { PageHeader } from "@/components/vc/PageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { FieldLabel, SwitchToggle, TextareaBox } from "@/components/ui/form-controls";
+import {
+  FieldLabel,
+  SwitchToggle,
+  TextareaBox,
+} from "@/components/ui/form-controls";
 import { ModalDialog } from "@/components/ui/overlays";
 
 interface TrendsPageBundle {
   watchlist: WatchItem[];
+  sources: TrendSourceStatus[];
+  scanReadiness: ScanReadiness | null;
+  aiReadiness: AiReadiness | null;
+  linkReadiness: LinkReadiness | null;
   trends: TrendItem[];
   suggestions: SuggestionItem[];
 }
@@ -23,6 +51,7 @@ interface TrendsPageBundle {
 export default function TrendsPage() {
   const { activeWorkspaceId } = useWorkspace();
   const [msg, setMsg] = useState("");
+  const [activeScanJobId, setActiveScanJobId] = useState<number | null>(null);
   const [remixTarget, setRemixTarget] = useState<TrendItem | null>(null);
   const [remixPrompt, setRemixPrompt] = useState("");
   const [remixConsent, setRemixConsent] = useState(false);
@@ -31,7 +60,7 @@ export default function TrendsPage() {
     useApiQuery<TrendsPageBundle>(
       async (signal) => {
         const [wRes, tRes, sRes] = await Promise.all([
-          apiFetch<{ watchlist: WatchItem[] }>(
+          apiFetch<WatchlistResponse>(
             `/api/v1/watchlist?workspace_id=${activeWorkspaceId}`,
             { signal }
           ),
@@ -46,6 +75,10 @@ export default function TrendsPage() {
         ]);
         return {
           watchlist: wRes.watchlist || [],
+          sources: wRes.sources || [],
+          scanReadiness: wRes.scan_readiness || null,
+          aiReadiness: wRes.ai_readiness || null,
+          linkReadiness: wRes.link_readiness || null,
           trends: tRes.trends || [],
           suggestions: sRes.suggestions || [],
         };
@@ -54,23 +87,86 @@ export default function TrendsPage() {
       { fallbackError: "Lỗi tải xu hướng" }
     );
 
+  // Resume tracking any active scan job in this workspace if user reloads /trends mid-scan
+  useEffect(() => {
+    let cancelled = false;
+    void apiFetch<{ jobs: JobRecord[] }>(
+      `/api/v1/jobs?workspace_id=${activeWorkspaceId}&limit=10`
+    )
+      .then((res) => {
+        if (cancelled) return;
+        const active = (res.jobs || []).find(
+          (j) =>
+            (j.kind === "scan_trends" || j.kind === "trend_scan") &&
+            (j.status === "queued" ||
+              j.status === "running" ||
+              j.status === "waiting_quota")
+        );
+        if (active) setActiveScanJobId(active.id);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeWorkspaceId]);
+
+  const { job: activeScanJob, isRunning: isScanRunning } = useJobProgress(
+    activeScanJobId,
+    {
+      onCompleted: (doneJob) => {
+        const summary = doneJob.step || "Đã hoàn tất quét xu hướng.";
+        setMsg(summary);
+        toast.success(summary);
+        void loadAll();
+      },
+      onFailed: (failedJob) => {
+        const detail = failedJob.error || "Quét xu hướng gặp lỗi.";
+        if (!detail.toLowerCase().includes("đã hủy")) {
+          setErr(detail);
+          toast.error(detail);
+        } else {
+          toast.info("Đã hủy tác vụ quét xu hướng.");
+        }
+        void loadAll();
+      },
+    }
+  );
+
   const watchlist = data?.watchlist || [];
+  const sources = data?.sources || [];
+  const scanReadiness = data?.scanReadiness || null;
+  const aiReadiness = data?.aiReadiness || null;
+  const linkReadiness = data?.linkReadiness || null;
   const trends = data?.trends || [];
   const suggestions = data?.suggestions || [];
 
+  const scanBlocked = Boolean(scanReadiness && !scanReadiness.can_scan);
+  const scanDisabled = scanBlocked || isScanRunning;
+
   const triggerScan = async () => {
+    if (scanDisabled) return;
     setErr("");
+    setMsg("");
     try {
       const res = await apiFetch<{ job_id: number }>("/api/v1/trends/scan", {
         method: "POST",
         body: JSON.stringify({ workspace_id: activeWorkspaceId }),
       });
-      const m = `Đã đưa vào hàng đợi quét xu hướng (Tác vụ #${res.job_id}).`;
-      setMsg(m);
-      toast.info(m);
+      setActiveScanJobId(res.job_id);
+      toast.info(`Đã đưa vào hàng đợi quét xu hướng (Tác vụ #${res.job_id}).`);
     } catch (e2) {
       const m = e2 instanceof Error ? e2.message : "Không thể quét xu hướng";
       setErr(m);
+      toast.error(m);
+    }
+  };
+
+  const cancelScanJob = async (jobId: number) => {
+    try {
+      await apiFetch(`/api/v1/jobs/${jobId}/cancel`, { method: "POST" });
+      toast.info(`Đã gửi yêu cầu hủy tác vụ #${jobId}.`);
+    } catch (e2) {
+      const m = e2 instanceof Error ? e2.message : "Không thể hủy tác vụ";
       toast.error(m);
     }
   };
@@ -84,7 +180,8 @@ export default function TrendsPage() {
       toast.info(m);
       await loadAll();
     } catch (e2) {
-      const m = e2 instanceof Error ? e2.message : "Không thể phân tích video xu hướng";
+      const m =
+        e2 instanceof Error ? e2.message : "Không thể phân tích video xu hướng";
       setErr(m);
       toast.error(m);
     }
@@ -95,7 +192,10 @@ export default function TrendsPage() {
     try {
       const res = await apiFetch<{ project: { id: number } }>(
         `/api/v1/trends/${trendId}/send-to-localize`,
-        { method: "POST", body: JSON.stringify({ workspace_id: activeWorkspaceId }) }
+        {
+          method: "POST",
+          body: JSON.stringify({ workspace_id: activeWorkspaceId }),
+        }
       );
       const m = `Đã chuyển video #${trendId} sang Studio Việt hóa (#${res.project.id}).`;
       setMsg(m);
@@ -136,7 +236,7 @@ export default function TrendsPage() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6">
+    <div className="max-w-6xl mx-auto space-y-5">
       <PageHeader
         icon={<Flame className="w-5 h-5" />}
         title="Xu hướng & Phân tích Công thức Giữ Chân"
@@ -145,15 +245,92 @@ export default function TrendsPage() {
             {trends.length} xu hướng • {suggestions.length} đề xuất
           </Badge>
         }
-        description="Quét 5 nguồn xu hướng tự động, dán liên kết Reels / TikTok tham khảo để bóc tách cấu trúc mở đầu (Hook), nhịp cắt cảnh và sinh ý tưởng kịch bản."
+        description="Quét 6 nguồn xu hướng tự động theo điều kiện từng nền tảng hoặc dán liên kết Facebook / Instagram công khai để bóc tách cấu trúc giữ chân và sinh ý tưởng kịch bản."
         actions={
-          <Button type="button" onClick={() => void triggerScan()}>
-            <RefreshCw className="w-4 h-4" /> Quét Xu hướng Ngay
-          </Button>
+          <div className="flex flex-col items-end gap-1">
+            <Button
+              type="button"
+              variant={scanBlocked ? "danger" : "primary"}
+              disabled={scanDisabled}
+              title={
+                scanBlocked && scanReadiness ? scanReadiness.reason : undefined
+              }
+              onClick={() => void triggerScan()}
+            >
+              {isScanRunning ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" /> Đang quét...
+                </>
+              ) : scanBlocked ? (
+                <>
+                  <Lock className="w-4 h-4" /> Không thể quét
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="w-4 h-4" /> Quét Xu hướng Ngay
+                </>
+              )}
+            </Button>
+            {scanReadiness?.can_scan && scanReadiness.estimated_label && (
+              <span className="inline-flex items-center gap-1 text-[11.5px] text-[var(--text-muted)] tabular-nums">
+                <Clock className="w-3 h-3" /> Dự kiến:{" "}
+                {scanReadiness.estimated_label}
+              </span>
+            )}
+          </div>
         }
       />
 
-      {msg && (
+      {scanBlocked && scanReadiness && (
+        <div
+          role="alert"
+          className="rounded-[12px] border border-[var(--st-rose-bd)] bg-[var(--st-rose-bg)] px-4 py-3 text-[13px] text-[var(--st-rose-tx)] flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-2.5 min-w-0">
+            <Lock className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{scanReadiness.reason}</span>
+          </div>
+          <Button asChild size="sm" variant="danger">
+            <Link href={scanReadiness.setup_href}>
+              Mở Kho Khóa API <ExternalLink className="w-3.5 h-3.5" />
+            </Link>
+          </Button>
+        </div>
+      )}
+
+      {scanReadiness?.state === "partial" &&
+        scanReadiness.skipped_items.length > 0 && (
+          <div
+            role="status"
+            className="rounded-[12px] border border-[var(--st-amber-bd)] bg-[var(--st-amber-bg)] px-4 py-3 text-[12.5px] text-[var(--st-amber-tx)] space-y-1.5"
+          >
+            <div className="flex items-center gap-2 font-semibold">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>
+                Quét bán phần: {scanReadiness.runnable_count} mục sẵn sàng sẽ
+                chạy, {scanReadiness.skipped_count} mục sau sẽ bị bỏ qua:
+              </span>
+            </div>
+            <ul className="list-disc pl-6 space-y-0.5 text-[12px]">
+              {scanReadiness.skipped_items.slice(0, 6).map((item) => (
+                <li key={item.id}>
+                  <strong>{item.source_label}</strong> ({item.value}) —{" "}
+                  {item.reason}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+      <JobProgressBanner
+        job={activeScanJob}
+        jobId={activeScanJobId}
+        label="Quét xu hướng"
+        onCancel={cancelScanJob}
+        onDismiss={() => setActiveScanJobId(null)}
+      />
+
+      {msg && !activeScanJobId && (
         <div
           role="status"
           className="rounded-[11px] border border-[var(--st-emerald-bd)] bg-[var(--st-emerald-bg)] px-4 py-2.5 text-[13px] text-[var(--st-emerald-tx)]"
@@ -170,9 +347,18 @@ export default function TrendsPage() {
         </div>
       )}
 
+      <TrendSourcesGuide
+        sources={sources}
+        scanReadiness={scanReadiness}
+        aiReadiness={aiReadiness}
+        onReload={loadAll}
+      />
+
       <WatchlistAndLinkPanel
         workspaceId={activeWorkspaceId}
         watchlist={watchlist}
+        sources={sources}
+        linkReadiness={linkReadiness}
         suggestions={suggestions}
         onReload={loadAll}
         onMessage={setMsg}
@@ -215,7 +401,10 @@ export default function TrendsPage() {
               checked={remixConsent}
               onCheckedChange={setRemixConsent}
             />
-            <label htmlFor="rm-ok" className="text-[12.5px] text-[var(--text-secondary)]">
+            <label
+              htmlFor="rm-ok"
+              className="text-[12.5px] text-[var(--text-secondary)]"
+            >
               Tôi xác nhận có quyền sử dụng clip này làm tham chiếu chuyển động
             </label>
           </div>
@@ -242,14 +431,18 @@ export default function TrendsPage() {
                       rights_confirmed: remixConsent,
                     }),
                   });
-                  void apiFetch("/api/v1/muse/dispatch", { method: "POST" }).catch(() => {});
+                  void apiFetch("/api/v1/muse/dispatch", { method: "POST" }).catch(
+                    () => {}
+                  );
                   setRemixTarget(null);
                   const m = "Đã đưa tác vụ Remix chuyển động Muse vào hàng đợi!";
                   setMsg(m);
                   toast.success(m);
                 } catch (e2) {
                   setErr(
-                    e2 instanceof Error ? e2.message : "Không thể tạo Remix Muse"
+                    e2 instanceof Error
+                      ? e2.message
+                      : "Không thể tạo Remix Muse"
                   );
                 }
               }}

@@ -143,6 +143,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const cancelJob = async (jobId: number) => {
+    try {
+      await apiFetch(`/api/v1/jobs/${jobId}/cancel`, { method: "POST" });
+      toast.info(`Đã hủy tác vụ #${jobId}.`);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : `Không thể hủy tác vụ #${jobId}`
+      );
+    }
+  };
+
   return (
     <div
       data-cluster={routeMeta.clusterId}
@@ -212,6 +223,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           logLines={logLines}
           onTogglePause={() => void togglePause()}
           onToggleLogs={() => setShowLogs((v) => !v)}
+          onCancelJob={cancelJob}
         />
       </div>
 

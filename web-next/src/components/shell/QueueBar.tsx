@@ -2,8 +2,28 @@
 
 import * as React from "react";
 import { useTheme } from "next-themes";
-import { Activity, Monitor, Moon, Pause, Play, Sun, Terminal } from "lucide-react";
+import {
+  Activity,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  ListChecks,
+  Monitor,
+  Moon,
+  Pause,
+  Play,
+  Sun,
+  Terminal,
+  XCircle,
+} from "lucide-react";
 import { JobRecord, QueueSummary } from "@/lib/api";
+import {
+  JOB_KIND_LABELS,
+  classifyJobDisplay,
+  computeJobElapsedSeconds,
+  formatElapsedSeconds,
+} from "@/app/trends/readiness-utils";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -52,20 +72,6 @@ export function ThemeToggle() {
   );
 }
 
-const JOB_KIND_LABELS: Record<string, string> = {
-  localize_extract: "Tách lời & Dịch",
-  localize_render: "Xuất Việt hóa",
-  scan_trends: "Quét xu hướng",
-  trend_scan: "Quét xu hướng",
-  render: "Xuất video",
-  plan: "Lập kịch bản",
-  batch_run: "Chạy hàng loạt",
-  podcast_render: "Xuất Podcast",
-  novel_render: "Xuất Truyện",
-  news_render: "Xuất Tin tức",
-  download_model: "Tải mô hình AI",
-};
-
 export function QueueBar({
   queue,
   recentJobs,
@@ -73,6 +79,7 @@ export function QueueBar({
   logLines,
   onTogglePause,
   onToggleLogs,
+  onCancelJob,
 }: {
   queue: QueueSummary | null;
   recentJobs: JobRecord[];
@@ -80,17 +87,53 @@ export function QueueBar({
   logLines: string[];
   onTogglePause: () => void;
   onToggleLogs: () => void;
+  onCancelJob?: (jobId: number) => void | Promise<void>;
 }) {
+  const [showJobsDrawer, setShowJobsDrawer] = React.useState(false);
+  const [cancellingId, setCancellingId] = React.useState<number | null>(null);
+  const [nowMs, setNowMs] = React.useState<number>(() => Date.now());
+
   const ioRunning = queue?.by_lane?.io?.running || 0;
   const computeRunning = queue?.by_lane?.compute?.running || 0;
   const totalQueued =
     (queue?.by_lane?.io?.queued || 0) + (queue?.by_lane?.compute?.queued || 0);
-  const latestActiveJob =
-    recentJobs.find((j) => j.status === "running") || recentJobs[0];
 
-  const activeKindLabel = latestActiveJob
-    ? JOB_KIND_LABELS[latestActiveJob.kind] || latestActiveJob.kind
+  const hasActiveJobs =
+    ioRunning > 0 ||
+    computeRunning > 0 ||
+    recentJobs.some((j) => j.status === "running" || j.status === "queued");
+
+  React.useEffect(() => {
+    if (!hasActiveJobs && !showJobsDrawer) return;
+    setNowMs(Date.now());
+    const t = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [hasActiveJobs, showJobsDrawer]);
+
+  const latestJob =
+    recentJobs.find((j) => j.status === "running") ||
+    recentJobs.find((j) => j.status === "queued") ||
+    recentJobs[0];
+
+  const latestInfo = latestJob ? classifyJobDisplay(latestJob) : null;
+  const latestKindLabel = latestJob
+    ? JOB_KIND_LABELS[latestJob.kind] || latestJob.kind
     : "";
+  const latestElapsed = latestJob
+    ? computeJobElapsedSeconds(latestJob, nowMs)
+    : null;
+
+  const topTenJobs = recentJobs.slice(0, 10);
+
+  const handleCancel = async (jobId: number) => {
+    if (!onCancelJob || cancellingId === jobId) return;
+    setCancellingId(jobId);
+    try {
+      await onCancelJob(jobId);
+    } finally {
+      setCancellingId(null);
+    }
+  };
 
   return (
     <footer
@@ -114,15 +157,43 @@ export function QueueBar({
           <span className="rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-0.5 text-[12px] whitespace-nowrap shrink-0 tabular-nums">
             Đang chờ: <strong>{totalQueued}</strong>
           </span>
-          {latestActiveJob && (
-            <span className="truncate text-[12px] text-[var(--text-muted)]">
-              • #{latestActiveJob.id} ({activeKindLabel})
-              {latestActiveJob.step ? ` — ${latestActiveJob.step}` : ""}
-            </span>
+
+          {latestJob && latestInfo && (
+            <button
+              type="button"
+              onClick={() => setShowJobsDrawer((v) => !v)}
+              title="Bấm để xem 10 tác vụ gần nhất"
+              className="inline-flex items-center gap-1.5 min-w-0 truncate rounded-[8px] px-2 py-0.5 text-[12px] text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+            >
+              <Badge tone={latestInfo.tone} className="text-[11px] px-2 py-0">
+                {latestInfo.badgeLabel}
+              </Badge>
+              <span className="truncate">
+                #{latestJob.id} ({latestKindLabel}) — {latestInfo.stepText}
+              </span>
+              {latestElapsed !== null && (
+                <span className="text-[11px] tabular-nums shrink-0 opacity-80">
+                  ({formatElapsedSeconds(latestElapsed)})
+                </span>
+              )}
+            </button>
           )}
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          <Button
+            type="button"
+            size="sm"
+            variant={showJobsDrawer ? "primary" : "secondary"}
+            onClick={() => setShowJobsDrawer((v) => !v)}
+          >
+            <ListChecks className="w-3.5 h-3.5" /> Tác vụ ({topTenJobs.length})
+            {showJobsDrawer ? (
+              <ChevronDown className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronUp className="w-3.5 h-3.5" />
+            )}
+          </Button>
           <Button
             type="button"
             size="sm"
@@ -145,15 +216,94 @@ export function QueueBar({
             variant="secondary"
             onClick={onToggleLogs}
           >
-            <Terminal className="w-3.5 h-3.5" /> Nhật ký {showLogs ? "(Ẩn)" : ""}
+            <Terminal className="w-3.5 h-3.5" /> Nhật ký{" "}
+            {showLogs ? "(Ẩn)" : ""}
           </Button>
         </div>
       </div>
 
+      {showJobsDrawer && (
+        <div
+          aria-label="Danh sách 10 tác vụ gần nhất"
+          className="mt-2 max-h-60 overflow-y-auto rounded-[10px] border border-[var(--border-strong)] bg-[var(--bg-card)] p-2.5 space-y-1.5 shadow-[var(--shadow-md)]"
+        >
+          <div className="flex items-center justify-between px-1 pb-1 border-b border-[var(--border-subtle)] text-[12px] font-semibold text-[var(--text-primary)]">
+            <span>10 tác vụ gần nhất</span>
+            <span className="text-[11.5px] font-normal text-[var(--text-muted)]">
+              Cập nhật tự động qua SSE
+            </span>
+          </div>
+          {topTenJobs.length === 0 ? (
+            <div className="text-[12px] text-[var(--text-muted)] px-1 py-2">
+              Chưa có tác vụ nào.
+            </div>
+          ) : (
+            topTenJobs.map((j) => {
+              const info = classifyJobDisplay(j);
+              const kindLabel = JOB_KIND_LABELS[j.kind] || j.kind;
+              const elapsed = computeJobElapsedSeconds(j, nowMs);
+              const pct = Math.max(
+                0,
+                Math.min(100, Math.round((j.progress || 0) * 100))
+              );
+              return (
+                <div
+                  key={j.id}
+                  className="rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 text-[12px] space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Badge tone={info.tone} className="text-[11px] px-2 py-0">
+                        {info.badgeLabel}
+                      </Badge>
+                      <span className="font-semibold text-[var(--text-primary)]">
+                        #{j.id} {kindLabel}
+                      </span>
+                      {elapsed !== null && (
+                        <span className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)] tabular-nums">
+                          <Clock className="w-3 h-3" />
+                          {formatElapsedSeconds(elapsed)}
+                        </span>
+                      )}
+                    </div>
+                    {info.canCancel && onCancelJob && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="danger"
+                        disabled={cancellingId === j.id}
+                        onClick={() => void handleCancel(j.id)}
+                        className="min-h-[26px] px-2 py-0.5 text-[11.5px]"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        {cancellingId === j.id ? "Đang hủy..." : "Hủy"}
+                      </Button>
+                    )}
+                  </div>
+                  <div className="text-[11.5px] text-[var(--text-secondary)] truncate">
+                    {info.stepText}
+                  </div>
+                  {j.status === "running" && (
+                    <div className="w-full h-1.5 rounded-full bg-[var(--bg-card)] overflow-hidden">
+                      <div
+                        className="h-full bg-[var(--c-solid)] transition-all duration-300"
+                        style={{ width: `${Math.max(5, pct)}%` }}
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+
       {showLogs && (
         <div className="mt-2 max-h-44 overflow-y-auto rounded-[9px] border border-[var(--border-strong)] bg-[var(--bg-input)] p-3 font-mono text-[11.5px] text-[var(--text-secondary)] space-y-0.5">
           {logLines.length === 0 ? (
-            <div className="text-[var(--text-muted)]">Chưa có dòng nhật ký nào.</div>
+            <div className="text-[var(--text-muted)]">
+              Chưa có dòng nhật ký nào.
+            </div>
           ) : (
             logLines.map((line, i) => (
               <div key={i} className="whitespace-pre-wrap break-all">
