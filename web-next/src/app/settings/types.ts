@@ -38,6 +38,8 @@ export interface SecretMeta {
   name: string;
   label: string;
   configured: boolean;
+  masked_hint?: string;
+  warning?: string | null;
 }
 
 export interface VoiceOption {

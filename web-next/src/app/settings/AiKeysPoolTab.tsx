@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import {
+  AlertTriangle,
   BookOpen,
   CheckCircle2,
   ChevronDown,
@@ -11,10 +12,12 @@ import {
   EyeOff,
   HelpCircle,
   KeyRound,
+  Pencil,
   Plus,
   Save,
   Search,
   Trash2,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { apiFetch } from "@/lib/api";
@@ -64,6 +67,8 @@ export function AiKeysPoolTab({
   onError?: (m: string) => void;
 }) {
   const [secretInputs, setSecretInputs] = useState<Record<string, string>>({});
+  const [editingKeys, setEditingKeys] = useState<Record<string, boolean>>({});
+  const [busyKey, setBusyKey] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
   const [openGuides, setOpenGuides] = useState<Record<string, boolean>>({});
   const [expandAllGuides, setExpandAllGuides] = useState(false);
@@ -164,6 +169,7 @@ export function AiKeysPoolTab({
         body: JSON.stringify({ secrets: nonEmpty }),
       });
       setSecretInputs({});
+      setEditingKeys({});
       const m = `Đã mã hóa và lưu thành công: ${Object.keys(nonEmpty).join(", ")}.`;
       setSecretsSavedNotice(m);
       onMessage(m);
@@ -175,6 +181,69 @@ export function AiKeysPoolTab({
       toast.error(msg);
     } finally {
       setSavingSecrets(false);
+    }
+  };
+
+  const saveSingleSecret = async (keyName: string) => {
+    const val = (secretInputs[keyName] || "").trim();
+    if (!val) {
+      toast.info("Hãy dán khóa API mới vào ô trước khi bấm Lưu.");
+      return;
+    }
+    onError?.("");
+    setSecretsSavedNotice("");
+    setBusyKey(keyName);
+    try {
+      await apiFetch("/api/v1/secrets", {
+        method: "PUT",
+        body: JSON.stringify({ secrets: { [keyName]: val } }),
+      });
+      setSecretInputs((prev) => {
+        const next = { ...prev };
+        delete next[keyName];
+        return next;
+      });
+      setEditingKeys((prev) => ({ ...prev, [keyName]: false }));
+      const m = `Đã cập nhật và mã hóa khóa ${keyName} thành công!`;
+      setSecretsSavedNotice(m);
+      onMessage(m);
+      toast.success(m);
+      await onReload();
+    } catch (e2) {
+      const msg = e2 instanceof Error ? e2.message : `Không thể lưu ${keyName}`;
+      onError?.(msg);
+      toast.error(msg);
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const deleteSingleSecret = async (keyName: string) => {
+    onError?.("");
+    setSecretsSavedNotice("");
+    setBusyKey(keyName);
+    try {
+      await apiFetch("/api/v1/secrets", {
+        method: "PUT",
+        body: JSON.stringify({ delete_keys: [keyName] }),
+      });
+      setSecretInputs((prev) => {
+        const next = { ...prev };
+        delete next[keyName];
+        return next;
+      });
+      setEditingKeys((prev) => ({ ...prev, [keyName]: false }));
+      const m = `Đã xóa khóa cũ của ${keyName}. Bạn có thể dán khóa mới ngay.`;
+      setSecretsSavedNotice(m);
+      onMessage(m);
+      toast.success(m);
+      await onReload();
+    } catch (e2) {
+      const msg = e2 instanceof Error ? e2.message : `Không thể xóa ${keyName}`;
+      onError?.(msg);
+      toast.error(msg);
+    } finally {
+      setBusyKey(null);
     }
   };
 
@@ -353,12 +422,22 @@ export function AiKeysPoolTab({
                         const isVis = Boolean(revealed[item.name]);
                         const guide = getSecretGuide(item.name, item.label);
                         const guideOpen = Boolean(openGuides[item.name]);
+                        const draftVal = secretInputs[item.name] || "";
+                        const isEditing =
+                          !item.configured ||
+                          Boolean(editingKeys[item.name]) ||
+                          draftVal.length > 0;
+                        const isBusy = busyKey === item.name;
                         return (
                           <div
                             key={item.name}
-                            className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/65 p-3 space-y-2 flex flex-col justify-between"
+                            className={`rounded-[10px] border p-3 space-y-2 flex flex-col justify-between ${
+                              item.warning
+                                ? "border-[var(--st-rose-bd)] bg-[var(--st-rose-bg)]"
+                                : "border-[var(--border-subtle)] bg-[var(--bg-elevated)]/65"
+                            }`}
                           >
-                            <div className="space-y-1.5">
+                            <div className="space-y-2">
                               <div className="flex items-start justify-between gap-2">
                                 <div className="min-w-0">
                                   <FieldLabel
@@ -380,9 +459,19 @@ export function AiKeysPoolTab({
                                   </div>
                                 </div>
                                 <Badge
-                                  tone={item.configured ? "emerald" : "neutral"}
+                                  tone={
+                                    item.warning
+                                      ? "rose"
+                                      : item.configured
+                                        ? "emerald"
+                                        : "neutral"
+                                  }
                                 >
-                                  {item.configured ? "✓ Đã cấu hình" : "Chưa đặt"}
+                                  {item.warning
+                                    ? "⚠ Sai loại khóa"
+                                    : item.configured
+                                      ? "✓ Đã cấu hình"
+                                      : "Chưa đặt"}
                                 </Badge>
                               </div>
 
@@ -390,48 +479,138 @@ export function AiKeysPoolTab({
                                 {guide.purpose}
                               </p>
 
-                              <div className="relative">
-                                <TextInput
-                                  id={`sec-${item.name}`}
-                                  type={isVis ? "text" : "password"}
-                                  placeholder={
-                                    item.configured
-                                      ? "Đã lưu trên máy — để trống nếu giữ nguyên"
-                                      : guide.formatExample
-                                        ? `VD: ${guide.formatExample}`
-                                        : item.label
-                                  }
-                                  value={secretInputs[item.name] || ""}
-                                  onChange={(e) =>
-                                    setSecretInputs((prev) => ({
-                                      ...prev,
-                                      [item.name]: e.target.value,
-                                    }))
-                                  }
-                                  className="pr-10"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setRevealed((prev) => ({
-                                      ...prev,
-                                      [item.name]: !prev[item.name],
-                                    }))
-                                  }
-                                  aria-label={
-                                    isVis
-                                      ? `Ẩn ${item.name}`
-                                      : `Hiện ${item.name}`
-                                  }
-                                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-                                >
-                                  {isVis ? (
-                                    <EyeOff className="w-4 h-4" />
-                                  ) : (
-                                    <Eye className="w-4 h-4" />
+                              {item.warning && (
+                                <div className="rounded-[8px] border border-[var(--st-rose-bd)] bg-[var(--bg-card)] px-2.5 py-2 text-[11.5px] text-[var(--st-rose-tx)] flex items-start gap-1.5">
+                                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                                  <span>{item.warning}</span>
+                                </div>
+                              )}
+
+                              {item.configured && !isEditing ? (
+                                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[9px] border border-[var(--border-strong)] bg-[var(--bg-card)] px-3 py-2">
+                                  <div className="text-[12px] text-[var(--text-secondary)] min-w-0">
+                                    <span>Đang lưu: </span>
+                                    <code className="font-mono font-semibold text-[var(--text-primary)]">
+                                      {item.masked_hint || "••••••••"}
+                                    </code>
+                                  </div>
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="secondary"
+                                      disabled={isBusy}
+                                      onClick={() => {
+                                        setEditingKeys((prev) => ({
+                                          ...prev,
+                                          [item.name]: true,
+                                        }));
+                                        setTimeout(() => {
+                                          document
+                                            .getElementById(`sec-${item.name}`)
+                                            ?.focus();
+                                        }, 20);
+                                      }}
+                                    >
+                                      <Pencil className="w-3.5 h-3.5" /> Thay khóa mới
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="danger"
+                                      disabled={isBusy}
+                                      title={`Xóa khóa ${item.name} đang lưu`}
+                                      onClick={() => void deleteSingleSecret(item.name)}
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" /> Xóa
+                                    </Button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="space-y-1.5">
+                                  <div className="flex items-center gap-1.5">
+                                    <div className="relative flex-1 min-w-0">
+                                      <TextInput
+                                        id={`sec-${item.name}`}
+                                        type={isVis ? "text" : "password"}
+                                        placeholder={
+                                          item.configured
+                                            ? `Dán khóa mới (VD: ${guide.formatExample || "AIzaSy..."}) để thay thế khóa cũ...`
+                                            : guide.formatExample
+                                              ? `VD: ${guide.formatExample}`
+                                              : item.label
+                                        }
+                                        value={draftVal}
+                                        onChange={(e) =>
+                                          setSecretInputs((prev) => ({
+                                            ...prev,
+                                            [item.name]: e.target.value,
+                                          }))
+                                        }
+                                        className="pr-9"
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setRevealed((prev) => ({
+                                            ...prev,
+                                            [item.name]: !prev[item.name],
+                                          }))
+                                        }
+                                        aria-label={
+                                          isVis
+                                            ? `Ẩn ${item.name}`
+                                            : `Hiện ${item.name}`
+                                        }
+                                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                                      >
+                                        {isVis ? (
+                                          <EyeOff className="w-4 h-4" />
+                                        ) : (
+                                          <Eye className="w-4 h-4" />
+                                        )}
+                                      </button>
+                                    </div>
+                                    {draftVal.trim().length > 0 && (
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        disabled={isBusy}
+                                        onClick={() => void saveSingleSecret(item.name)}
+                                      >
+                                        <Save className="w-3.5 h-3.5" />
+                                        {isBusy ? "Đang lưu..." : "Lưu ngay"}
+                                      </Button>
+                                    )}
+                                    {item.configured && (
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="secondary"
+                                        disabled={isBusy}
+                                        onClick={() => {
+                                          setSecretInputs((prev) => {
+                                            const next = { ...prev };
+                                            delete next[item.name];
+                                            return next;
+                                          });
+                                          setEditingKeys((prev) => ({
+                                            ...prev,
+                                            [item.name]: false,
+                                          }));
+                                        }}
+                                      >
+                                        <X className="w-3.5 h-3.5" /> Hủy
+                                      </Button>
+                                    )}
+                                  </div>
+                                  {item.configured && item.masked_hint && (
+                                    <p className="text-[11px] text-[var(--text-muted)]">
+                                      Khóa cũ đang lưu: <code>{item.masked_hint}</code> — dán khóa mới rồi bấm <strong>Lưu ngay</strong> để ghi đè.
+                                    </p>
                                   )}
-                                </button>
-                              </div>
+                                </div>
+                              )}
                             </div>
 
                             <div className="space-y-2 pt-0.5">

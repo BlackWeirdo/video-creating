@@ -22,6 +22,7 @@ from videocreator.muse_gateway.security import validate_gateway_base_url
 from videocreator.paths import AppPaths
 from videocreator.secrets_store import SecretsStore
 from videocreator.trends.readiness import clear_apify_usage_cache
+from videocreator.trends.youtube import validate_youtube_api_key_format
 from videocreator.workspaces import get_workspace
 
 router = APIRouter()
@@ -229,29 +230,57 @@ async def api_v1_update_settings(
     return JSONResponse({"settings": validated.model_dump(mode="json")})
 
 
+def _mask_secret_hint(raw_val: str | None) -> str:
+    val = (raw_val or "").strip()
+    if not val:
+        return ""
+    n = len(val)
+    if n >= 12:
+        return f"{val[:5]}••••{val[-3:]} ({n} ký tự)"
+    if n >= 5:
+        return f"{val[:2]}•••• ({n} ký tự)"
+    return f"•••• ({n} ký tự)"
+
+
+def _secret_format_warning(key_name: str, raw_val: str | None) -> str | None:
+    if not raw_val:
+        return None
+    if key_name == "YOUTUBE_API_KEY":
+        return validate_youtube_api_key_format(raw_val)
+    return None
+
+
 @router.get("/secrets")
 async def api_v1_list_secrets(request: Request) -> JSONResponse:
-    """Lists secret metadata (`configured: bool`) without EVER exposing secret values."""
+    """Lists secret metadata (`configured`, `masked_hint`, `warning`) without EVER exposing full secret values."""
     secrets: SecretsStore = request.app.state.secrets
     stored_keys = set(secrets.list_keys())
     known_names = {k for k, _ in KNOWN_SECRET_KEYS}
     items: list[dict[str, Any]] = []
     for key_name, label in KNOWN_SECRET_KEYS:
+        has_val = secrets.has(key_name)
+        raw_val = secrets.get(key_name) if has_val else None
         items.append(
             {
                 "name": key_name,
                 "label": label,
-                "configured": secrets.has(key_name),
+                "configured": has_val,
+                "masked_hint": _mask_secret_hint(raw_val) if has_val else "",
+                "warning": _secret_format_warning(key_name, raw_val) if has_val else None,
             }
         )
     for extra in sorted(stored_keys - known_names):
         if extra.startswith("ACCOUNT_TOKEN_"):
             continue
+        has_val = secrets.has(extra)
+        raw_val = secrets.get(extra) if has_val else None
         items.append(
             {
                 "name": extra,
                 "label": "Khóa tùy chỉnh",
-                "configured": secrets.has(extra),
+                "configured": has_val,
+                "masked_hint": _mask_secret_hint(raw_val) if has_val else "",
+                "warning": None,
             }
         )
     return JSONResponse({"secrets": items})
