@@ -12,10 +12,12 @@ import {
   EyeOff,
   HelpCircle,
   KeyRound,
+  Loader2,
   Pencil,
   Plus,
   Save,
   Search,
+  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -37,9 +39,98 @@ import { Button } from "@/components/ui/button";
 import { FieldLabel, SelectBox, TextInput } from "@/components/ui/form-controls";
 import { EmptyState } from "@/components/vc/StatCard";
 
+const RECOMMENDED_WRITER_ROUTES = ["claude_cli", "claude_api", "gemini_api"];
+
+export function WriterSubscriptionHint({
+  writerRoutes,
+  onReload,
+  onMessage,
+  onError,
+}: {
+  writerRoutes: string[];
+  onReload: () => Promise<void>;
+  onMessage: (m: string) => void;
+  onError?: (m: string) => void;
+}) {
+  const [applying, setApplying] = useState(false);
+
+  if (writerRoutes[0] === "claude_cli") {
+    return null;
+  }
+
+  const applyClaudeSubscription = async () => {
+    setApplying(true);
+    onError?.("");
+    try {
+      await apiFetch("/api/v1/settings", {
+        method: "PUT",
+        body: JSON.stringify({
+          ai: {
+            routes: {
+              writer: RECOMMENDED_WRITER_ROUTES,
+            },
+          },
+        }),
+      });
+      const m =
+        "Đã chuyển vai viết kịch bản (writer) sang ưu tiên thuê bao Claude CLI (claude_cli → claude_api → gemini_api).";
+      onMessage(m);
+      toast.success(m);
+      await onReload();
+    } catch (e2) {
+      const errMsg =
+        e2 instanceof Error
+          ? e2.message
+          : "Không thể cập nhật thứ tự nhà cung cấp cho vai viết kịch bản";
+      onError?.(errMsg);
+      toast.error(errMsg);
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  return (
+    <div
+      role="region"
+      aria-label="Gợi ý tối ưu chi phí viết kịch bản"
+      className="rounded-[12px] border border-[var(--st-amber-bd)] bg-[var(--st-amber-bg)] px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+    >
+      <div className="space-y-0.5 min-w-0 flex-1">
+        <div className="flex items-center gap-2 text-[13.5px] font-bold text-[var(--st-amber-tx)]">
+          <Sparkles className="w-4 h-4 shrink-0" />
+          <span>Dùng thuê bao Claude cho viết kịch bản</span>
+        </div>
+        <p className="text-[12.5px] text-[var(--text-secondary)]">
+          Vai <code>writer</code> hiện đang đặt{" "}
+          <code>{writerRoutes.join(" → ") || "chưa cấu hình"}</code>. Chuyển sang{" "}
+          <code>claude_cli → claude_api → gemini_api</code> để ưu tiên gói thuê
+          bao Claude không tốn phí theo lượt, chỉ rơi về API khi CLI nghỉ hạn
+          mức.
+        </p>
+      </div>
+      <Button
+        type="button"
+        size="sm"
+        disabled={applying}
+        onClick={() => void applyClaudeSubscription()}
+      >
+        {applying ? (
+          <>
+            <Loader2 className="w-3.5 h-3.5 animate-spin" /> Đang áp dụng...
+          </>
+        ) : (
+          "Áp dụng"
+        )}
+      </Button>
+    </div>
+  );
+}
+
 export function AiKeysPoolTab({
   secrets,
   poolKeys,
+  writerRoutes = RECOMMENDED_WRITER_ROUTES,
+  settingsLoaded = true,
   claudeMode,
   setClaudeMode,
   claudeBaseUrl,
@@ -54,6 +145,8 @@ export function AiKeysPoolTab({
 }: {
   secrets: SecretMeta[];
   poolKeys: PooledKeyRow[];
+  writerRoutes?: string[];
+  settingsLoaded?: boolean;
   claudeMode: ClaudeProviderMode;
   setClaudeMode: (v: ClaudeProviderMode) => void;
   claudeBaseUrl: string;
@@ -319,6 +412,15 @@ export function AiKeysPoolTab({
 
   return (
     <div className="space-y-4">
+      {settingsLoaded && (
+        <WriterSubscriptionHint
+          writerRoutes={writerRoutes}
+          onReload={onReload}
+          onMessage={onMessage}
+          onError={onError}
+        />
+      )}
+
       <AnthropicConfigCard
         mode={claudeMode}
         onModeChange={setClaudeMode}

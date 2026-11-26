@@ -28,6 +28,11 @@ export default function SettingsPage() {
   const [computeConc, setComputeConc] = useState(1);
   const [dailyUsd, setDailyUsd] = useState(5.0);
   const [apiFallback, setApiFallback] = useState("ask");
+  const [writerRoutes, setWriterRoutes] = useState<string[]>([
+    "claude_cli",
+    "claude_api",
+    "gemini_api",
+  ]);
   const [claudeMode, setClaudeMode] = useState<"official" | "third_party">("official");
   const [claudeBaseUrl, setClaudeBaseUrl] = useState("https://api.shopdonk.com/v1");
   const [claudeWriterModel, setClaudeWriterModel] = useState("claude-opus-5-5");
@@ -79,6 +84,7 @@ export default function SettingsPage() {
             worker: { io_concurrency: number; compute_concurrency: number };
             budget: { daily_usd: number };
             ai: {
+              routes?: { writer?: string[]; vision?: string[] };
               policy: { api_fallback: string };
               claude_provider_mode?: "official" | "third_party";
               claude_base_url?: string;
@@ -150,6 +156,9 @@ export default function SettingsPage() {
           setComputeConc(s.worker?.compute_concurrency ?? 1);
           setDailyUsd(s.budget?.daily_usd ?? 5.0);
           setApiFallback(s.ai?.policy?.api_fallback ?? "ask");
+          if (Array.isArray(s.ai?.routes?.writer)) {
+            setWriterRoutes(s.ai.routes.writer);
+          }
           if (
             s.ai?.claude_provider_mode === "official" ||
             s.ai?.claude_provider_mode === "third_party"
@@ -257,6 +266,7 @@ export default function SettingsPage() {
             setDailyUsd={setDailyUsd}
             apiFallback={apiFallback}
             setApiFallback={setApiFallback}
+            writerRoutes={writerRoutes}
             timezone={timezone}
             setTimezone={setTimezone}
             mirrorBaseUrl={mirrorBaseUrl}
@@ -276,6 +286,8 @@ export default function SettingsPage() {
           <AiKeysPoolTab
             secrets={secrets}
             poolKeys={poolKeys}
+            writerRoutes={writerRoutes}
+            settingsLoaded={settingsLoaded}
             claudeMode={claudeMode}
             setClaudeMode={setClaudeMode}
             claudeBaseUrl={claudeBaseUrl}

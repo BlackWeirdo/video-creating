@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { apiFetch } from "@/lib/api";
 import { STORAGE_KEYS } from "@/config/navigation";
 import { VoiceOption } from "@/app/settings/types";
+import { WriterSubscriptionHint } from "@/app/settings/AiKeysPoolTab";
 import { Card, CardTitleRow, SectionHeading } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import {
@@ -25,6 +26,7 @@ export function AppearanceAndWorkerTab({
   setDailyUsd,
   apiFallback,
   setApiFallback,
+  writerRoutes = ["claude_cli", "claude_api", "gemini_api"],
   timezone,
   setTimezone,
   mirrorBaseUrl,
@@ -46,6 +48,7 @@ export function AppearanceAndWorkerTab({
   setDailyUsd: (v: number) => void;
   apiFallback: string;
   setApiFallback: (v: string) => void;
+  writerRoutes?: string[];
   timezone: string;
   setTimezone: (v: string) => void;
   mirrorBaseUrl: string;
@@ -216,6 +219,15 @@ export function AppearanceAndWorkerTab({
           <SectionHeading>
             Tiến trình xử lý nền, Ngân sách AI &amp; Giọng đọc mặc định
           </SectionHeading>
+
+          {!disabled && (
+            <WriterSubscriptionHint
+              writerRoutes={writerRoutes}
+              onReload={onReload}
+              onMessage={onMessage}
+              onError={onError}
+            />
+          )}
 
           <div className="grid md:grid-cols-3 gap-3">
             <div>

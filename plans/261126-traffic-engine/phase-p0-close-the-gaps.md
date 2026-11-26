@@ -20,7 +20,7 @@ Mục tiêu: một đề xuất xu hướng ở workspace `hybrid_remix` / `full
 - Item lỗi lần 1 không được queue ngay, được queue sau khi qua `analysis_retry_at` (dùng `now_dt`).
 - Sau 3 lần lỗi không tự queue nữa; endpoint retry-failed queue lại.
 
-## WP-0.2 Chuyển vai `writer` sang thuê bao Claude
+## WP-0.2 Chuyển vai `writer` sang thuê bao Claude ✅
 
 **Vấn đề:** `AIRoutesConfig.writer` / `vision` mặc định `["claude_api"]` (`src/videocreator/config_ai.py`) → trả tiền theo lượt.
 
