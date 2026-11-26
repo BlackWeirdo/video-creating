@@ -543,49 +543,12 @@ def request_assets(
     return created
 
 
-def run_resolve_assets_job(paths: AppPaths, suggestion_id: int) -> str:
-    """Worker handler for `resolve_assets`: ensures requests exist and kicks the Muse dispatcher."""
-    sid = abs(int(suggestion_id))
-    opts = _load_pending_plan_options(paths, sid)
-    cnt = request_assets(
-        paths,
-        sid,
-        count=int(opts.get("count") or 1),
-        auto_render=bool(opts.get("auto_render", False)),
-        voice_lang=str(opts.get("voice_lang") or "none"),
-        caption_lang=str(opts.get("caption_lang") or "vi"),
-        target_duration_s=float(opts.get("target_duration_s") or 15.0),
-        actor="worker",
-    )
-    tick = run_muse_dispatcher_tick(paths)
-    return f"Đã xếp {cnt} cảnh Muse (gửi ngay: {tick.get('submitted_now', 0)})"
-
-
-def _finalize_suggestion_assets_into_plan(paths: AppPaths, suggestion_id: int) -> int | None:
-    """Enqueues `plan` once every `asset_requests` row for `suggestion_id` is terminal."""
-    all_reqs = query_all(
-        paths.db_file,
-        "SELECT * FROM asset_requests WHERE suggestion_id = ? ORDER BY beat_idx ASC, id ASC",
-        (int(suggestion_id),),
-    )
-    if not all_reqs:
-        return None
-    if any(str(r["status"]) in ("pending", "generating") for r in all_reqs):
-        return None
-    active_muse = query_one(
-        paths.db_file,
-        """
-        SELECT 1 AS c
-        FROM muse_tasks
-        WHERE purpose = ? AND ref_type = 'suggestion' AND ref_id = ?
-          AND status IN ('pending', 'waiting_quota', 'submitted', 'importing')
-        LIMIT 1
-        """,
-        (ASSET_RESOLVER_PURPOSE, int(suggestion_id)),
-    )
-    if active_muse is not None:
-        return None
-
+def _enqueue_plan_for_suggestion(
+    paths: AppPaths,
+    suggestion_id: int,
+    ready_reqs: list[dict[str, Any]],
+) -> int | None:
+    """Builds updated suggestion formula, saves plan request params, and enqueues `plan` once."""
     ref_key = -int(suggestion_id)
     with get_write_conn(paths.db_file) as conn:
         already = conn.execute(
@@ -602,10 +565,7 @@ def _finalize_suggestion_assets_into_plan(paths: AppPaths, suggestion_id: int) -
     ws = require_workspace(paths.db_file, ws_id)
     ws_aspect = str(ws.get("default_aspect_ratio") or "9:16")
 
-    ready_reqs = [
-        r for r in all_reqs if str(r["status"]) == "ready" and r.get("shot_id") is not None
-    ]
-    ready_shot_ids = [int(r["shot_id"]) for r in ready_reqs]
+    ready_shot_ids = [int(r["shot_id"]) for r in ready_reqs if r.get("shot_id") is not None]
 
     formula = load_suggestion_formula(paths.db_file, int(suggestion_id)) or {}
     usable_ids = _existing_usable_shot_ids(paths, ws_id)
@@ -637,6 +597,8 @@ def _finalize_suggestion_assets_into_plan(paths: AppPaths, suggestion_id: int) -
                     "role": str(m.get("role") or "closeup"),
                 }
     for r in ready_reqs:
+        if r.get("shot_id") is None:
+            continue
         b_i = int(r["beat_idx"])
         beat_map_by_idx[b_i] = {
             "beat_index": b_i,
@@ -686,6 +648,70 @@ def _finalize_suggestion_assets_into_plan(paths: AppPaths, suggestion_id: int) -
     )
     _options_file(paths, int(suggestion_id)).unlink(missing_ok=True)
     return enqueue_job(paths.db_file, "plan", ref_id=ref_key, workspace_id=ws_id, dedupe_active=True)
+
+
+def run_resolve_assets_job(
+    paths: AppPaths,
+    suggestion_id: int,
+    *,
+    writer_provider: AIProvider | None = None,
+) -> str:
+    """Worker handler for `resolve_assets`: creates asset requests and kicks the Muse dispatcher."""
+    sid = abs(int(suggestion_id))
+    opts = _load_pending_plan_options(paths, sid)
+    cnt = request_assets(
+        paths,
+        sid,
+        count=int(opts.get("count") or 1),
+        auto_render=bool(opts.get("auto_render", False)),
+        voice_lang=str(opts.get("voice_lang") or "none"),
+        caption_lang=str(opts.get("caption_lang") or "vi"),
+        target_duration_s=float(opts.get("target_duration_s") or 15.0),
+        writer_provider=writer_provider,
+        actor="worker",
+    )
+    if cnt == 0:
+        has_any = query_one(
+            paths.db_file,
+            "SELECT 1 AS c FROM asset_requests WHERE suggestion_id = ? LIMIT 1",
+            (sid,),
+        )
+        if has_any is None:
+            plan_jid = _enqueue_plan_for_suggestion(paths, sid, [])
+            return f"Kho shot đã đủ; đã xếp tác vụ lập kịch bản #{plan_jid}"
+    tick = run_muse_dispatcher_tick(paths)
+    return f"Đã xếp {cnt} cảnh Muse (gửi ngay: {tick.get('submitted_now', 0)})"
+
+
+def _finalize_suggestion_assets_into_plan(paths: AppPaths, suggestion_id: int) -> int | None:
+    """Enqueues `plan` once every `asset_requests` row for `suggestion_id` is terminal."""
+    all_reqs = query_all(
+        paths.db_file,
+        "SELECT * FROM asset_requests WHERE suggestion_id = ? ORDER BY beat_idx ASC, id ASC",
+        (int(suggestion_id),),
+    )
+    if not all_reqs:
+        return None
+    if any(str(r["status"]) in ("pending", "generating") for r in all_reqs):
+        return None
+    active_muse = query_one(
+        paths.db_file,
+        """
+        SELECT 1 AS c
+        FROM muse_tasks
+        WHERE purpose = ? AND ref_type = 'suggestion' AND ref_id = ?
+          AND status IN ('pending', 'waiting_quota', 'submitted', 'importing')
+        LIMIT 1
+        """,
+        (ASSET_RESOLVER_PURPOSE, int(suggestion_id)),
+    )
+    if active_muse is not None:
+        return None
+
+    ready_reqs = [
+        r for r in all_reqs if str(r["status"]) == "ready" and r.get("shot_id") is not None
+    ]
+    return _enqueue_plan_for_suggestion(paths, int(suggestion_id), ready_reqs)
 
 
 def _enqueue_fidelity_retry_task(
@@ -970,5 +996,6 @@ __all__ = [
     "plan_missing_beats",
     "request_assets",
     "run_resolve_assets_job",
+    "save_pending_plan_options",
     "summarize_asset_requests_by_suggestion",
 ]

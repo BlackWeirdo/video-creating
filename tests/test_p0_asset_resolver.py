@@ -15,6 +15,7 @@ from fakes.fake_muse_gateway import FakeMuseGatewayServer  # noqa: E402
 from videocreator.app import create_app
 from videocreator.config import load_settings, save_settings
 from videocreator.db import get_conn, query_all, query_one
+from videocreator.jobs import QuotaWaitRequested
 from videocreator.muse_gateway.dispatcher import run_muse_dispatcher_tick
 from videocreator.pipeline.asset_resolver import (
     BeatPromptBatch,
@@ -22,6 +23,7 @@ from videocreator.pipeline.asset_resolver import (
     build_beat_prompts,
     plan_missing_beats,
     request_assets,
+    run_resolve_assets_job,
 )
 from videocreator.pipeline.ffmpeg import run_ffmpeg
 from videocreator.products import add_product_image, create_product
@@ -161,12 +163,25 @@ def test_full_ai_empty_library_three_beats_generates_muse_shots_and_enqueues_pla
             assert acc_body["accepted"] is True
             assert acc_body["producing_assets"] is True
             assert acc_body["job_kind"] == "resolve_assets"
+            resolve_job_id = int(acc_body["job_id"])
 
-            # `plan` job must NOT be queued before Muse finishes generating the 3 missing scenes
-            plan_jobs_before = query_all(
-                paths.db_file, "SELECT * FROM jobs WHERE kind = 'plan' AND ref_id = -501"
+            # Accepting via HTTP returns immediately with only the `resolve_assets` job queued;
+            # NO `asset_requests`, `muse_tasks`, or `plan` jobs exist before the worker runs!
+            resolve_job_row = query_one(
+                paths.db_file, "SELECT kind, status, ref_id FROM jobs WHERE id = ?", (resolve_job_id,)
             )
-            assert plan_jobs_before == []
+            assert resolve_job_row == {
+                "kind": "resolve_assets",
+                "status": "queued",
+                "ref_id": 501,
+            }
+            assert query_all(paths.db_file, "SELECT * FROM asset_requests WHERE suggestion_id = 501") == []
+            assert query_all(paths.db_file, "SELECT * FROM muse_tasks WHERE ref_id = 501") == []
+            assert query_all(paths.db_file, "SELECT * FROM jobs WHERE kind = 'plan' AND ref_id = -501") == []
+
+            # Running `run_resolve_assets_job` creates the 3 `asset_requests` + 3 `muse_tasks` and submits them
+            job_summary = run_resolve_assets_job(paths, 501)
+            assert "3 cảnh Muse" in job_summary
 
             reqs = query_all(
                 paths.db_file,
@@ -199,9 +214,7 @@ def test_full_ai_empty_library_three_beats_generates_muse_shots_and_enqueues_pla
             assert len(assets_before.json()["assets"]) == 3
             assert all(a["media_url"] is None for a in assets_before.json()["assets"])
 
-            # Tick 1 submits all 3 tasks (resolving product image from `products.images_json` to data URL)
-            tick_submit = run_muse_dispatcher_tick(paths)
-            assert tick_submit["submitted_now"] == 3
+            # `run_resolve_assets_job` already ran tick 1 (submitting all 3 tasks with data: URL product refs)
             assert len(gw.state.submitted_payloads) == 3
             for sent in gw.state.submitted_payloads:
                 assert sent.get("images") and sent["images"][0].startswith("data:image/png;base64,")
@@ -390,3 +403,121 @@ def test_strict_footage_never_creates_requests_and_muse_disabled_falls_back_to_s
             ws_shots = shots_res.json()["shots"]
             assert len(ws_shots) == 1
             assert ws_shots[0]["source_kind"] == "studio_backdrop"
+
+
+class _QuotaWaitBeatWriter:
+    """In-process `AIProvider` raising `QuotaWaitRequested` during `generate_json`."""
+
+    name = "local_quota_wait_writer"
+    route_kind = "subscription"
+
+    def generate_json(self, prompt: str, schema: Any) -> Any:
+        raise QuotaWaitRequested("Claude CLI đang chờ hồi hạn mức", retry_after_s=1800)
+
+
+def test_accept_succeeds_when_writer_out_of_quota_and_resolve_job_handles_quota_and_late_shots(
+    tmp_path: Path,
+) -> None:
+    app = create_app(data_dir=tmp_path / "data_f4", start_worker=False)
+    paths = app.state.paths
+
+    with FakeMuseGatewayServer(tmp_path) as gw:
+        cfg = load_settings(paths.config_file)
+        cfg.muse_gateway.enabled = True
+        cfg.muse_gateway.base_url = gw.base_url
+        cfg.muse_gateway.use_webhook = False
+        save_settings(paths.config_file, cfg)
+
+        ws_id = create_workspace(
+            paths.db_file,
+            name="Gốm Men Lam",
+            slug="gom-men-lam",
+            content_policy="hybrid_remix",
+        )
+        with get_conn(paths.db_file) as conn:
+            conn.execute(
+                """
+                INSERT INTO trend_items (id, workspace_id, source, external_id, url, published_at, analysis_json, analysis_status)
+                VALUES
+                    (71, ?, 'tiktok', 'tt_71', 'https://tiktok.com/71', '2026-11-26T00:00:00Z',
+                     '{"hook":"Hook 71","structure":[{"duration_s":5.0,"role":"hook","what":"Cảnh mở đầu"}]}', 'done'),
+                    (72, ?, 'tiktok', 'tt_72', 'https://tiktok.com/72', '2026-11-26T00:00:00Z',
+                     '{"hook":"Hook 72","structure":[{"duration_s":5.0,"role":"hook","what":"Cảnh duy nhất"}]}', 'done')
+                """,
+                (ws_id, ws_id),
+            )
+            conn.execute(
+                """
+                INSERT INTO suggestions (id, workspace_id, trend_item_id, text, formula_json, status)
+                VALUES
+                    (1101, ?, 71, 'Đề xuất kiểm tra QuotaWaitRequested', '{"formula":"hook-first"}', 'new'),
+                    (1102, ?, 72, 'Đề xuất có shot thật bổ sung sau khi accept', '{"formula":"hook-first","recommended_shot_ids":[9999]}', 'new')
+                """,
+                (ws_id, ws_id),
+            )
+
+        with TestClient(app) as client:
+            # 1. Accept succeeds without calling LLM; `run_resolve_assets_job` propagates QuotaWaitRequested cleanly
+            r1 = client.post("/api/v1/suggestions/1101/accept", json={"workspace_id": ws_id})
+            assert r1.status_code == 200, r1.text
+            assert r1.json()["accepted"] is True
+            assert r1.json()["job_kind"] == "resolve_assets"
+            assert query_all(paths.db_file, "SELECT * FROM asset_requests WHERE suggestion_id = 1101") == []
+
+            with pytest.raises(QuotaWaitRequested):
+                run_resolve_assets_job(paths, 1101, writer_provider=_QuotaWaitBeatWriter())
+
+            assert query_all(paths.db_file, "SELECT * FROM asset_requests WHERE suggestion_id = 1101") == []
+
+            # 2. Suggestion 1102 is accepted while shot library is empty, then real footage arrives before job runs
+            r2 = client.post("/api/v1/suggestions/1102/accept", json={"workspace_id": ws_id})
+            assert r2.status_code == 200, r2.text
+            assert r2.json()["job_kind"] == "resolve_assets"
+
+            rel_mp4 = "assets/real_late_arrival.mp4"
+            dest_mp4 = paths.media_dir / rel_mp4
+            dest_mp4.parent.mkdir(parents=True, exist_ok=True)
+            run_ffmpeg(
+                [
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=c=0x0284c7:s=360x640:r=24:d=3.0",
+                    "-c:v",
+                    "libx264",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-preset",
+                    "ultrafast",
+                    "-an",
+                    str(dest_mp4),
+                ]
+            )
+            with get_conn(paths.db_file) as conn:
+                aid = int(
+                    conn.execute(
+                        "INSERT INTO assets (workspace_id, kind, path, duration_s, meta_json) VALUES (?, 'broll', ?, 3.0, '{}')",
+                        (ws_id, rel_mp4),
+                    ).lastrowid
+                )
+                real_sid = int(
+                    conn.execute(
+                        "INSERT INTO shots (asset_id, idx, start_s, end_s, description, quality) VALUES (?, 0, 0.0, 3.0, 'Shot thật mới tải lên', 5)",
+                        (aid,),
+                    ).lastrowid
+                )
+                conn.execute(
+                    "UPDATE suggestions SET formula_json = ? WHERE id = 1102",
+                    (json.dumps({"formula": "hook-first", "recommended_shot_ids": [real_sid]}),),
+                )
+
+            summary = run_resolve_assets_job(paths, 1102)
+            assert "đã xếp tác vụ lập kịch bản" in summary
+            assert query_all(paths.db_file, "SELECT * FROM asset_requests WHERE suggestion_id = 1102") == []
+            plan_jobs = query_all(
+                paths.db_file, "SELECT * FROM jobs WHERE kind = 'plan' AND ref_id = -1102"
+            )
+            assert len(plan_jobs) == 1
+            saved_req = json.loads((paths.work_dir / "plan_req_-1102.json").read_text(encoding="utf-8"))[0]
+            assert saved_req["formula"]["recommended_shot_ids"] == [real_sid]
+

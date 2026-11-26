@@ -13,7 +13,7 @@ from videocreator.pipeline.asset_resolver import (
     RESOLVE_ASSETS_JOB_KIND,
     is_muse_gateway_online,
     plan_missing_beats,
-    request_assets,
+    save_pending_plan_options,
 )
 from videocreator.pipeline.plan_request import save_plan_request_params
 from videocreator.pipeline.render_inputs import pick_music_asset_record
@@ -207,24 +207,23 @@ def accept_suggestion(
                 "UPDATE suggestions SET workspace_id = ? WHERE id = ?",
                 (eff_ws_id, suggestion_id),
             )
-        created_reqs = request_assets(
+        save_pending_plan_options(
             paths,
             suggestion_id,
+            workspace_id=eff_ws_id,
             count=max(1, int(count)),
             auto_render=auto_render,
             voice_lang=voice_lang,
             caption_lang=cfg.telegram.default_caption_lang,
             target_duration_s=target_duration_s,
-            actor=actor,
         )
-        if created_reqs > 0:
-            return enqueue_job(
-                paths.db_file,
-                RESOLVE_ASSETS_JOB_KIND,
-                ref_id=int(suggestion_id),
-                workspace_id=eff_ws_id,
-                dedupe_active=True,
-            )
+        return enqueue_job(
+            paths.db_file,
+            RESOLVE_ASSETS_JOB_KIND,
+            ref_id=int(suggestion_id),
+            workspace_id=eff_ws_id,
+            dedupe_active=True,
+        )
 
     if want_studio and studio_ready:
         music_rec = pick_music_asset_record(
