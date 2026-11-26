@@ -21,6 +21,7 @@ from videocreator.muse_gateway.errors import MuseGatewayError
 from videocreator.muse_gateway.security import validate_gateway_base_url
 from videocreator.paths import AppPaths
 from videocreator.secrets_store import SecretsStore
+from videocreator.trends.readiness import clear_apify_usage_cache
 from videocreator.workspaces import get_workspace
 
 router = APIRouter()
@@ -202,6 +203,8 @@ async def api_v1_update_settings(
             compute_concurrency=int(validated.worker.compute_concurrency),
         )
 
+    clear_apify_usage_cache()
+
     with get_conn(paths.db_file) as conn:
         record_audit(
             conn,
@@ -272,6 +275,9 @@ async def api_v1_update_secrets(
         if clean_d and secrets.has(clean_d):
             secrets.delete(clean_d)
             deleted_keys.append(clean_d)
+
+    if changed_keys or deleted_keys:
+        clear_apify_usage_cache()
 
     with get_conn(paths.db_file) as conn:
         record_audit(

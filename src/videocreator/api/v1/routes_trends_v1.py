@@ -19,6 +19,11 @@ from videocreator.trends.apify import APIFY_SOURCE_CLASSES
 from videocreator.trends.apify_watch import normalize_apify_watch
 from videocreator.trends.facebook import normalize_facebook_source
 from videocreator.trends.links import add_pasted_link
+from videocreator.trends.readiness import (
+    evaluate_source_statuses,
+    evaluate_trends_readiness,
+    probe_source_connection,
+)
 from videocreator.trends.scan import build_trend_sources
 from videocreator.trends.suggestion_actions import accept_suggestion, dismiss_suggestion
 
@@ -63,26 +68,18 @@ async def api_v1_list_watchlist(
     paths: AppPaths = request.app.state.paths
     secrets: SecretsStore = request.app.state.secrets
     ws_id = resolve_workspace_id(paths.db_file, workspace_id)
-
-    sources = build_trend_sources(paths, secrets)
-    source_statuses = []
-    for name, src in sources.items():
-        ok, reason = src.status()
-        source_statuses.append(
-            {
-                "name": name,
-                "kinds": list(src.kinds),
-                "enabled": ok,
-                "reason": reason or "Đang bật",
-            }
-        )
-    items = query_all(
-        paths.db_file,
-        "SELECT * FROM watch_items WHERE workspace_id = ? ORDER BY source, id ASC",
-        (ws_id,),
+    readiness = await asyncio.to_thread(
+        evaluate_trends_readiness, paths, secrets, ws_id, check_apify_live=True
     )
     return JSONResponse(
-        {"watchlist": items, "sources": source_statuses, "workspace_id": ws_id}
+        {
+            "watchlist": readiness["watchlist"],
+            "sources": readiness["sources"],
+            "scan_readiness": readiness["scan_readiness"],
+            "ai_readiness": readiness["ai_readiness"],
+            "link_readiness": readiness["link_readiness"],
+            "workspace_id": ws_id,
+        }
     )
 
 
@@ -99,9 +96,18 @@ async def api_v1_create_watch_item(
     if not clean_val:
         raise HTTPException(status_code=400, detail="Giá trị theo dõi không được rỗng")
 
-    adapter = build_trend_sources(paths, secrets).get(src_name)
+    adapter = build_trend_sources(paths, secrets, include_all=True).get(src_name)
     if adapter is None:
         raise HTTPException(status_code=400, detail=f"Nguồn '{src_name}' không tồn tại")
+
+    statuses = evaluate_source_statuses(paths, secrets, check_apify_live=False)
+    src_status = next((s for s in statuses if s["name"] == src_name), None)
+    if src_status is not None and src_status["state"] == "locked":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Nguồn {src_status['label']} đang bị khóa: {src_status['reason']}",
+        )
+
     if kind_name not in adapter.kinds:
         raise HTTPException(
             status_code=400,
@@ -218,13 +224,50 @@ async def api_v1_scan_trends(
     body: TrendScanBody | None = None,
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
+    secrets: SecretsStore = request.app.state.secrets
     ws_id = resolve_workspace_id(
         paths.db_file, body.workspace_id if body else None, require_active=True
     )
-    job_id = enqueue_job(
-        paths.db_file, "scan_trends", ref_id=0, lane="io", workspace_id=ws_id
+    readiness = await asyncio.to_thread(
+        evaluate_trends_readiness, paths, secrets, ws_id, check_apify_live=True
     )
-    return JSONResponse({"queued": True, "job_id": job_id, "workspace_id": ws_id})
+    scan_info = readiness["scan_readiness"]
+    if not scan_info["can_scan"]:
+        raise HTTPException(status_code=400, detail=scan_info["reason"])
+    job_id = enqueue_job(
+        paths.db_file,
+        "scan_trends",
+        ref_id=ws_id,
+        lane="io",
+        workspace_id=ws_id,
+        dedupe_active=True,
+    )
+    return JSONResponse(
+        {
+            "queued": True,
+            "job_id": job_id,
+            "workspace_id": ws_id,
+            "scan_readiness": scan_info,
+            "ai_readiness": readiness["ai_readiness"],
+        }
+    )
+
+
+@router.post("/trends/sources/{source}/test")
+async def api_v1_test_trend_source(
+    request: Request,
+    source: str,
+) -> JSONResponse:
+    paths: AppPaths = request.app.state.paths
+    secrets: SecretsStore = request.app.state.secrets
+    try:
+        result = await asyncio.to_thread(probe_source_connection, paths, secrets, source)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    sources = await asyncio.to_thread(
+        evaluate_source_statuses, paths, secrets, check_apify_live=False
+    )
+    return JSONResponse({"result": result, "sources": sources})
 
 
 @router.post("/trends/link", status_code=201)

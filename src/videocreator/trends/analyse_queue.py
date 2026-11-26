@@ -48,7 +48,7 @@ def enqueue_trend_analysis(paths: AppPaths, trend_item_id: int) -> bool:
     """Queues analysis for one item. No-op (False) if it is analysed or already has a live job."""
     row = query_one(
         paths.db_file,
-        "SELECT analysis_json, json_extract(metrics_json, '$.pinned') AS pinned FROM trend_items WHERE id = ?",
+        "SELECT workspace_id, analysis_json, json_extract(metrics_json, '$.pinned') AS pinned FROM trend_items WHERE id = ?",
         (trend_item_id,),
     )
     if row is None or row.get("analysis_json"):
@@ -56,28 +56,60 @@ def enqueue_trend_analysis(paths: AppPaths, trend_item_id: int) -> bool:
     if _has_active_job(paths, trend_item_id):
         return False
     priority = PRIORITY_PINNED if row.get("pinned") else PRIORITY_BACKGROUND
-    enqueue_job(paths.db_file, ANALYSE_TREND_JOB_KIND, ref_id=trend_item_id, priority=priority)
+    ws_id = int(row.get("workspace_id") or 1)
+    enqueue_job(
+        paths.db_file,
+        ANALYSE_TREND_JOB_KIND,
+        ref_id=trend_item_id,
+        priority=priority,
+        workspace_id=ws_id,
+    )
     set_analysis_status(paths, trend_item_id, "queued")
     return True
 
 
-def enqueue_top_trends(paths: AppPaths, *, top_n: int | None = None) -> list[int]:
+def enqueue_top_trends(
+    paths: AppPaths,
+    *,
+    top_n: int | None = None,
+    workspace_id: int | None = None,
+) -> list[int]:
     """Queues the best-scored unanalysed items of every source (skips ones that already failed)."""
     limit = top_n if top_n is not None else load_settings(paths.config_file).trends.auto_analyse_top_n
     queued: list[int] = []
-    sources = query_all(paths.db_file, "SELECT DISTINCT source FROM trend_items ORDER BY source ASC")
-    for s_row in sources:
-        candidates = query_all(
+    if workspace_id is not None and int(workspace_id) > 0:
+        sources = query_all(
             paths.db_file,
-            """
-            SELECT id FROM trend_items
-            WHERE source = ? AND (analysis_json IS NULL OR analysis_json = '')
-              AND COALESCE(analysis_status, '') != 'failed'
-            ORDER BY score DESC, id ASC
-            LIMIT ?
-            """,
-            (s_row["source"], max(0, limit)),
+            "SELECT DISTINCT source FROM trend_items WHERE workspace_id = ? ORDER BY source ASC",
+            (int(workspace_id),),
         )
+    else:
+        sources = query_all(paths.db_file, "SELECT DISTINCT source FROM trend_items ORDER BY source ASC")
+    for s_row in sources:
+        if workspace_id is not None and int(workspace_id) > 0:
+            candidates = query_all(
+                paths.db_file,
+                """
+                SELECT id FROM trend_items
+                WHERE source = ? AND workspace_id = ? AND (analysis_json IS NULL OR analysis_json = '')
+                  AND COALESCE(analysis_status, '') != 'failed'
+                ORDER BY score DESC, id ASC
+                LIMIT ?
+                """,
+                (s_row["source"], int(workspace_id), max(0, limit)),
+            )
+        else:
+            candidates = query_all(
+                paths.db_file,
+                """
+                SELECT id FROM trend_items
+                WHERE source = ? AND (analysis_json IS NULL OR analysis_json = '')
+                  AND COALESCE(analysis_status, '') != 'failed'
+                ORDER BY score DESC, id ASC
+                LIMIT ?
+                """,
+                (s_row["source"], max(0, limit)),
+            )
         for c in candidates:
             if enqueue_trend_analysis(paths, int(c["id"])):
                 queued.append(int(c["id"]))

@@ -90,7 +90,8 @@ def test_v1_multi_workspace_isolation_across_all_resources(tmp_path: Path) -> No
         assert [s["id"] for s in client.get("/api/v1/shots", params={"workspace_id": 1}).json()["shots"]] == [101]
         assert [s["id"] for s in client.get("/api/v1/shots", params={"workspace_id": ws2_id}).json()["shots"]] == [102]
 
-        # Watchlist isolated per workspace
+        # Watchlist isolated per workspace (source must be unlocked via its API key)
+        app.state.secrets.set("YOUTUBE_API_KEY", "test_yt_key_ws_isolation")
         assert client.post(
             "/api/v1/watchlist",
             json={"workspace_id": 1, "source": "youtube", "kind": "keyword", "value": "nhẫn bạc s925"},

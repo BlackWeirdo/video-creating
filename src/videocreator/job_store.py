@@ -160,6 +160,7 @@ def cancel_queued_job(db_file: Path, job_id: int) -> dict[str, Any]:
             UPDATE jobs
             SET status = 'failed',
                 error = 'Đã hủy bởi người dùng',
+                step = 'Đã hủy bởi người dùng',
                 finished_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
             WHERE id = ? AND status IN ('queued', 'waiting_quota')
             """,
@@ -306,36 +307,73 @@ def complete_job(
     status: str = "done",
     error: str | None = None,
     log_tail: str | None = None,
+    step: str | None = None,
 ) -> None:
     if status not in ("done", "failed", "waiting_quota", "queued"):
         raise ValueError(f"Invalid job completion status: {status}")
+    clean_step = step.strip()[:120] if isinstance(step, str) and step.strip() else None
     with get_conn(db_file) as conn:
         if status == "done":
+            if clean_step is not None:
+                conn.execute(
+                    """
+                    UPDATE jobs
+                    SET status = ?,
+                        error = ?,
+                        log_tail = COALESCE(?, log_tail),
+                        progress = 1.0,
+                        step = ?,
+                        finished_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+                    WHERE id = ?
+                    """,
+                    (status, error, log_tail, clean_step, job_id),
+                )
+            else:
+                conn.execute(
+                    """
+                    UPDATE jobs
+                    SET status = ?,
+                        error = ?,
+                        log_tail = COALESCE(?, log_tail),
+                        progress = 1.0,
+                        step = CASE
+                            WHEN step = '' OR step LIKE 'Đang khởi chạy%' OR step LIKE 'Đang %'
+                            THEN 'Hoàn tất'
+                            ELSE step
+                        END,
+                        finished_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+                    WHERE id = ?
+                    """,
+                    (status, error, log_tail, job_id),
+                )
+        elif status == "failed":
+            fail_step = clean_step or f"Lỗi: {(error or 'Thất bại').strip()}"[:120]
             conn.execute(
                 """
                 UPDATE jobs
                 SET status = ?,
                     error = ?,
                     log_tail = COALESCE(?, log_tail),
-                    progress = 1.0,
-                    step = CASE WHEN step = '' THEN 'Hoàn tất' ELSE step END,
+                    step = ?,
                     finished_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
                 WHERE id = ?
                 """,
-                (status, error, log_tail, job_id),
+                (status, error, log_tail, fail_step, job_id),
             )
-        elif status in ("failed", "waiting_quota"):
+        elif status == "waiting_quota":
             # For waiting_quota, finished_at marks when the wait began; wake_expired_quota_jobs measures cooldown from it.
+            wait_step = clean_step or f"Tạm chờ hạn mức: {(error or 'Hết hạn mức AI').strip()}"[:120]
             conn.execute(
                 """
                 UPDATE jobs
                 SET status = ?,
                     error = ?,
                     log_tail = COALESCE(?, log_tail),
+                    step = ?,
                     finished_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
                 WHERE id = ?
                 """,
-                (status, error, log_tail, job_id),
+                (status, error, log_tail, wait_step, job_id),
             )
         else:
             conn.execute(

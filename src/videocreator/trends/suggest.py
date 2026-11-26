@@ -113,19 +113,26 @@ def winning_formulas_summary(db_file: Path) -> list[dict[str, Any]]:
 
 
 def select_suggestion_candidates(
-    db_file: Path, trend_item_ids: list[int] | None = None
+    db_file: Path,
+    trend_item_ids: list[int] | None = None,
+    *,
+    workspace_id: int | None = None,
 ) -> list[dict[str, Any]]:
     """Analysed trend items without a suggestion yet, balanced across sources (top #1 of each source first).
 
     Pinned items (hand-picked links) always go first, followed by video-analysed items ranked within
     their own source so sources with larger numeric scales (`ad_library`) never drown out social trends."""
-    id_filter = ""
-    params: tuple[Any, ...] = ()
+    filters: list[str] = []
+    params_list: list[Any] = []
     if trend_item_ids is not None:
         if not trend_item_ids:
             return []
-        id_filter = f"AND t.id IN ({','.join('?' for _ in trend_item_ids)})"
-        params = tuple(int(i) for i in trend_item_ids)
+        filters.append(f"AND t.id IN ({','.join('?' for _ in trend_item_ids)})")
+        params_list.extend(int(i) for i in trend_item_ids)
+    if workspace_id is not None and int(workspace_id) > 0:
+        filters.append("AND t.workspace_id = ?")
+        params_list.append(int(workspace_id))
+    extra_filter = "\n              ".join(filters)
     return query_all(
         db_file,
         f"""
@@ -142,14 +149,14 @@ def select_suggestion_candidates(
               AND NOT EXISTS (
                   SELECT 1 FROM suggestions s WHERE s.trend_item_id = t.id
               )
-              {id_filter}
+              {extra_filter}
         )
         SELECT *
         FROM eligible
         ORDER BY is_pinned DESC, has_video_analysis DESC, src_rank ASC, score DESC, id ASC
         LIMIT 6
         """,
-        params,
+        tuple(params_list),
     )
 
 
@@ -159,9 +166,12 @@ def make_suggestions(
     writer_provider: AIProvider | None = None,
     max_suggestions: int = 3,
     trend_item_ids: list[int] | None = None,
+    workspace_id: int | None = None,
 ) -> list[int]:
     """Generates up to `max_suggestions` remix suggestions from analysed `trend_items` and the shot library (`FR-TRD-07`)."""
-    analysed_items = select_suggestion_candidates(paths.db_file, trend_item_ids)
+    analysed_items = select_suggestion_candidates(
+        paths.db_file, trend_item_ids, workspace_id=workspace_id
+    )
     if not analysed_items:
         return []
     made_today = query_one(
@@ -258,12 +268,14 @@ def make_suggestions(
             if beat_map:
                 formula_payload["beat_shot_map"] = beat_map
 
+            ws_by_tid = {int(it["id"]): int(it.get("workspace_id") or 1) for it in analysed_items}
+            sug_ws_id = int(workspace_id) if workspace_id and int(workspace_id) > 0 else ws_by_tid.get(tid, 1)
             cur = conn.execute(
                 """
-                INSERT INTO suggestions (trend_item_id, text, formula_json, status)
-                VALUES (?, ?, ?, 'new')
+                INSERT INTO suggestions (workspace_id, trend_item_id, text, formula_json, status)
+                VALUES (?, ?, ?, ?, 'new')
                 """,
-                (tid, text, json.dumps(formula_payload, ensure_ascii=False)),
+                (sug_ws_id, tid, text, json.dumps(formula_payload, ensure_ascii=False)),
             )
             if cur.lastrowid:
                 sid = int(cur.lastrowid)
