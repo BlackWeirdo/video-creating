@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from pydantic import ValidationError
@@ -23,10 +24,202 @@ from videocreator.ai.key_pool import (
     mark_pooled_key_ok,
 )
 from videocreator.ai.retry import call_api_with_retry
-from videocreator.config import load_settings
+from videocreator.config import Settings, load_settings
+from videocreator.paths import AppPaths
 from videocreator.pipeline.probe import probe_video
 from videocreator.pipeline.thumbs import extract_thumbnail
 from videocreator.secrets_store import SecretsStore
+
+OFFICIAL_ANTHROPIC_BASE_URL = "https://api.anthropic.com"
+CLAUDE_OFFICIAL_KEY_NAME = "ANTHROPIC_API_KEY"
+CLAUDE_THIRD_PARTY_KEY_NAME = "ANTHROPIC_THIRD_PARTY_API_KEY"
+
+
+def _normalize_anthropic_api_root(base_url: str) -> str:
+    clean = (base_url or "").strip().rstrip("/")
+    if not clean:
+        return OFFICIAL_ANTHROPIC_BASE_URL
+    if clean.endswith("/v1"):
+        return clean[:-3].rstrip("/")
+    return clean
+
+
+def _validate_probe_url(url: str) -> str:
+    clean = (url or "").strip().rstrip("/")
+    if not clean:
+        raise ValueError("Chưa nhập Base URL bên thứ 3 (https://...).")
+    parsed = urlsplit(clean)
+    scheme = parsed.scheme.lower()
+    host = (parsed.hostname or "").lower()
+    if scheme == "https" and host:
+        return clean
+    if scheme == "http" and host in ("127.0.0.1", "localhost", "::1"):
+        return clean
+    raise ValueError("Base URL bên thứ 3 phải bắt đầu bằng https:// (hoặc http://127.0.0.1).")
+
+
+def resolve_claude_connection(
+    settings: Settings,
+    secrets_store: SecretsStore,
+    *,
+    db_file: Path | None = None,
+) -> tuple[str, str, int | None, str]:
+    """Resolves `(mode, api_key, pooled_key_id, sdk_base_url)` without ever cross-leaking official & third-party keys."""
+    mode = str(getattr(settings.ai, "claude_provider_mode", "official") or "official").strip().lower()
+    if mode == "third_party":
+        base_url = settings.ai.claude_base_url.strip().rstrip("/")
+        if not base_url:
+            raise ProviderAuthError(
+                "claude_api",
+                "Chế độ Anthropic bên thứ 3 chưa có Base URL. Hãy nhập URL (https://...) trong Cài đặt → Kho Khóa API.",
+            )
+        api_key = (secrets_store.get(CLAUDE_THIRD_PARTY_KEY_NAME) or "").strip()
+        if not api_key:
+            raise ProviderAuthError(
+                "claude_api",
+                "Chưa nhập ANTHROPIC_THIRD_PARTY_API_KEY cho chế độ Anthropic bên thứ 3 trong Cài đặt → Kho Khóa API.",
+            )
+        return "third_party", api_key, None, base_url
+
+    if db_file is not None:
+        api_key, key_id = acquire_api_key(
+            db_file,
+            "claude",
+            legacy_secret_name=CLAUDE_OFFICIAL_KEY_NAME,
+            secrets_store=secrets_store,
+        )
+    else:
+        api_key, key_id = (secrets_store.get(CLAUDE_OFFICIAL_KEY_NAME) or "").strip(), None
+    if not api_key:
+        raise ProviderAuthError(
+            "claude_api",
+            "Chưa nhập ANTHROPIC_API_KEY chính hãng trong Cài đặt → Kho Khóa API.",
+        )
+    return "official", api_key, key_id, ""
+
+
+def probe_claude_api_connection(
+    paths: AppPaths,
+    secrets_store: SecretsStore,
+    *,
+    mode: str | None = None,
+    base_url: str | None = None,
+    api_key: str | None = None,
+    model: str | None = None,
+    http_client: httpx.Client | None = None,
+) -> dict[str, Any]:
+    """Tests connectivity for Official Anthropic or Third-party Anthropic-compatible proxy with 1 minimal call."""
+    cfg = load_settings(paths.config_file)
+    eff_mode = (mode or cfg.ai.claude_provider_mode or "official").strip().lower()
+    if eff_mode not in ("official", "third_party"):
+        eff_mode = "official"
+
+    if eff_mode == "official":
+        eff_root = OFFICIAL_ANTHROPIC_BASE_URL
+        eff_key = (api_key or "").strip() or (secrets_store.get(CLAUDE_OFFICIAL_KEY_NAME) or "").strip()
+        if not eff_key:
+            return {
+                "ok": False,
+                "mode": "official",
+                "endpoint": eff_root,
+                "status_code": 0,
+                "message": "Chưa nhập khóa Anthropic chính hãng (ANTHROPIC_API_KEY).",
+            }
+    else:
+        raw_url = (base_url if base_url is not None else cfg.ai.claude_base_url).strip()
+        try:
+            validated_url = _validate_probe_url(raw_url)
+        except ValueError as exc:
+            return {
+                "ok": False,
+                "mode": "third_party",
+                "endpoint": raw_url,
+                "status_code": 0,
+                "message": str(exc),
+            }
+        eff_root = _normalize_anthropic_api_root(validated_url)
+        eff_key = (api_key or "").strip() or (secrets_store.get(CLAUDE_THIRD_PARTY_KEY_NAME) or "").strip()
+        if not eff_key:
+            return {
+                "ok": False,
+                "mode": "third_party",
+                "endpoint": eff_root,
+                "status_code": 0,
+                "message": "Chưa nhập khóa Anthropic bên thứ 3 (ANTHROPIC_THIRD_PARTY_API_KEY).",
+            }
+
+    eff_model = (model or cfg.ai.claude_checker_model or cfg.ai.claude_writer_model or "claude-haiku-5-5").strip()
+    headers = {
+        "x-api-key": eff_key,
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+    }
+    mode_label = "Anthropic chính hãng" if eff_mode == "official" else f"Bên thứ 3 ({eff_root})"
+
+    own = http_client is None
+    client = http_client or httpx.Client(timeout=12.0)
+    try:
+        resp = client.get(f"{eff_root}/v1/models", headers=headers)
+        if resp.status_code == 200:
+            return {
+                "ok": True,
+                "mode": eff_mode,
+                "endpoint": eff_root,
+                "status_code": 200,
+                "message": f"Kết nối {mode_label} thành công (khóa hợp lệ, không tốn token).",
+            }
+        if resp.status_code in (404, 405):
+            # Some third-party proxies do not implement GET /v1/models; fall back to 1-token /v1/messages check.
+            resp = client.post(
+                f"{eff_root}/v1/messages",
+                headers=headers,
+                json={
+                    "model": eff_model,
+                    "max_tokens": 1,
+                    "messages": [{"role": "user", "content": "ok"}],
+                },
+            )
+            if resp.status_code == 200:
+                return {
+                    "ok": True,
+                    "mode": eff_mode,
+                    "endpoint": eff_root,
+                    "status_code": 200,
+                    "message": f"Kết nối {mode_label} thành công (model {eff_model}).",
+                }
+        err_detail = ""
+        try:
+            body = resp.json()
+            if isinstance(body, dict):
+                err_obj = body.get("error")
+                if isinstance(err_obj, dict):
+                    err_detail = str(err_obj.get("message") or "")[:140]
+                elif isinstance(err_obj, str):
+                    err_detail = err_obj[:140]
+        except Exception:
+            pass
+        if resp.status_code in (401, 403):
+            msg = f"Khóa API bị từ chối tại {mode_label} (HTTP {resp.status_code}{': ' + err_detail if err_detail else ''})."
+        else:
+            msg = f"{mode_label} trả về HTTP {resp.status_code}{': ' + err_detail if err_detail else ''}."
+        return {
+            "ok": False,
+            "mode": eff_mode,
+            "endpoint": eff_root,
+            "status_code": resp.status_code,
+            "message": msg,
+        }
+    except Exception as exc:
+        return {
+            "ok": False,
+            "mode": eff_mode,
+            "endpoint": eff_root,
+            "status_code": 0,
+            "message": f"Không kết nối được tới {mode_label} ({exc.__class__.__name__}). Kiểm tra lại URL hoặc mạng.",
+        }
+    finally:
+        if own:
+            client.close()
 
 
 class ClaudeAPIProvider:
@@ -53,19 +246,13 @@ class ClaudeAPIProvider:
         self._client_cache: dict[tuple[str, str], Any] = {}
 
     def _get_client(self):  # type: ignore[no-untyped-def]
-        api_key, key_id = acquire_api_key(
-            self.db_file,
-            "claude",
-            legacy_secret_name="ANTHROPIC_API_KEY",
-            secrets_store=self.secrets_store,
+        settings = load_settings(self.config_file)
+        _mode, api_key, key_id, base_url = resolve_claude_connection(
+            settings,
+            self.secrets_store,
+            db_file=self.db_file,
         )
         self._last_key_id = key_id
-        if not api_key:
-            raise ProviderAuthError(
-                self.name,
-                "ANTHROPIC_API_KEY is not configured in Settings / secrets.enc",
-            )
-        base_url = load_settings(self.config_file).ai.claude_base_url.strip()
         cache_key = (api_key, base_url)
         cached = self._client_cache.get(cache_key)
         if cached is not None:

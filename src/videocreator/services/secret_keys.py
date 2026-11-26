@@ -3,7 +3,8 @@ from __future__ import annotations
 
 KNOWN_SECRET_KEYS: tuple[tuple[str, str], ...] = (
     ("GEMINI_API_KEY", "Gemini API Key (dự phòng vision/writer/TTS)"),
-    ("ANTHROPIC_API_KEY", "Anthropic API Key (dự phòng writer/checker/Studio)"),
+    ("ANTHROPIC_API_KEY", "Anthropic API Key chính hãng (api.anthropic.com)"),
+    ("ANTHROPIC_THIRD_PARTY_API_KEY", "Anthropic API Key bên thứ 3 (Proxy / Reseller)"),
     ("MUSE_API_KEY", "Meta Model API Key (Muse Spark)"),
     ("MUSE_GATEWAY_API_KEY", "Muse Gateway API Key (/v1/*)"),
     ("MUSE_GATEWAY_WEBHOOK_SECRET", "Muse Gateway Webhook HMAC Secret"),

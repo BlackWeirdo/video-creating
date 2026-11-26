@@ -28,6 +28,10 @@ export default function SettingsPage() {
   const [computeConc, setComputeConc] = useState(1);
   const [dailyUsd, setDailyUsd] = useState(5.0);
   const [apiFallback, setApiFallback] = useState("ask");
+  const [claudeMode, setClaudeMode] = useState<"official" | "third_party">("official");
+  const [claudeBaseUrl, setClaudeBaseUrl] = useState("https://api.shopdonk.com/v1");
+  const [claudeWriterModel, setClaudeWriterModel] = useState("claude-opus-5-5");
+  const [claudeCheckerModel, setClaudeCheckerModel] = useState("claude-haiku-5-5");
   const [timezone, setTimezone] = useState("Asia/Ho_Chi_Minh");
   const [mirrorBaseUrl, setMirrorBaseUrl] = useState("");
 
@@ -74,7 +78,13 @@ export default function SettingsPage() {
           settings: {
             worker: { io_concurrency: number; compute_concurrency: number };
             budget: { daily_usd: number };
-            ai: { policy: { api_fallback: string } };
+            ai: {
+              policy: { api_fallback: string };
+              claude_provider_mode?: "official" | "third_party";
+              claude_base_url?: string;
+              claude_writer_model?: string;
+              claude_checker_model?: string;
+            };
             schedule: { timezone: string };
             models?: { mirror_base_url?: string };
             muse_gateway?: MuseGatewaySettingsShape;
@@ -140,6 +150,21 @@ export default function SettingsPage() {
           setComputeConc(s.worker?.compute_concurrency ?? 1);
           setDailyUsd(s.budget?.daily_usd ?? 5.0);
           setApiFallback(s.ai?.policy?.api_fallback ?? "ask");
+          if (
+            s.ai?.claude_provider_mode === "official" ||
+            s.ai?.claude_provider_mode === "third_party"
+          ) {
+            setClaudeMode(s.ai.claude_provider_mode);
+          }
+          if (typeof s.ai?.claude_base_url === "string") {
+            setClaudeBaseUrl(s.ai.claude_base_url);
+          }
+          if (typeof s.ai?.claude_writer_model === "string") {
+            setClaudeWriterModel(s.ai.claude_writer_model);
+          }
+          if (typeof s.ai?.claude_checker_model === "string") {
+            setClaudeCheckerModel(s.ai.claude_checker_model);
+          }
           setTimezone(s.schedule?.timezone ?? "Asia/Ho_Chi_Minh");
           setMirrorBaseUrl(s.models?.mirror_base_url ?? "");
           if (s.muse_gateway) {
@@ -251,6 +276,14 @@ export default function SettingsPage() {
           <AiKeysPoolTab
             secrets={secrets}
             poolKeys={poolKeys}
+            claudeMode={claudeMode}
+            setClaudeMode={setClaudeMode}
+            claudeBaseUrl={claudeBaseUrl}
+            setClaudeBaseUrl={setClaudeBaseUrl}
+            claudeWriterModel={claudeWriterModel}
+            setClaudeWriterModel={setClaudeWriterModel}
+            claudeCheckerModel={claudeCheckerModel}
+            setClaudeCheckerModel={setClaudeCheckerModel}
             onReload={load}
             onMessage={setMsg}
             onError={setErr}

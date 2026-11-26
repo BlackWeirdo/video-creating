@@ -2100,6 +2100,14 @@
     "methods": [
       "POST"
     ],
+    "path": "/api/v1/ai/check-claude-api",
+    "module": "videocreator.api.v1.routes_ai_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "POST"
+    ],
     "path": "/api/v1/ai/providers/{provider_name}/wake",
     "module": "videocreator.api.v1.routes_ai_v1"
   },

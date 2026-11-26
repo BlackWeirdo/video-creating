@@ -41,7 +41,9 @@ class AIConfig(BaseModel):
     routes: AIRoutesConfig = Field(default_factory=AIRoutesConfig)
     policy: AIPolicyConfig = Field(default_factory=AIPolicyConfig)
     gemini_model: str = "gemini-3.8-flash"
-    # Anthropic-compatible gateway endpoint used by claude_api.
+    # Official Anthropic API (`api.anthropic.com`) vs third-party Anthropic-compatible proxy.
+    claude_provider_mode: Literal["official", "third_party"] = "official"
+    # Third-party Anthropic-compatible gateway endpoint (used ONLY when claude_provider_mode == "third_party").
     claude_base_url: str = "https://api.shopdonk.com/v1"
     claude_writer_model: str = "claude-opus-5-5"
     claude_checker_model: str = "claude-haiku-5-5"

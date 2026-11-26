@@ -20,6 +20,10 @@ export interface OnboardingStatus {
     role: string;
     daily_usd: number;
     api_fallback: string;
+    claude_provider_mode?: "official" | "third_party";
+    claude_base_url?: string;
+    claude_writer_model?: string;
+    claude_checker_model?: string;
     timezone: string;
     vi_provider: string;
     vi_voice: string;

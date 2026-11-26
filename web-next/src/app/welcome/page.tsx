@@ -40,8 +40,13 @@ export default function WelcomeWizardPage() {
   const [dailyUsd, setDailyUsd] = useState(5.0);
   const [apiFallback, setApiFallback] = useState("ask");
   const [geminiKey, setGeminiKey] = useState("");
+  const [claudeMode, setClaudeMode] = useState<"official" | "third_party">("official");
+  const [claudeBaseUrl, setClaudeBaseUrl] = useState("https://api.shopdonk.com/v1");
   const [anthropicKey, setAnthropicKey] = useState("");
+  const [anthropicThirdPartyKey, setAnthropicThirdPartyKey] = useState("");
   const [apifyToken, setApifyToken] = useState("");
+  const [savingKeys, setSavingKeys] = useState(false);
+  const [keysSavedNotice, setKeysSavedNotice] = useState("");
 
   const [viProvider, setViProvider] = useState("edge");
   const [viVoice, setViVoice] = useState("vi-VN-HoaiMyNeural-Female");
@@ -50,7 +55,7 @@ export default function WelcomeWizardPage() {
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState("");
 
-  const { error: err, setError: setErr } = useApiQuery<OnboardingStatus>(
+  const { error: err, setError: setErr, reload: reloadStatus } = useApiQuery<OnboardingStatus>(
     (signal) => apiFetch<OnboardingStatus>("/api/v1/onboarding/status", { signal }),
     [],
     {
@@ -66,12 +71,81 @@ export default function WelcomeWizardPage() {
         }
         setDailyUsd(s.defaults.daily_usd ?? 5.0);
         setApiFallback(s.defaults.api_fallback || "ask");
+        if (
+          s.defaults.claude_provider_mode === "official" ||
+          s.defaults.claude_provider_mode === "third_party"
+        ) {
+          setClaudeMode(s.defaults.claude_provider_mode);
+        }
+        if (typeof s.defaults.claude_base_url === "string") {
+          setClaudeBaseUrl(s.defaults.claude_base_url);
+        }
         setTimezone(s.defaults.timezone || "Asia/Ho_Chi_Minh");
         setViProvider(s.defaults.vi_provider || "edge");
         setViVoice(s.defaults.vi_voice || "vi-VN-HoaiMyNeural-Female");
       },
     }
   );
+
+  const saveStep3KeysAndConfig = async (): Promise<boolean> => {
+    setSavingKeys(true);
+    setErr("");
+    setKeysSavedNotice("");
+    try {
+      const secrets: Record<string, string> = {};
+      if (geminiKey.trim()) secrets.GEMINI_API_KEY = geminiKey.trim();
+      if (anthropicKey.trim()) secrets.ANTHROPIC_API_KEY = anthropicKey.trim();
+      if (anthropicThirdPartyKey.trim()) {
+        secrets.ANTHROPIC_THIRD_PARTY_API_KEY = anthropicThirdPartyKey.trim();
+      }
+      if (apifyToken.trim()) secrets.APIFY_API_TOKEN = apifyToken.trim();
+
+      await apiFetch("/api/v1/settings", {
+        method: "PUT",
+        body: JSON.stringify({
+          budget: { daily_usd: Number(dailyUsd) },
+          ai: {
+            policy: { api_fallback: apiFallback },
+            claude_provider_mode: claudeMode,
+            claude_base_url: claudeBaseUrl.trim(),
+          },
+        }),
+      });
+
+      const savedKeyNames = Object.keys(secrets);
+      if (savedKeyNames.length > 0) {
+        await apiFetch("/api/v1/secrets", {
+          method: "PUT",
+          body: JSON.stringify({ secrets }),
+        });
+      }
+
+      setGeminiKey("");
+      setAnthropicKey("");
+      setAnthropicThirdPartyKey("");
+      setApifyToken("");
+      await reloadStatus();
+
+      const modeLabel =
+        claudeMode === "official"
+          ? "Anthropic chính hãng"
+          : `Anthropic bên thứ 3 (${claudeBaseUrl.trim()})`;
+      const notice =
+        savedKeyNames.length > 0
+          ? `Đã mã hóa và lưu thành công: ${savedKeyNames.join(", ")} (chế độ ${modeLabel}).`
+          : `Đã lưu cấu hình hạn mức & chế độ ${modeLabel}.`;
+      setKeysSavedNotice(notice);
+      toast.success(notice);
+      return true;
+    } catch (e2) {
+      const m = e2 instanceof Error ? e2.message : "Không thể lưu khóa API";
+      setErr(m);
+      toast.error(m);
+      return false;
+    } finally {
+      setSavingKeys(false);
+    }
+  };
 
   const finishWizard = async () => {
     setSaving(true);
@@ -81,6 +155,9 @@ export default function WelcomeWizardPage() {
       const secrets: Record<string, string> = {};
       if (geminiKey.trim()) secrets.GEMINI_API_KEY = geminiKey.trim();
       if (anthropicKey.trim()) secrets.ANTHROPIC_API_KEY = anthropicKey.trim();
+      if (anthropicThirdPartyKey.trim()) {
+        secrets.ANTHROPIC_THIRD_PARTY_API_KEY = anthropicThirdPartyKey.trim();
+      }
       if (apifyToken.trim()) secrets.APIFY_API_TOKEN = apifyToken.trim();
 
       const res = await apiFetch<OnboardingStatus>(
@@ -99,6 +176,8 @@ export default function WelcomeWizardPage() {
             },
             daily_usd: dailyUsd,
             api_fallback: apiFallback,
+            claude_provider_mode: claudeMode,
+            claude_base_url: claudeBaseUrl.trim(),
             timezone,
             vi_provider: viProvider,
             vi_voice: viVoice,
@@ -113,6 +192,7 @@ export default function WelcomeWizardPage() {
       }
       setGeminiKey("");
       setAnthropicKey("");
+      setAnthropicThirdPartyKey("");
       setApifyToken("");
       if (typeof window !== "undefined") {
         window.dispatchEvent(new Event("vc:onboarding-updated"));
@@ -268,12 +348,24 @@ export default function WelcomeWizardPage() {
           setApiFallback={setApiFallback}
           geminiKey={geminiKey}
           setGeminiKey={setGeminiKey}
+          claudeMode={claudeMode}
+          setClaudeMode={setClaudeMode}
+          claudeBaseUrl={claudeBaseUrl}
+          setClaudeBaseUrl={setClaudeBaseUrl}
           anthropicKey={anthropicKey}
           setAnthropicKey={setAnthropicKey}
+          anthropicThirdPartyKey={anthropicThirdPartyKey}
+          setAnthropicThirdPartyKey={setAnthropicThirdPartyKey}
           apifyToken={apifyToken}
           setApifyToken={setApifyToken}
+          savingKeys={savingKeys}
+          savedNotice={keysSavedNotice}
+          onSaveNow={saveStep3KeysAndConfig}
           onBack={() => setStep(2)}
-          onNext={() => setStep(4)}
+          onNext={async () => {
+            const ok = await saveStep3KeysAndConfig();
+            if (ok) setStep(4);
+          }}
         />
       )}
 

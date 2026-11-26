@@ -36,6 +36,10 @@ class OnboardingCompleteBody(BaseModel):
     workspace: dict[str, Any] | None = None
     daily_usd: float | None = None
     api_fallback: str | None = None
+    claude_provider_mode: str | None = None
+    claude_base_url: str | None = None
+    claude_writer_model: str | None = None
+    claude_checker_model: str | None = None
     timezone: str | None = None
     vi_provider: str | None = None
     vi_voice: str | None = None

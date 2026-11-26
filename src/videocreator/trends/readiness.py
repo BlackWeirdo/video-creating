@@ -755,8 +755,13 @@ def check_ai_readiness(
         pass
     if secrets.has("GEMINI_API_KEY"):
         providers.append("Gemini API")
-    if secrets.has("ANTHROPIC_API_KEY"):
-        providers.append("Anthropic API")
+    cfg = load_settings(paths.config_file)
+    claude_mode = getattr(cfg.ai, "claude_provider_mode", "official")
+    if claude_mode == "third_party":
+        if cfg.ai.claude_base_url.strip() and secrets.has("ANTHROPIC_THIRD_PARTY_API_KEY"):
+            providers.append("Anthropic (Bên thứ 3)")
+    elif secrets.has("ANTHROPIC_API_KEY"):
+        providers.append("Anthropic (Chính hãng)")
     if secrets.has("MUSE_API_KEY"):
         providers.append("Muse API")
     try:

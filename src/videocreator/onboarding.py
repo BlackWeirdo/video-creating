@@ -87,6 +87,10 @@ def get_onboarding_status(
             "role": cfg.role,
             "daily_usd": cfg.budget.daily_usd,
             "api_fallback": cfg.ai.policy.api_fallback,
+            "claude_provider_mode": cfg.ai.claude_provider_mode,
+            "claude_base_url": cfg.ai.claude_base_url,
+            "claude_writer_model": cfg.ai.claude_writer_model,
+            "claude_checker_model": cfg.ai.claude_checker_model,
             "timezone": cfg.schedule.timezone,
             "vi_provider": cfg.voice.vi_provider,
             "vi_voice": cfg.voice.vi_voice,
@@ -146,6 +150,27 @@ def complete_onboarding(
         fb = str(payload["api_fallback"]).strip().lower()
         if fb in ("auto", "ask", "never"):
             cfg.ai.policy.api_fallback = fb  # type: ignore[assignment]
+    if payload.get("claude_provider_mode"):
+        cm = str(payload["claude_provider_mode"]).strip().lower()
+        if cm in ("official", "third_party"):
+            cfg.ai.claude_provider_mode = cm  # type: ignore[assignment]
+    if payload.get("claude_base_url") is not None:
+        raw_url = str(payload["claude_base_url"]).strip()
+        if raw_url:
+            from urllib.parse import urlsplit
+
+            parsed = urlsplit(raw_url)
+            sch = parsed.scheme.lower()
+            host = (parsed.hostname or "").lower()
+            if not ((sch == "https" and host) or (sch == "http" and host in ("127.0.0.1", "localhost", "::1"))):
+                raise ValueError("Base URL bên thứ 3 phải dùng https:// (hoặc http://127.0.0.1).")
+        cfg.ai.claude_base_url = raw_url
+    if cfg.ai.claude_provider_mode == "third_party" and not cfg.ai.claude_base_url.strip():
+        raise ValueError("Khi chọn Anthropic bên thứ 3, cần nhập Base URL (https://...).")
+    if payload.get("claude_writer_model"):
+        cfg.ai.claude_writer_model = str(payload["claude_writer_model"]).strip()
+    if payload.get("claude_checker_model"):
+        cfg.ai.claude_checker_model = str(payload["claude_checker_model"]).strip()
     if payload.get("timezone"):
         cfg.schedule.timezone = str(payload["timezone"]).strip()
     if payload.get("vi_provider"):

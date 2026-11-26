@@ -193,6 +193,14 @@ def can_start_studio_editor(
 
         if resting or policy == "never" or (policy == "ask" and resting_sub):
             continue
+        if pname == "claude_api":
+            c_mode = getattr(cfg.ai, "claude_provider_mode", "official")
+            if c_mode == "third_party":
+                if cfg.ai.claude_base_url.strip() and secrets.has("ANTHROPIC_THIRD_PARTY_API_KEY"):
+                    return True, pname
+            elif secrets.has("ANTHROPIC_API_KEY"):
+                return True, pname
+            continue
         sec_key = _PROVIDER_SECRET_KEYS.get(pname)
         if sec_key and secrets.has(sec_key):
             return True, pname

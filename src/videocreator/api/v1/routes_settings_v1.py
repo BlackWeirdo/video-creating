@@ -190,6 +190,11 @@ async def api_v1_update_settings(
     validated.ai.claude_base_url = _validate_api_endpoint_url(
         validated.ai.claude_base_url, "ai.claude_base_url"
     )
+    if validated.ai.claude_provider_mode == "third_party" and not validated.ai.claude_base_url:
+        raise HTTPException(
+            status_code=400,
+            detail="Khi chọn Anthropic bên thứ 3, cần nhập Base URL (https://... hoặc http://127.0.0.1...).",
+        )
     validated.videogen.gateway_base_url = _validate_api_endpoint_url(
         validated.videogen.gateway_base_url, "videogen.gateway_base_url"
     )
