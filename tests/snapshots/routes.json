@@ -850,6 +850,22 @@
   {
     "kind": "http",
     "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/products/{product_id}/images",
+    "module": "videocreator.api.v1.routes_products_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "DELETE"
+    ],
+    "path": "/api/v1/products/{product_id}/images/{idx}",
+    "module": "videocreator.api.v1.routes_products_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
       "GET"
     ],
     "path": "/api/v1/footage",

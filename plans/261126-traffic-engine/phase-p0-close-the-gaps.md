@@ -30,7 +30,7 @@ Mục tiêu: một đề xuất xu hướng ở workspace `hybrid_remix` / `full
 
 **Nghiệm thu:** test cấu hình mặc định; test router chọn `claude_cli` khi khả dụng và rơi về `claude_api` khi CLI đang nghỉ quota (xem `tests/test_router.py` để theo mẫu).
 
-## WP-0.3 Ảnh sản phẩm làm tham chiếu
+## WP-0.3 Ảnh sản phẩm làm tham chiếu ✅
 
 **Vấn đề:** bảng `products` chỉ có `name, material, facts_json` — không có ảnh, nên không thể sinh cảnh giữ đúng sản phẩm.
 

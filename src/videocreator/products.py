@@ -1,18 +1,44 @@
 """Product catalog: the only source of product facts for scripts and captions (`BR-PRD-04`)."""
 from __future__ import annotations
 import json
+import secrets
+import shutil
 from pathlib import Path
 from typing import Any
 
-from videocreator.db import get_conn, query_all, query_one, record_audit
+from videocreator.db import get_conn, get_write_conn, query_all, query_one, record_audit
 from videocreator.jsonutil import loads_or
+from videocreator.paths import AppPaths
+from videocreator.safe_paths import (
+    UnsafePathError,
+    is_strictly_within,
+    resolve_within,
+    safe_upload_stem,
+    validated_extension,
+)
 from videocreator.workspaces import DEFAULT_WORKSPACE_ID, require_workspace
+
+MAX_PRODUCT_IMAGES = 8
+ALLOWED_PRODUCT_IMAGE_EXTENSIONS: tuple[str, ...] = (".jpg", ".jpeg", ".png", ".webp")
+
+
+def _normalize_product_images(raw: Any) -> list[str]:
+    parsed = loads_or(raw, []) if isinstance(raw, str) else raw
+    if not isinstance(parsed, list):
+        return []
+    out: list[str] = []
+    for item in parsed:
+        rel = str(item or "").replace("\\", "/").strip().lstrip("/")
+        if rel:
+            out.append(rel)
+    return out
 
 
 def _parse_product_row(row: dict[str, Any]) -> dict[str, Any]:
     facts = loads_or(row.get("facts_json"), {})
     if not isinstance(facts, dict):
         facts = {}
+    images = _normalize_product_images(row.get("images_json"))
     return {
         "id": int(row["id"]),
         "workspace_id": int(row.get("workspace_id") or DEFAULT_WORKSPACE_ID),
@@ -28,6 +54,9 @@ def _parse_product_row(row: dict[str, Any]) -> dict[str, Any]:
             "notes": str(facts.get("notes") or ""),
         },
         "facts_json": json.dumps(facts, ensure_ascii=False),
+        "images": images,
+        "image_urls": [f"/files/{rel}" for rel in images],
+        "images_json": json.dumps(images, ensure_ascii=False),
     }
 
 
@@ -177,4 +206,106 @@ def product_name_map(
         p["id"]: p["name"]
         for p in list_products(db_file, include_hidden=True, workspace_id=workspace_id)
     }
+
+
+def add_product_image(
+    paths: AppPaths,
+    product_id: int,
+    *,
+    temp_file: Path,
+    original_filename: str | None,
+    actor: str = "api",
+) -> dict[str, Any]:
+    """Moves a validated temporary upload into `media/products/<id>/` and appends it to `images_json`."""
+    pid = int(product_id)
+    try:
+        ext = validated_extension(original_filename, ALLOWED_PRODUCT_IMAGE_EXTENSIONS)
+        if not temp_file.is_file() or temp_file.stat().st_size <= 0:
+            raise ValueError("Tệp ảnh sản phẩm rỗng.")
+
+        stem = safe_upload_stem(original_filename, fallback="product")[:40]
+        filename = f"{stem}_{secrets.token_hex(4)}{ext}"
+        rel_path = f"products/{pid}/{filename}"
+        dest = resolve_within(paths.media_dir, rel_path)
+        if not is_strictly_within(paths.media_dir, dest):
+            raise UnsafePathError("Đường dẫn lưu ảnh sản phẩm không hợp lệ.")
+
+        with get_write_conn(paths.db_file) as conn:
+            row = conn.execute(
+                "SELECT id, images_json FROM products WHERE id = ?",
+                (pid,),
+            ).fetchone()
+            if row is None:
+                raise LookupError(f"Không tìm thấy sản phẩm #{pid}")
+            images = _normalize_product_images(row["images_json"])
+            if len(images) >= MAX_PRODUCT_IMAGES:
+                raise ValueError(f"Mỗi sản phẩm tối đa {MAX_PRODUCT_IMAGES} ảnh tham chiếu.")
+
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(temp_file), str(dest))
+            images.append(rel_path)
+            conn.execute(
+                "UPDATE products SET images_json = ? WHERE id = ?",
+                (json.dumps(images, ensure_ascii=False), pid),
+            )
+            record_audit(
+                conn,
+                actor=actor,
+                action="product.image_added",
+                object_type="product",
+                object_id=pid,
+                detail=rel_path,
+            )
+    finally:
+        temp_file.unlink(missing_ok=True)
+
+    updated = get_product(paths.db_file, pid)
+    assert updated is not None
+    return updated
+
+
+def delete_product_image(
+    paths: AppPaths,
+    product_id: int,
+    idx: int,
+    *,
+    actor: str = "api",
+) -> dict[str, Any]:
+    """Removes image at `idx` from `products.images_json` and unlinks its file inside `media_dir`."""
+    pid = int(product_id)
+    image_idx = int(idx)
+    with get_write_conn(paths.db_file) as conn:
+        row = conn.execute(
+            "SELECT id, images_json FROM products WHERE id = ?",
+            (pid,),
+        ).fetchone()
+        if row is None:
+            raise LookupError(f"Không tìm thấy sản phẩm #{pid}")
+        images = _normalize_product_images(row["images_json"])
+        if image_idx < 0 or image_idx >= len(images):
+            raise LookupError(f"Ảnh thứ #{image_idx} không tồn tại trên sản phẩm #{pid}")
+        removed_rel = images.pop(image_idx)
+        conn.execute(
+            "UPDATE products SET images_json = ? WHERE id = ?",
+            (json.dumps(images, ensure_ascii=False), pid),
+        )
+        record_audit(
+            conn,
+            actor=actor,
+            action="product.image_deleted",
+            object_type="product",
+            object_id=pid,
+            detail=removed_rel,
+        )
+
+    try:
+        target = resolve_within(paths.media_dir, removed_rel)
+        if is_strictly_within(paths.media_dir, target):
+            target.unlink(missing_ok=True)
+    except UnsafePathError:
+        pass
+
+    updated = get_product(paths.db_file, pid)
+    assert updated is not None
+    return updated
 
