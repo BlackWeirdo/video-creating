@@ -20,6 +20,7 @@ from videocreator.__main__ import (
 from videocreator.app import create_app
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.paths import REPO_ROOT, get_paths
+from videocreator.pipeline.ffmpeg import run_ffmpeg
 from videocreator.posting.accounts import upsert_account
 
 pytestmark = pytest.mark.local
@@ -94,6 +95,39 @@ def test_autopilot_rss_dedup_daily_cap_and_score_gate(tmp_path: Path) -> None:
         )
         assert ws_res.status_code == 201
         ws_id = int(ws_res.json()["workspace"]["id"])
+
+        # Seed a real non-backdrop B-roll clip in `ws_id` (WP-0.6 `backdrop_only` hard gate blocks
+        # Autopilot auto-approval when a video only uses Studio Backdrop placeholder shots).
+        broll_rel = f"assets/autopilot_broll_ws{ws_id}.mp4"
+        broll_abs = paths.media_dir / broll_rel
+        broll_abs.parent.mkdir(parents=True, exist_ok=True)
+        run_ffmpeg(
+            [
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=0x0284c7:s=540x960:r=30:d=6.0",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-preset",
+                "ultrafast",
+                "-an",
+                str(broll_abs),
+            ]
+        )
+        with get_conn(paths.db_file) as conn:
+            broll_aid = int(
+                conn.execute(
+                    "INSERT INTO assets (workspace_id, kind, path, duration_s, meta_json) VALUES (?, 'broll', ?, 6.0, '{\"source\":\"muse\"}')",
+                    (ws_id, broll_rel),
+                ).lastrowid
+            )
+            conn.execute(
+                "INSERT INTO shots (asset_id, idx, start_s, end_s, description, has_product, quality) VALUES (?, 0, 0.0, 5.8, 'Cảnh B-roll tin tức trang sức', 0, 4)",
+                (broll_aid,),
+            )
 
         acct_id = upsert_account(
             paths,

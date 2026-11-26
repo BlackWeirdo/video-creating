@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
+from typing import Any
 
 from pydantic import ValidationError
 
@@ -196,8 +197,21 @@ class GeminiAPIProvider:
                     quota_label="rate/quota limit",
                     server_codes=("500", "502", "503", "504"),
                 )
+            extra_parts: list[Any] = []
+            if thumbnails:
+                from google.genai import types  # type: ignore[import-untyped]
+
+                for tpath in thumbnails:
+                    if tpath.is_file() and (
+                        tpath.name.startswith("ref_") or "storyboard" in tpath.name.lower()
+                    ):
+                        extra_parts.append(
+                            types.Part.from_bytes(
+                                data=tpath.read_bytes(), mime_type="image/jpeg"
+                            )
+                        )
             return self._call_with_retry(
-                [uploaded, prompt],
+                [*extra_parts, uploaded, prompt],
                 schema,
                 pinned_client=client,
                 pinned_key_id=upload_key_id,

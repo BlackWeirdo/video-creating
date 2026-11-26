@@ -86,7 +86,7 @@ CREATE TABLE asset_requests (
 - Chạy `run_muse_dispatcher_tick` với gateway giả trả video → shot được tạo, request `ready`, job `plan` được enqueue với `recommended_shot_ids` đúng.
 - `strict_footage` không bao giờ tạo request; Muse tắt → rơi về nền Studio.
 
-## WP-0.5 Kiểm tra độ giống sản phẩm (fidelity check)
+## WP-0.5 Kiểm tra độ giống sản phẩm (fidelity check) ✅
 
 - Module `src/videocreator/pipeline/fidelity.py`: `check_product_fidelity(paths, shot_id, product_id) -> tuple[bool, str]`.
   - Trích 2 khung hình từ shot bằng `pipeline/quality_frames.py::extract_score_frames`.

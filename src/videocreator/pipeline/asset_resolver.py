@@ -24,8 +24,9 @@ from videocreator.muse_gateway.refs import validate_muse_refs_policy
 from videocreator.muse_gateway.store import create_muse_task
 from videocreator.paths import AppPaths
 from videocreator.pipeline.assembly import ensure_full_ai_canvas_shot
+from videocreator.pipeline.fidelity import check_product_fidelity
 from videocreator.pipeline.plan_request import save_plan_request_params
-from videocreator.products import list_products
+from videocreator.products import get_product, list_products
 from videocreator.secrets_store import SecretsStore
 from videocreator.trends.suggest import summarize_shot_library
 from videocreator.trends.suggestion_formula import load_suggestion_formula
@@ -34,6 +35,7 @@ from videocreator.workspaces import channel_label, require_workspace
 logger = logging.getLogger("videocreator.pipeline.asset_resolver")
 
 MAX_GENERATED_SCENES_PER_SUGGESTION = 4
+MAX_FIDELITY_ATTEMPTS = 2  # 1 initial generation + at most 1 fidelity retry
 ASSET_RESOLVER_PURPOSE = "asset_resolver"
 RESOLVE_ASSETS_JOB_KIND = "resolve_assets"
 _NON_PRODUCT_ROLES: frozenset[str] = frozenset({"broll", "ambient", "environment", "lifestyle_bg"})
@@ -77,7 +79,12 @@ def _existing_usable_shot_ids(paths: AppPaths, workspace_id: int) -> set[int]:
         LEFT JOIN footage f ON s.footage_id = f.id
         LEFT JOIN assets a ON s.asset_id = a.id
         WHERE s.id IN ({placeholders})
+          AND COALESCE(s.quality, 3) > 1
           AND COALESCE(json_extract(a.meta_json, '$.studio_backdrop'), 0) != 1
+          AND s.id NOT IN (
+              SELECT shot_id FROM asset_requests
+              WHERE shot_id IS NOT NULL AND status = 'rejected'
+          )
         """,
         candidate_ids,
     )
@@ -545,6 +552,19 @@ def _finalize_suggestion_assets_into_plan(paths: AppPaths, suggestion_id: int) -
         return None
     if any(str(r["status"]) in ("pending", "generating") for r in all_reqs):
         return None
+    active_muse = query_one(
+        paths.db_file,
+        """
+        SELECT 1 AS c
+        FROM muse_tasks
+        WHERE purpose = ? AND ref_type = 'suggestion' AND ref_id = ?
+          AND status IN ('pending', 'waiting_quota', 'submitted', 'importing')
+        LIMIT 1
+        """,
+        (ASSET_RESOLVER_PURPOSE, int(suggestion_id)),
+    )
+    if active_muse is not None:
+        return None
 
     ref_key = -int(suggestion_id)
     with get_write_conn(paths.db_file) as conn:
@@ -648,8 +668,82 @@ def _finalize_suggestion_assets_into_plan(paths: AppPaths, suggestion_id: int) -
     return enqueue_job(paths.db_file, "plan", ref_id=ref_key, workspace_id=ws_id, dedupe_active=True)
 
 
-def on_muse_task_finished(paths: AppPaths, task_row: dict[str, Any]) -> None:
-    """Downstream hook updating `asset_requests` and enqueueing `plan` when all scenes finish."""
+def _enqueue_fidelity_retry_task(
+    paths: AppPaths,
+    req_row: dict[str, Any],
+    task_row: dict[str, Any],
+    reason: str,
+) -> int | None:
+    """Queues at most one retry `muse_task` with an augmented prompt explaining the fidelity mismatch."""
+    req_id = int(req_row["id"])
+    ws_id = int(req_row["workspace_id"])
+    suggestion_id = int(req_row["suggestion_id"])
+    pid = int(req_row["product_id"])
+    next_attempts = int(req_row.get("attempts") or 1) + 1
+
+    prod = get_product(paths.db_file, pid)
+    if prod is None or not prod.get("images"):
+        return None
+    prod_refs = [{"type": "product", "id": pid, "path": str(prod["images"][0]).strip()}]
+    validate_muse_refs_policy(paths, workspace_id=ws_id, refs=prod_refs, actor="fidelity_retry")
+
+    base_prompt = str(req_row.get("prompt") or task_row.get("prompt") or "").strip()
+    retry_prompt = (
+        f"{base_prompt} "
+        f"[Product fidelity correction — previous attempt rejected because: {reason[:200]}. "
+        f"Strictly preserve the exact shape, proportions, color, and material of the attached reference product image.]"
+    )[:900]
+
+    prev_params = dict(task_row.get("params") or {})
+    cfg = load_settings(paths.config_file).muse_gateway
+    chosen_model = str(task_row.get("model") or cfg.default_video_model or "muse-video")
+
+    new_task = create_muse_task(
+        paths.db_file,
+        workspace_id=ws_id,
+        kind="video",
+        model=chosen_model,
+        purpose=ASSET_RESOLVER_PURPOSE,
+        ref_type="suggestion",
+        ref_id=suggestion_id,
+        prompt=retry_prompt,
+        params={
+            "duration": int(prev_params.get("duration") or 5),
+            "ratio": str(prev_params.get("ratio") or "9:16"),
+            "new_chat": True,
+            "beat_idx": int(req_row["beat_idx"]),
+            "asset_request_id": req_id,
+            "fidelity_retry": True,
+        },
+        refs=prod_refs,
+    )
+    with get_conn(paths.db_file) as conn:
+        conn.execute(
+            """
+            UPDATE asset_requests
+            SET muse_task_id = ?, attempts = ?, prompt = ?
+            WHERE id = ?
+            """,
+            (int(new_task["id"]), next_attempts, retry_prompt, req_id),
+        )
+        record_audit(
+            conn,
+            actor="fidelity_check",
+            action="asset_resolver.fidelity_retried",
+            object_type="asset_request",
+            object_id=req_id,
+            detail=f"attempt={next_attempts} new_task={new_task['id']} reason={reason[:140]}",
+        )
+    return int(new_task["id"])
+
+
+def on_muse_task_finished(
+    paths: AppPaths,
+    task_row: dict[str, Any],
+    *,
+    vision_provider: AIProvider | None = None,
+) -> None:
+    """Downstream hook updating `asset_requests`, running fidelity check, and enqueueing `plan`."""
     if str(task_row.get("purpose") or "") != ASSET_RESOLVER_PURPOSE:
         return
     task_id = int(task_row.get("id") or 0)
@@ -671,6 +765,39 @@ def on_muse_task_finished(paths: AppPaths, task_row: dict[str, Any]) -> None:
     if t_status == "succeeded" and task_row.get("shot_id") is not None:
         shot_id = int(task_row["shot_id"])
         pid = int(req_row["product_id"]) if req_row.get("product_id") is not None else None
+        if pid is not None:
+            passed, reason = check_product_fidelity(
+                paths,
+                shot_id,
+                pid,
+                vision_provider=vision_provider,
+            )
+            if not passed:
+                attempts = int(req_row.get("attempts") or 1)
+                with get_conn(paths.db_file) as conn:
+                    conn.execute(
+                        "UPDATE shots SET quality = 1, has_product = 0, product_ids_json = '[]' WHERE id = ?",
+                        (shot_id,),
+                    )
+                    conn.execute(
+                        "UPDATE asset_requests SET shot_id = ?, status = 'rejected', error = ? WHERE id = ?",
+                        (shot_id, reason[:500], req_id),
+                    )
+                    record_audit(
+                        conn,
+                        actor="fidelity_check",
+                        action="asset_resolver.fidelity_rejected",
+                        object_type="asset_request",
+                        object_id=req_id,
+                        detail=f"shot={shot_id} attempt={attempts} reason={reason[:160]}",
+                    )
+                if attempts < MAX_FIDELITY_ATTEMPTS:
+                    retry_tid = _enqueue_fidelity_retry_task(paths, req_row, task_row, reason)
+                    if retry_tid is not None:
+                        return
+                _finalize_suggestion_assets_into_plan(paths, suggestion_id)
+                return
+
         with get_conn(paths.db_file) as conn:
             if pid is not None:
                 conn.execute(
@@ -683,10 +810,11 @@ def on_muse_task_finished(paths: AppPaths, task_row: dict[str, Any]) -> None:
             )
     elif t_status in ("failed", "cancelled"):
         err = str(task_row.get("error") or f"Muse task {t_status}")[:500]
+        next_status = "rejected" if str(req_row.get("status") or "") == "rejected" else "failed"
         with get_conn(paths.db_file) as conn:
             conn.execute(
-                "UPDATE asset_requests SET status = 'failed', error = ? WHERE id = ?",
-                (err, req_id),
+                "UPDATE asset_requests SET status = ?, error = ? WHERE id = ?",
+                (next_status, err, req_id),
             )
     else:
         return
