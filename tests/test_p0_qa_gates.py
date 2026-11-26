@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from videocreator.ai.base import RouteKind, T
 from videocreator.app import create_app
 from videocreator.approvals import (
+    LEGACY_TG_NO_REASON,
     REJECT_REASON_CODES,
     recent_feedback_hint,
     try_autopilot_approve,
@@ -421,9 +422,53 @@ def test_structured_reject_via_api_and_telegram_feeds_into_planner_and_scorer(
     assert len(created) == 1
     assert len(prov.planner_prompts) == 1
     planner_prompt = prov.planner_prompts[0]
+    assert "NGƯỜI DÙNG HAY TỪ CHỐI" in planner_prompt
+    assert "LẦN DỰNG TRƯỚC BỊ CHẤM THẤP" not in planner_prompt
     assert "boring_hook" in planner_prompt
     assert "3 giây đầu quá chậm" in planner_prompt
     assert "ugly_visual" in planner_prompt
+
+    # 4. When both `fix_hint` and `feedback_hint` exist (e.g. redo with `replace_video_id`), both blocks appear in full
+    prov2 = _CapturingPlannerProvider([s1, s2])
+    created2 = create_remix_plans(
+        paths,
+        10,
+        count=1,
+        writer_provider=prov2,
+        checker_provider=prov2,
+        replace_video_id=created[0],
+        fix_hint="Mở đầu 4/10: 0.3s-2.3s chưa thấy mặt nhẫn rõ",
+        workspace_id=1,
+    )
+    assert len(created2) == 1
+    both_prompt = prov2.planner_prompts[0]
+    assert "LẦN DỰNG TRƯỚC BỊ CHẤM THẤP VÌ: Mở đầu 4/10: 0.3s-2.3s chưa thấy mặt nhẫn rõ" in both_prompt
+    assert "NGƯỜI DÙNG HAY TỪ CHỐI VIDEO CỦA KÊNH NÀY VÌ:" in both_prompt
+    assert "boring_hook" in both_prompt
+
+    # 5. Telegram `no_skip` leaves `reject_reason IS NULL` and legacy `"Loại qua Telegram"` is ignored by `recent_feedback_hint`
+    v_skip = _insert_video(paths.db_file, plan={"title": "V_skip"})
+    allowed_s, _msg_s, changed_s, _kb_s = route_callback(
+        paths,
+        chat_id=-100555,
+        user_id=777,
+        user_name="Lan",
+        data=f"no_skip:{v_skip}",
+        now_dt=NOW_DT,
+    )
+    assert allowed_s is True and changed_s is True
+    row_skip = query_one(paths.db_file, "SELECT status, reject_reason FROM videos WHERE id = ?", (v_skip,))
+    assert row_skip == {"status": "rejected", "reject_reason": None}
+
+    v_legacy = _insert_video(paths.db_file, plan={"title": "V_legacy"})
+    with get_conn(paths.db_file) as conn:
+        conn.execute(
+            "UPDATE videos SET status = 'rejected', reject_reason = ? WHERE id = ?",
+            (LEGACY_TG_NO_REASON, v_legacy),
+        )
+    hint_after = recent_feedback_hint(paths.db_file, workspace_id=1, limit=10)
+    assert LEGACY_TG_NO_REASON not in hint_after
+    assert "boring_hook" in hint_after
 
     score_prompt = build_score_prompt(
         {"shots": [{"duration_s": 3.5, "text": "Cận cảnh"}]},

@@ -26,6 +26,7 @@ REJECT_REASON_LABELS: dict[str, str] = {
     "other": "Lý do khác",
 }
 REJECT_REASON_CODES: tuple[str, ...] = tuple(REJECT_REASON_LABELS.keys())
+LEGACY_TG_NO_REASON = "Loại qua Telegram"
 
 
 def format_reject_reason(
@@ -88,10 +89,11 @@ def recent_feedback_hint(db_file: Path, workspace_id: int, limit: int = 10) -> s
           AND status = 'rejected'
           AND reject_reason IS NOT NULL
           AND TRIM(reject_reason) != ''
+          AND TRIM(reject_reason) != ?
         ORDER BY id DESC
         LIMIT ?
         """,
-        (int(workspace_id), cap),
+        (int(workspace_id), LEGACY_TG_NO_REASON, cap),
     )
     if not rows:
         return ""
@@ -100,7 +102,10 @@ def recent_feedback_hint(db_file: Path, workspace_id: int, limit: int = 10) -> s
     notes_by_code: dict[str, list[str]] = {}
     ordered_codes: list[str] = []
     for r in rows:
-        code, note = parse_reject_reason(r.get("reject_reason"))
+        raw_reason = str(r.get("reject_reason") or "").strip()
+        if not raw_reason or raw_reason == LEGACY_TG_NO_REASON:
+            continue
+        code, note = parse_reject_reason(raw_reason)
         if code not in counts:
             ordered_codes.append(code)
         counts[code] += 1

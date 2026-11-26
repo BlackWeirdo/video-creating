@@ -76,7 +76,7 @@ def reject_video(action: TelegramAction, video_id: int, parts: list[str]) -> Cal
             return True, f"❌ Đã loại bởi {action.display_user} ({label})", True, None
         return True, ALREADY_HANDLED, False, None
 
-    if reject(action.paths.db_file, video_id, by=action.actor, reason="Loại qua Telegram"):
+    if reject(action.paths.db_file, video_id, by=action.actor, reason=None):
         return True, f"❌ Đã loại bởi {action.display_user}", True, None
     return True, ALREADY_HANDLED, False, None
 

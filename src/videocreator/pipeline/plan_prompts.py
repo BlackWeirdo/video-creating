@@ -149,6 +149,7 @@ def build_planner_prompt(
     formula: dict[str, Any] | str | None = None,
     preset_body: str | None = None,
     fix_hint: str | None = None,
+    feedback_hint: str | None = None,
     channel: str = DEFAULT_CHANNEL_LABEL,
 ) -> str:
     shot_lines = _grouped_shot_lines(shots, products)
@@ -184,8 +185,14 @@ def build_planner_prompt(
         extra_blocks += f"\nGÓI CHỈ DẪN THƯƠNG HIỆU (PRESET):\n{preset_body}\n"
     if fix_hint:
         extra_blocks += (
-            f"\nLẦN DỰNG TRƯỚC BỊ CHẤM THẤP VÌ: {fix_hint[:600]}\n"
+            f"\nLẦN DỰNG TRƯỚC BỊ CHẤM THẤP VÌ: {fix_hint[:400]}\n"
             "Hãy sửa đúng điểm này trong kịch bản mới.\n"
+        )
+    if feedback_hint and feedback_hint.strip():
+        clean_fb = _plain(feedback_hint.strip())[:500]
+        extra_blocks += (
+            f"\nNGƯỜI DÙNG HAY TỪ CHỐI VIDEO CỦA KÊNH NÀY VÌ: {clean_fb}\n"
+            "Tránh lặp lại các lỗi trên trong kịch bản mới.\n"
         )
 
     return (

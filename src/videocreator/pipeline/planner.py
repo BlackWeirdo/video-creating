@@ -104,17 +104,8 @@ def create_remix_plans(
         existing_formulas.update(anc_formulas)
 
     channel = channel_label(paths.db_file, eff_ws_id)
-    feedback = recent_feedback_hint(paths.db_file, eff_ws_id)
-    if fix_hint and fix_hint.strip() and feedback:
-        effective_fix_hint: str | None = (
-            f"{fix_hint.strip()} | Lý do người dùng từ chối gần đây: {feedback}"
-        )
-    elif fix_hint and fix_hint.strip():
-        effective_fix_hint = fix_hint.strip()
-    elif feedback:
-        effective_fix_hint = f"Lý do người dùng từ chối gần đây: {feedback}"
-    else:
-        effective_fix_hint = None
+    feedback_hint = recent_feedback_hint(paths.db_file, eff_ws_id)
+    clean_fix_hint = fix_hint.strip() if fix_hint and fix_hint.strip() else None
 
     writer = writer_provider or get_provider(paths, "writer")
     prompt = build_planner_prompt(
@@ -126,7 +117,8 @@ def create_remix_plans(
         target_duration_s=target_duration_s,
         formula=formula,
         preset_body=preset_body,
-        fix_hint=effective_fix_hint,
+        fix_hint=clean_fix_hint,
+        feedback_hint=feedback_hint,
         channel=channel,
     )
     batch = writer.generate_json(prompt, RemixPlansBatch)
