@@ -54,7 +54,7 @@ class AutopilotTriggerBody(BaseModel):
 
 
 @router.get("/autopilot/rules")
-async def api_v1_list_autopilot_rules(
+def api_v1_list_autopilot_rules(
     request: Request,
     workspace_id: int | None = Query(default=None),
 ) -> JSONResponse:
@@ -69,7 +69,7 @@ async def api_v1_list_autopilot_rules(
 
 
 @router.post("/autopilot/rules", status_code=201)
-async def api_v1_create_autopilot_rule(
+def api_v1_create_autopilot_rule(
     request: Request, body: AutopilotRuleCreateBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -97,7 +97,7 @@ async def api_v1_create_autopilot_rule(
 
 
 @router.patch("/autopilot/rules/{rule_id}")
-async def api_v1_patch_autopilot_rule(
+def api_v1_patch_autopilot_rule(
     request: Request, rule_id: int, body: AutopilotRulePatchBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -123,7 +123,7 @@ async def api_v1_patch_autopilot_rule(
 
 
 @router.delete("/autopilot/rules/{rule_id}")
-async def api_v1_delete_autopilot_rule(request: Request, rule_id: int) -> JSONResponse:
+def api_v1_delete_autopilot_rule(request: Request, rule_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     if not delete_autopilot_rule(paths, rule_id):
         raise HTTPException(status_code=404, detail=f"Autopilot rule #{rule_id} not found")
@@ -131,7 +131,7 @@ async def api_v1_delete_autopilot_rule(request: Request, rule_id: int) -> JSONRe
 
 
 @router.post("/autopilot/rules/{rule_id}/trigger")
-async def api_v1_trigger_autopilot_rule(
+def api_v1_trigger_autopilot_rule(
     request: Request,
     rule_id: int,
     body: AutopilotTriggerBody | None = None,
@@ -161,7 +161,7 @@ async def api_v1_trigger_autopilot_rule(
 
 
 @router.get("/autopilot/runs")
-async def api_v1_list_autopilot_runs(
+def api_v1_list_autopilot_runs(
     request: Request,
     workspace_id: int | None = Query(default=None),
     rule_id: int | None = Query(default=None),

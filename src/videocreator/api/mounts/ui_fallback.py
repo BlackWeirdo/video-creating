@@ -12,7 +12,7 @@ router = APIRouter()
 
 
 @router.get("/ui-unavailable", response_class=HTMLResponse)
-async def serve_ui_unavailable_diagnostic(request: Request) -> HTMLResponse:
+def serve_ui_unavailable_diagnostic(request: Request) -> HTMLResponse:
     """Renders a self-contained Vietnamese diagnostic screen instead of silently dropping users into V1."""
     paths: AppPaths = request.app.state.paths
     boot_log = html.escape(str(paths.logs_dir / "desktop_boot.log"))

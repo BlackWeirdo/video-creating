@@ -89,7 +89,7 @@ def serialize_shot_row(row: dict[str, Any], pmap: dict[int, str]) -> dict[str, A
 
 
 @router.get("/footage")
-async def api_v1_list_footage(
+def api_v1_list_footage(
     request: Request,
     workspace_id: int | None = Query(default=None),
 ) -> JSONResponse:
@@ -194,7 +194,7 @@ async def api_v1_import_local_footage(
 
 
 @router.get("/shots")
-async def api_v1_list_shots(
+def api_v1_list_shots(
     request: Request,
     workspace_id: int | None = Query(default=None),
     footage_id: int | None = Query(default=None),
@@ -233,7 +233,7 @@ async def api_v1_list_shots(
 
 
 @router.patch("/shots/{shot_id}")
-async def api_v1_update_shot(
+def api_v1_update_shot(
     request: Request, shot_id: int, body: ShotUpdateBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths

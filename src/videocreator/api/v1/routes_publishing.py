@@ -73,7 +73,7 @@ class OAuthAuthorizeBody(BaseModel):
 
 
 @router.get("/approvals")
-async def api_v1_list_approvals(
+def api_v1_list_approvals(
     request: Request,
     workspace_id: int | None = Query(default=None),
 ) -> JSONResponse:
@@ -105,7 +105,7 @@ async def api_v1_list_approvals(
 
 
 @router.post("/approvals/{video_id}/approve")
-async def api_v1_approve_video(
+def api_v1_approve_video(
     request: Request, video_id: int, body: ApproveBody | None = None
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -139,7 +139,7 @@ async def api_v1_approve_video(
 
 
 @router.post("/approvals/{video_id}/reject")
-async def api_v1_reject_video(
+def api_v1_reject_video(
     request: Request, video_id: int, body: RejectBody | None = None
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -158,7 +158,7 @@ async def api_v1_reject_video(
 
 
 @router.post("/approvals/bulk-approve")
-async def api_v1_bulk_approve(
+def api_v1_bulk_approve(
     request: Request, body: BulkApproveBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -174,7 +174,7 @@ async def api_v1_bulk_approve(
 
 
 @router.post("/approvals/{video_id}/post-now")
-async def api_v1_post_now(request: Request, video_id: int) -> JSONResponse:
+def api_v1_post_now(request: Request, video_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     try:
         post_ids = post_now(paths.db_file, video_id, by="api")
@@ -186,7 +186,7 @@ async def api_v1_post_now(request: Request, video_id: int) -> JSONResponse:
 
 
 @router.get("/videos/{video_id}/publish-pack")
-async def api_v1_download_publish_pack(
+def api_v1_download_publish_pack(
     request: Request,
     video_id: int,
     cover_title: str | None = Query(default=None),
@@ -233,7 +233,7 @@ def _serialize_account(row: dict[str, Any], secrets: SecretsStore) -> dict[str, 
 
 
 @router.get("/accounts")
-async def api_v1_list_accounts(
+def api_v1_list_accounts(
     request: Request,
     workspace_id: int | None = Query(default=None),
 ) -> JSONResponse:
@@ -254,7 +254,7 @@ async def api_v1_list_accounts(
 
 
 @router.post("/accounts", status_code=201)
-async def api_v1_create_account(
+def api_v1_create_account(
     request: Request, body: AccountCreateBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -293,7 +293,7 @@ async def api_v1_create_account(
 
 
 @router.patch("/accounts/{account_id}")
-async def api_v1_patch_account(
+def api_v1_patch_account(
     request: Request, account_id: int, body: AccountPatchBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -352,7 +352,7 @@ async def api_v1_patch_account(
 
 
 @router.delete("/accounts/{account_id}")
-async def api_v1_delete_account(request: Request, account_id: int) -> JSONResponse:
+def api_v1_delete_account(request: Request, account_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     secrets: SecretsStore = request.app.state.secrets
     row = query_one(paths.db_file, "SELECT secret_key FROM accounts WHERE id = ?", (account_id,))
@@ -367,7 +367,7 @@ async def api_v1_delete_account(request: Request, account_id: int) -> JSONRespon
 
 
 @router.post("/oauth/{platform}/authorize")
-async def api_v1_oauth_authorize(
+def api_v1_oauth_authorize(
     request: Request, platform: str, body: OAuthAuthorizeBody | None = None
 ) -> JSONResponse:
     if platform not in ("threads", "tiktok", "youtube"):
@@ -400,7 +400,7 @@ async def api_v1_oauth_authorize(
 
 
 @router.get("/posts")
-async def api_v1_list_posts(
+def api_v1_list_posts(
     request: Request,
     workspace_id: int | None = Query(default=None),
     status: str | None = Query(default=None),
@@ -424,7 +424,7 @@ async def api_v1_list_posts(
 
 
 @router.post("/posts/{post_id}/retry")
-async def api_v1_retry_post(request: Request, post_id: int) -> JSONResponse:
+def api_v1_retry_post(request: Request, post_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     try:
         ok = retry_failed_post(paths.db_file, post_id, actor="api")
@@ -434,7 +434,7 @@ async def api_v1_retry_post(request: Request, post_id: int) -> JSONResponse:
 
 
 @router.post("/posts/{post_id}/cancel")
-async def api_v1_cancel_post(request: Request, post_id: int) -> JSONResponse:
+def api_v1_cancel_post(request: Request, post_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     try:
         ok = cancel_scheduled_post(paths.db_file, post_id, actor="api")
@@ -444,7 +444,7 @@ async def api_v1_cancel_post(request: Request, post_id: int) -> JSONResponse:
 
 
 @router.get("/performance")
-async def api_v1_performance(
+def api_v1_performance(
     request: Request,
     workspace_id: int | None = Query(default=None),
 ) -> JSONResponse:

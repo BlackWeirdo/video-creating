@@ -61,7 +61,7 @@ def _deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
 
 
 @router.get("/dashboard")
-async def api_v1_dashboard(
+def api_v1_dashboard(
     request: Request,
     workspace_id: int | None = Query(default=None),
 ) -> JSONResponse:
@@ -146,7 +146,7 @@ async def api_v1_dashboard(
 
 
 @router.get("/settings")
-async def api_v1_get_settings(request: Request) -> JSONResponse:
+def api_v1_get_settings(request: Request) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     cfg = load_settings(paths.config_file)
     return JSONResponse(
@@ -251,7 +251,7 @@ def _secret_format_warning(key_name: str, raw_val: str | None) -> str | None:
 
 
 @router.get("/secrets")
-async def api_v1_list_secrets(request: Request) -> JSONResponse:
+def api_v1_list_secrets(request: Request) -> JSONResponse:
     """Lists secret metadata (`configured`, `masked_hint`, `warning`) without EVER exposing full secret values."""
     secrets: SecretsStore = request.app.state.secrets
     stored_keys = set(secrets.list_keys())
@@ -287,7 +287,7 @@ async def api_v1_list_secrets(request: Request) -> JSONResponse:
 
 
 @router.put("/secrets")
-async def api_v1_update_secrets(
+def api_v1_update_secrets(
     request: Request, body: SecretsUpdateBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -330,7 +330,7 @@ async def api_v1_update_secrets(
 
 
 @router.get("/ai/usage")
-async def api_v1_ai_usage(
+def api_v1_ai_usage(
     request: Request,
     days: int = Query(default=30, ge=1, le=90),
 ) -> JSONResponse:

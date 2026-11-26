@@ -20,7 +20,7 @@ router = APIRouter()
 
 
 @router.get("/jobs")
-async def api_list_jobs(
+def api_list_jobs(
     request: Request,
     workspace_id: int | None = Query(default=None),
     status: str | None = Query(default=None),
@@ -47,7 +47,7 @@ async def api_list_jobs(
 
 
 @router.get("/jobs/{job_id}")
-async def api_get_job(request: Request, job_id: int) -> JSONResponse:
+def api_get_job(request: Request, job_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     job = get_job(paths.db_file, job_id)
     if job is None:
@@ -56,7 +56,7 @@ async def api_get_job(request: Request, job_id: int) -> JSONResponse:
 
 
 @router.post("/jobs/{job_id}/retry")
-async def api_retry_job(request: Request, job_id: int) -> JSONResponse:
+def api_retry_job(request: Request, job_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     try:
         job = retry_failed_job(paths.db_file, job_id)
@@ -78,7 +78,7 @@ async def api_retry_job(request: Request, job_id: int) -> JSONResponse:
 
 
 @router.post("/jobs/{job_id}/cancel")
-async def api_cancel_job(request: Request, job_id: int) -> JSONResponse:
+def api_cancel_job(request: Request, job_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     try:
         job = cancel_queued_job(paths.db_file, job_id)
@@ -100,7 +100,7 @@ async def api_cancel_job(request: Request, job_id: int) -> JSONResponse:
 
 
 @router.get("/queue/status")
-async def api_queue_status(
+def api_queue_status(
     request: Request,
     workspace_id: int | None = Query(default=None),
 ) -> JSONResponse:
@@ -109,7 +109,7 @@ async def api_queue_status(
 
 
 @router.post("/queue/pause")
-async def api_queue_pause(request: Request) -> JSONResponse:
+def api_queue_pause(request: Request) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     worker: JobWorker | None = getattr(request.app.state, "worker", None)
     if worker is not None:
@@ -128,7 +128,7 @@ async def api_queue_pause(request: Request) -> JSONResponse:
 
 
 @router.post("/queue/resume")
-async def api_queue_resume(request: Request) -> JSONResponse:
+def api_queue_resume(request: Request) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     worker: JobWorker | None = getattr(request.app.state, "worker", None)
     if worker is not None:

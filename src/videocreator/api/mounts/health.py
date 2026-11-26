@@ -12,7 +12,7 @@ router = APIRouter()
 
 
 @router.get("/health")
-async def health(request: Request) -> JSONResponse:
+def health(request: Request) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     cfg = load_settings(paths.config_file)
     return JSONResponse(

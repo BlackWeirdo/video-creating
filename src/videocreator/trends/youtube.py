@@ -6,6 +6,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -20,6 +21,7 @@ YOUTUBE_API_BASE = "https://www.googleapis.com/youtube/v3"
 DAILY_YOUTUBE_QUOTA_LIMIT = 8000  # Reserve margin below 10,000 units/day
 SEARCH_COST_UNITS = 100
 VIDEOS_COST_UNITS = 1
+YOUTUBE_QUOTA_TZ = ZoneInfo("America/Los_Angeles")
 
 
 def validate_youtube_api_key_format(raw_key: str | None) -> str | None:
@@ -134,8 +136,19 @@ def _record_youtube_auth_failure(db_file: Path, api_key: str, message: str) -> N
     set_setting(db_file, "trend_conn_check:youtube", json.dumps(payload, ensure_ascii=False))
 
 
+def youtube_quota_day(now_dt: datetime | None = None) -> str:
+    """Quota day key; Google resets YouTube Data API quota at midnight Pacific Time, not UTC."""
+    return utc_now(now_dt).astimezone(YOUTUBE_QUOTA_TZ).strftime("%Y-%m-%d")
+
+
+def next_youtube_quota_reset_utc(now_dt: datetime | None = None) -> datetime:
+    local_now = utc_now(now_dt).astimezone(YOUTUBE_QUOTA_TZ)
+    next_midnight = (local_now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return next_midnight.astimezone(timezone.utc)
+
+
 def get_youtube_quota_used(db_file: Path, day_str: str | None = None) -> int:
-    day = day_str or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    day = day_str or youtube_quota_day()
     row = query_one(
         db_file, "SELECT value FROM settings WHERE key = ?", (f"yt_quota:{day}",)
     )
@@ -148,17 +161,19 @@ def get_youtube_quota_used(db_file: Path, day_str: str | None = None) -> int:
 
 
 def add_youtube_quota_used(db_file: Path, units: int, day_str: str | None = None) -> int:
-    day = day_str or datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    cur_used = get_youtube_quota_used(db_file, day) + int(units)
+    day = day_str or youtube_quota_day()
+    key = f"yt_quota:{day}"
+    # Single-statement increment so concurrent scan jobs never overwrite each other's units.
     with get_conn(db_file) as conn:
         conn.execute(
             """
             INSERT INTO settings (key, value) VALUES (?, ?)
-            ON CONFLICT(key) DO UPDATE SET value = excluded.value
+            ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(settings.value AS INTEGER) + ? AS TEXT)
             """,
-            (f"yt_quota:{day}", str(cur_used)),
+            (key, str(int(units)), int(units)),
         )
-    return cur_used
+        row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+    return int(row["value"]) if row else int(units)
 
 
 class YouTubeTrendSource:

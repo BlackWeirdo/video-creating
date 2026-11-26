@@ -51,7 +51,7 @@ class WorkflowRunBody(BaseModel):
 
 
 @router.get("/workflows")
-async def api_v1_list_workflows(
+def api_v1_list_workflows(
     request: Request,
     workspace_id: int | None = Query(default=None),
 ) -> JSONResponse:
@@ -63,7 +63,7 @@ async def api_v1_list_workflows(
 
 
 @router.post("/workflows", status_code=201)
-async def api_v1_create_workflow(
+def api_v1_create_workflow(
     request: Request, body: WorkflowCreateBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -84,7 +84,7 @@ async def api_v1_create_workflow(
 
 
 @router.post("/workflows/import", status_code=201)
-async def api_v1_import_workflow(
+def api_v1_import_workflow(
     request: Request, body: WorkflowImportBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -97,7 +97,7 @@ async def api_v1_import_workflow(
 
 
 @router.get("/workflows/{workflow_id}")
-async def api_v1_get_workflow(request: Request, workflow_id: int) -> JSONResponse:
+def api_v1_get_workflow(request: Request, workflow_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     wf = get_workflow(paths.db_file, workflow_id)
     if wf is None:
@@ -106,7 +106,7 @@ async def api_v1_get_workflow(request: Request, workflow_id: int) -> JSONRespons
 
 
 @router.patch("/workflows/{workflow_id}")
-async def api_v1_patch_workflow(
+def api_v1_patch_workflow(
     request: Request, workflow_id: int, body: WorkflowPatchBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -127,7 +127,7 @@ async def api_v1_patch_workflow(
 
 
 @router.delete("/workflows/{workflow_id}")
-async def api_v1_delete_workflow(request: Request, workflow_id: int) -> JSONResponse:
+def api_v1_delete_workflow(request: Request, workflow_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     if not delete_workflow(paths, workflow_id):
         raise HTTPException(status_code=404, detail=f"Workflow #{workflow_id} not found")
@@ -135,7 +135,7 @@ async def api_v1_delete_workflow(request: Request, workflow_id: int) -> JSONResp
 
 
 @router.get("/workflows/{workflow_id}/export")
-async def api_v1_export_workflow(request: Request, workflow_id: int) -> JSONResponse:
+def api_v1_export_workflow(request: Request, workflow_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     try:
         exported = export_workflow_json(paths.db_file, workflow_id)
@@ -145,7 +145,7 @@ async def api_v1_export_workflow(request: Request, workflow_id: int) -> JSONResp
 
 
 @router.post("/workflows/{workflow_id}/run")
-async def api_v1_run_workflow(
+def api_v1_run_workflow(
     request: Request,
     workflow_id: int,
     body: WorkflowRunBody | None = None,

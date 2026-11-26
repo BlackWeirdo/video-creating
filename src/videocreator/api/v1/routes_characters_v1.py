@@ -60,7 +60,7 @@ class AIImageGenerateBody(BaseModel):
 
 
 @router.get("/characters")
-async def api_v1_list_characters(
+def api_v1_list_characters(
     request: Request,
     workspace_id: int | None = Query(default=None),
 ) -> JSONResponse:
@@ -75,7 +75,7 @@ async def api_v1_list_characters(
 
 
 @router.post("/characters", status_code=201)
-async def api_v1_create_character(
+def api_v1_create_character(
     request: Request, body: CharacterCreateBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -97,7 +97,7 @@ async def api_v1_create_character(
 
 
 @router.patch("/characters/{character_id}")
-async def api_v1_patch_character(
+def api_v1_patch_character(
     request: Request, character_id: int, body: CharacterPatchBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -117,7 +117,7 @@ async def api_v1_patch_character(
 
 
 @router.delete("/characters/{character_id}")
-async def api_v1_delete_character(request: Request, character_id: int) -> JSONResponse:
+def api_v1_delete_character(request: Request, character_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     if not delete_character(paths, character_id):
         raise HTTPException(status_code=404, detail=f"Character #{character_id} not found")
@@ -144,7 +144,7 @@ async def api_v1_upload_character_ref(
 
 
 @router.post("/characters/{character_id}/cutout")
-async def api_v1_cutout_character(
+def api_v1_cutout_character(
     request: Request, character_id: int
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -158,7 +158,7 @@ async def api_v1_cutout_character(
 
 
 @router.get("/images")
-async def api_v1_list_images(
+def api_v1_list_images(
     request: Request,
     workspace_id: int | None = Query(default=None),
 ) -> JSONResponse:
@@ -173,7 +173,7 @@ async def api_v1_list_images(
 
 
 @router.post("/images", status_code=201)
-async def api_v1_generate_image(
+def api_v1_generate_image(
     request: Request, body: AIImageGenerateBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -197,7 +197,7 @@ async def api_v1_generate_image(
 
 
 @router.post("/images/{image_id}/cutout")
-async def api_v1_cutout_image(request: Request, image_id: int) -> JSONResponse:
+def api_v1_cutout_image(request: Request, image_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     try:
         img = cutout_ai_image(paths, image_id)
@@ -207,7 +207,7 @@ async def api_v1_cutout_image(request: Request, image_id: int) -> JSONResponse:
 
 
 @router.post("/images/{image_id}/animate")
-async def api_v1_animate_image(request: Request, image_id: int) -> JSONResponse:
+def api_v1_animate_image(request: Request, image_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     try:
         img = animate_image_to_shot(paths, image_id)
@@ -217,7 +217,7 @@ async def api_v1_animate_image(request: Request, image_id: int) -> JSONResponse:
 
 
 @router.get("/channel-voices")
-async def api_v1_list_channel_voices(
+def api_v1_list_channel_voices(
     request: Request,
     workspace_id: int | None = Query(default=None),
 ) -> JSONResponse:
@@ -265,7 +265,7 @@ async def api_v1_create_channel_voice(
 
 
 @router.delete("/channel-voices/{voice_id}")
-async def api_v1_delete_channel_voice(request: Request, voice_id: int) -> JSONResponse:
+def api_v1_delete_channel_voice(request: Request, voice_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     if not delete_channel_voice(paths, voice_id):
         raise HTTPException(status_code=404, detail=f"Channel voice #{voice_id} not found")

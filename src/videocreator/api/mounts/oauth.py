@@ -37,7 +37,7 @@ def _safe_err(exc: Exception, secrets: SecretsStore) -> str:
 
 
 @router.get("/oauth/{platform}/start")
-async def oauth_start_route(
+def oauth_start_route(
     request: Request,
     platform: str,
     lang: str = "vi",

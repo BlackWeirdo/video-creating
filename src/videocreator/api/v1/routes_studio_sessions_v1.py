@@ -51,7 +51,7 @@ class StudioTemplateRenderBody(BaseModel):
 
 
 @router.get("/studio/sessions")
-async def api_v1_list_studio_sessions(
+def api_v1_list_studio_sessions(
     request: Request,
     workspace_id: int | None = Query(default=None),
 ) -> JSONResponse:
@@ -63,7 +63,7 @@ async def api_v1_list_studio_sessions(
 
 
 @router.post("/studio/sessions", status_code=201)
-async def api_v1_create_studio_session(
+def api_v1_create_studio_session(
     request: Request, body: StudioSessionCreateBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -87,7 +87,7 @@ async def api_v1_create_studio_session(
 
 
 @router.post("/studio/sessions/{session_id}/confirm")
-async def api_v1_confirm_studio(request: Request, session_id: int) -> JSONResponse:
+def api_v1_confirm_studio(request: Request, session_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     try:
         confirm_studio_plan(paths, session_id, actor="api")
@@ -99,7 +99,7 @@ async def api_v1_confirm_studio(request: Request, session_id: int) -> JSONRespon
 
 
 @router.post("/studio/sessions/{session_id}/revise")
-async def api_v1_revise_studio(
+def api_v1_revise_studio(
     request: Request, session_id: int, body: StudioRevisionBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -113,13 +113,13 @@ async def api_v1_revise_studio(
 
 
 @router.get("/studio/templates")
-async def api_v1_list_studio_templates(request: Request) -> JSONResponse:
+def api_v1_list_studio_templates(request: Request) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     return JSONResponse({"templates": list_studio_templates(paths.db_file)})
 
 
 @router.post("/studio/sessions/{session_id}/save-template", status_code=201)
-async def api_v1_save_studio_template(
+def api_v1_save_studio_template(
     request: Request, session_id: int, body: StudioTemplateSaveBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -140,7 +140,7 @@ async def api_v1_save_studio_template(
 
 
 @router.post("/studio/templates/{template_id}/render", status_code=201)
-async def api_v1_render_from_studio_template(
+def api_v1_render_from_studio_template(
     request: Request, template_id: int, body: StudioTemplateRenderBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths

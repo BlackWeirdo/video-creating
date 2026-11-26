@@ -312,7 +312,8 @@ class JobWorker:
         self.compute_concurrency = int(compute_concurrency)
         self._stop_event = asyncio.Event()
         self._wake_event = asyncio.Event()
-        self._tasks: list[asyncio.Task[None]] = []
+        # One loop task per (lane, slot index); a slot whose index exceeds the lane limit retires itself.
+        self._lane_tasks: dict[str, dict[int, asyncio.Task[None]]] = {lane: {} for lane in VALID_LANES}
         self._active_executions = 0
         self._active_job_ids: set[int] = set()
         self._last_quota_wake_monotonic = 0.0
@@ -342,16 +343,35 @@ class JobWorker:
         set_queue_paused(self.db_file, False)
         notify_job_queued(self.db_file)
 
+    @property
+    def _tasks(self) -> list[asyncio.Task[None]]:
+        return [t for slots in self._lane_tasks.values() for t in slots.values()]
+
+    def _lane_limit(self, lane: str) -> int:
+        return self.io_concurrency if lane == "io" else self.compute_concurrency
+
+    def _fill_lane_slots(self) -> None:
+        """Starts a loop for every free slot below each lane limit; busy slots are left untouched."""
+        for lane in VALID_LANES:
+            slots = self._lane_tasks[lane]
+            for idx in range(self._lane_limit(lane)):
+                task = slots.get(idx)
+                if task is None or task.done():
+                    slots[idx] = asyncio.create_task(
+                        self._lane_loop(lane, idx, wake_quota=(lane == "io" and idx == 0)),
+                        name=f"videocreator-job-{lane}-{idx}",
+                    )
+
     async def reconfigure(self, *, io_concurrency: int, compute_concurrency: int) -> None:
-        """Applies updated lane concurrency immediately if the worker is currently running."""
-        new_io = max(1, int(io_concurrency))
-        new_compute = max(1, int(compute_concurrency))
-        changed = new_io != self.io_concurrency or new_compute != self.compute_concurrency
-        self.io_concurrency = new_io
-        self.compute_concurrency = new_compute
-        if changed and any(not t.done() for t in self._tasks):
-            await self.stop()
-            self.start()
+        """Applies updated lane concurrency without interrupting jobs that are already executing.
+
+        Extra slots retire after their current job; new slots start right away."""
+        self.io_concurrency = max(1, int(io_concurrency))
+        self.compute_concurrency = max(1, int(compute_concurrency))
+        if self._stop_event.is_set() or not any(not t.done() for t in self._tasks):
+            return
+        self._fill_lane_slots()
+        self._wake_event.set()
 
     def start(self) -> None:
         if any(not t.done() for t in self._tasks):
@@ -360,44 +380,32 @@ class JobWorker:
         self._stop_event.clear()
         self._wake_event.clear()
         _register_wake_event(self.db_file, asyncio.get_running_loop(), self._wake_event)
-        self._tasks = []
-        for idx in range(self.io_concurrency):
-            self._tasks.append(
-                asyncio.create_task(
-                    self._lane_loop("io", wake_quota=(idx == 0)),
-                    name=f"videocreator-job-io-{idx}",
-                )
-            )
-        for idx in range(self.compute_concurrency):
-            self._tasks.append(
-                asyncio.create_task(
-                    self._lane_loop("compute", wake_quota=False),
-                    name=f"videocreator-job-compute-{idx}",
-                )
-            )
+        self._lane_tasks = {lane: {} for lane in VALID_LANES}
+        self._fill_lane_slots()
 
     async def stop(self) -> None:
         self._stop_event.set()
         self._wake_event.set()
         _unregister_wake_event(self.db_file, self._wake_event)
-        if not self._tasks:
+        tasks = self._tasks
+        if not tasks:
             return
         try:
             await asyncio.wait_for(
-                asyncio.gather(*self._tasks, return_exceptions=True), timeout=5.0
+                asyncio.gather(*tasks, return_exceptions=True), timeout=5.0
             )
         except asyncio.TimeoutError:
             in_flight = set(self._active_job_ids)
-            for task in self._tasks:
+            for task in tasks:
                 if not task.done():
                     task.cancel()
-            await asyncio.gather(*self._tasks, return_exceptions=True)
+            await asyncio.gather(*tasks, return_exceptions=True)
             if in_flight:
                 await asyncio.to_thread(requeue_gracefully_stopped_jobs, self.db_file, in_flight)
-        self._tasks = []
+        self._lane_tasks = {lane: {} for lane in VALID_LANES}
 
-    async def _lane_loop(self, lane: str, *, wake_quota: bool = False) -> None:
-        while not self._stop_event.is_set():
+    async def _lane_loop(self, lane: str, slot_idx: int = 0, *, wake_quota: bool = False) -> None:
+        while not self._stop_event.is_set() and slot_idx < self._lane_limit(lane):
             try:
                 if wake_quota:
                     now_m = time.monotonic()

@@ -47,7 +47,7 @@ class EditorRenderBody(BaseModel):
 
 
 @router.get("/editor/media")
-async def api_v1_editor_media(
+def api_v1_editor_media(
     request: Request,
     workspace_id: int | None = Query(default=None),
 ) -> JSONResponse:
@@ -59,7 +59,7 @@ async def api_v1_editor_media(
 
 
 @router.get("/editor/projects")
-async def api_v1_list_editor_projects(
+def api_v1_list_editor_projects(
     request: Request,
     workspace_id: int | None = Query(default=None),
 ) -> JSONResponse:
@@ -71,7 +71,7 @@ async def api_v1_list_editor_projects(
 
 
 @router.post("/editor/projects", status_code=201)
-async def api_v1_create_editor_project(
+def api_v1_create_editor_project(
     request: Request, body: EditorCreateBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -89,7 +89,7 @@ async def api_v1_create_editor_project(
 
 
 @router.get("/editor/projects/{project_id}")
-async def api_v1_get_editor_project(request: Request, project_id: int) -> JSONResponse:
+def api_v1_get_editor_project(request: Request, project_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     proj = get_editor_project(paths.db_file, project_id)
     if proj is None:
@@ -98,7 +98,7 @@ async def api_v1_get_editor_project(request: Request, project_id: int) -> JSONRe
 
 
 @router.patch("/editor/projects/{project_id}")
-async def api_v1_patch_editor_project(
+def api_v1_patch_editor_project(
     request: Request, project_id: int, body: EditorPatchBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths

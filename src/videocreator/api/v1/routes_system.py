@@ -146,7 +146,7 @@ def _build_snapshot(
 
 
 @router.get("/health")
-async def api_health(request: Request) -> JSONResponse:
+def api_health(request: Request) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     return JSONResponse(
         {

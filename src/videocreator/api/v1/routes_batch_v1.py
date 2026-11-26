@@ -41,7 +41,7 @@ class BatchRetryBody(BaseModel):
 
 
 @router.get("/batches")
-async def api_v1_list_batches(
+def api_v1_list_batches(
     request: Request,
     workspace_id: int | None = Query(default=None),
 ) -> JSONResponse:
@@ -95,7 +95,7 @@ async def api_v1_create_batch(
 
 
 @router.get("/batches/{batch_id}")
-async def api_v1_get_batch(request: Request, batch_id: int) -> JSONResponse:
+def api_v1_get_batch(request: Request, batch_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     batch = get_batch_run(paths.db_file, batch_id)
     if batch is None:

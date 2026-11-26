@@ -54,7 +54,7 @@ class BackupExportBody(BaseModel):
 
 
 @router.get("/onboarding/status")
-async def api_v1_onboarding_status(request: Request) -> JSONResponse:
+def api_v1_onboarding_status(request: Request) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     return JSONResponse(
         get_onboarding_status(paths, secrets_store=request.app.state.secrets)
@@ -62,7 +62,7 @@ async def api_v1_onboarding_status(request: Request) -> JSONResponse:
 
 
 @router.post("/onboarding/complete")
-async def api_v1_onboarding_complete(
+def api_v1_onboarding_complete(
     request: Request, body: OnboardingCompleteBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -78,7 +78,7 @@ async def api_v1_onboarding_complete(
 
 
 @router.post("/onboarding/reset")
-async def api_v1_onboarding_reset(request: Request) -> JSONResponse:
+def api_v1_onboarding_reset(request: Request) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     return JSONResponse(
         reset_onboarding(paths, secrets_store=request.app.state.secrets)
@@ -101,7 +101,7 @@ async def api_v1_guide_progress(
 
 
 @router.get("/backup/summary")
-async def api_v1_backup_summary(request: Request) -> JSONResponse:
+def api_v1_backup_summary(request: Request) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     return JSONResponse(
         get_backup_summary(paths, secrets_store=request.app.state.secrets)

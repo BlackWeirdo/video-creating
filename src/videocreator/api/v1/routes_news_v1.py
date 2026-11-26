@@ -52,7 +52,7 @@ class NewsRenderBody(BaseModel):
 
 
 @router.get("/news/projects")
-async def api_v1_list_news(
+def api_v1_list_news(
     request: Request,
     workspace_id: int | None = Query(default=None),
 ) -> JSONResponse:
@@ -64,7 +64,7 @@ async def api_v1_list_news(
 
 
 @router.post("/news/projects", status_code=201)
-async def api_v1_create_news(
+def api_v1_create_news(
     request: Request, body: NewsCreateBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -90,7 +90,7 @@ async def api_v1_create_news(
 
 
 @router.get("/news/projects/{project_id}")
-async def api_v1_get_news(request: Request, project_id: int) -> JSONResponse:
+def api_v1_get_news(request: Request, project_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     proj = get_news_project(paths.db_file, project_id)
     if proj is None:
@@ -99,7 +99,7 @@ async def api_v1_get_news(request: Request, project_id: int) -> JSONResponse:
 
 
 @router.patch("/news/projects/{project_id}")
-async def api_v1_patch_news(
+def api_v1_patch_news(
     request: Request, project_id: int, body: NewsPatchBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -122,7 +122,7 @@ async def api_v1_patch_news(
 
 
 @router.post("/news/projects/{project_id}/summarize")
-async def api_v1_summarize_news(request: Request, project_id: int) -> JSONResponse:
+def api_v1_summarize_news(request: Request, project_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     try:
         proj = summarize_news_to_script(paths, project_id)
@@ -132,7 +132,7 @@ async def api_v1_summarize_news(request: Request, project_id: int) -> JSONRespon
 
 
 @router.post("/news/projects/{project_id}/render")
-async def api_v1_render_news(
+def api_v1_render_news(
     request: Request,
     project_id: int,
     body: NewsRenderBody | None = None,

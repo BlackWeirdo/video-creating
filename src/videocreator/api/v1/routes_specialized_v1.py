@@ -104,7 +104,7 @@ class SyncRenderBody(BaseModel):
 
 
 @router.post("/novels/split-preview")
-async def api_v1_split_novel_preview(body: NovelSplitPreviewBody) -> JSONResponse:
+def api_v1_split_novel_preview(body: NovelSplitPreviewBody) -> JSONResponse:
     chapters = split_novel_chapters(
         body.source_text, target_words=body.target_words_per_chapter
     )
@@ -112,7 +112,7 @@ async def api_v1_split_novel_preview(body: NovelSplitPreviewBody) -> JSONRespons
 
 
 @router.get("/novels/projects")
-async def api_v1_list_novels(
+def api_v1_list_novels(
     request: Request,
     workspace_id: int | None = Query(default=None),
 ) -> JSONResponse:
@@ -124,7 +124,7 @@ async def api_v1_list_novels(
 
 
 @router.post("/novels/projects", status_code=201)
-async def api_v1_create_novel(request: Request, body: NovelCreateBody) -> JSONResponse:
+def api_v1_create_novel(request: Request, body: NovelCreateBody) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     ws_id = resolve_workspace_id(paths.db_file, body.workspace_id)
     try:
@@ -147,7 +147,7 @@ async def api_v1_create_novel(request: Request, body: NovelCreateBody) -> JSONRe
 
 
 @router.get("/novels/projects/{project_id}")
-async def api_v1_get_novel(request: Request, project_id: int) -> JSONResponse:
+def api_v1_get_novel(request: Request, project_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     proj = get_novel_project(paths.db_file, project_id)
     if proj is None:
@@ -217,7 +217,7 @@ async def api_v1_render_novel(
 
 
 @router.get("/podcasts/projects")
-async def api_v1_list_podcasts(
+def api_v1_list_podcasts(
     request: Request,
     workspace_id: int | None = Query(default=None),
 ) -> JSONResponse:
@@ -229,7 +229,7 @@ async def api_v1_list_podcasts(
 
 
 @router.post("/podcasts/projects", status_code=201)
-async def api_v1_create_podcast(request: Request, body: PodcastCreateBody) -> JSONResponse:
+def api_v1_create_podcast(request: Request, body: PodcastCreateBody) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     ws_id = resolve_workspace_id(paths.db_file, body.workspace_id)
     try:
@@ -258,7 +258,7 @@ async def api_v1_create_podcast(request: Request, body: PodcastCreateBody) -> JS
 
 
 @router.get("/podcasts/projects/{project_id}")
-async def api_v1_get_podcast(request: Request, project_id: int) -> JSONResponse:
+def api_v1_get_podcast(request: Request, project_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     proj = get_podcast_project(paths.db_file, project_id)
     if proj is None:
@@ -306,7 +306,7 @@ async def api_v1_render_podcast(
 
 
 @router.get("/lipsync/projects")
-async def api_v1_list_lipsync(
+def api_v1_list_lipsync(
     request: Request,
     workspace_id: int | None = Query(default=None),
 ) -> JSONResponse:
@@ -318,7 +318,7 @@ async def api_v1_list_lipsync(
 
 
 @router.post("/lipsync/projects", status_code=201)
-async def api_v1_create_lipsync(request: Request, body: LipsyncCreateBody) -> JSONResponse:
+def api_v1_create_lipsync(request: Request, body: LipsyncCreateBody) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     ws_id = resolve_workspace_id(paths.db_file, body.workspace_id)
     try:
@@ -341,7 +341,7 @@ async def api_v1_create_lipsync(request: Request, body: LipsyncCreateBody) -> JS
 
 
 @router.get("/lipsync/projects/{project_id}")
-async def api_v1_get_lipsync(request: Request, project_id: int) -> JSONResponse:
+def api_v1_get_lipsync(request: Request, project_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     proj = get_lipsync_project(paths.db_file, project_id)
     if proj is None:

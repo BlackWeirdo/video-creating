@@ -57,7 +57,7 @@ class StyleUpdateBody(BaseModel):
 
 
 @router.get("/styles")
-async def api_v1_list_styles(
+def api_v1_list_styles(
     request: Request,
     workspace_id: int | None = Query(default=None),
 ) -> JSONResponse:
@@ -69,7 +69,7 @@ async def api_v1_list_styles(
 
 
 @router.post("/styles", status_code=201)
-async def api_v1_create_style(request: Request, body: StyleCreateBody) -> JSONResponse:
+def api_v1_create_style(request: Request, body: StyleCreateBody) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     ws_id = (
         resolve_workspace_id(paths.db_file, body.workspace_id, require_active=True)
@@ -104,7 +104,7 @@ async def api_v1_create_style(request: Request, body: StyleCreateBody) -> JSONRe
 
 
 @router.patch("/styles/{preset_id}")
-async def api_v1_update_style(
+def api_v1_update_style(
     request: Request, preset_id: str, body: StyleUpdateBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -138,7 +138,7 @@ async def api_v1_update_style(
 
 
 @router.delete("/styles/{preset_id}")
-async def api_v1_delete_style(request: Request, preset_id: str) -> JSONResponse:
+def api_v1_delete_style(request: Request, preset_id: str) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     try:
         delete_style_preset(paths.db_file, preset_id, actor="api")

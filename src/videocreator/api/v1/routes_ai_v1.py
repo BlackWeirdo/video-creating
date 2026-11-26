@@ -25,7 +25,7 @@ class ClaudeApiProbeBody(BaseModel):
 
 
 @router.get("/ai/routes")
-async def api_v1_ai_routes(request: Request) -> JSONResponse:
+def api_v1_ai_routes(request: Request) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     provider_states = query_all(
         paths.db_file,
@@ -76,7 +76,7 @@ async def api_v1_check_claude_api(
 
 
 @router.post("/ai/providers/{provider_name}/wake")
-async def api_v1_wake_provider(request: Request, provider_name: str) -> JSONResponse:
+def api_v1_wake_provider(request: Request, provider_name: str) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     clear_provider_rest(paths.db_file, provider_name)
     with get_conn(paths.db_file) as conn:

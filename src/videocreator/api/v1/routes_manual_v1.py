@@ -34,7 +34,7 @@ async def api_v1_list_manual_tickets(request: Request) -> JSONResponse:
 
 
 @router.post("/manual-tickets", status_code=201)
-async def api_v1_create_manual_ticket(
+def api_v1_create_manual_ticket(
     request: Request, body: ManualTicketCreateBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -88,7 +88,7 @@ async def api_v1_upload_manual_ticket(
 
 
 @router.post("/manual-tickets/{ticket_id}/cancel")
-async def api_v1_cancel_manual_ticket(request: Request, ticket_id: int) -> JSONResponse:
+def api_v1_cancel_manual_ticket(request: Request, ticket_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     existing = query_one(
         paths.db_file, "SELECT id, status FROM manual_tickets WHERE id = ?", (ticket_id,)

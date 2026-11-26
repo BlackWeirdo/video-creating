@@ -50,7 +50,7 @@ def serialize_asset(row: dict[str, Any]) -> dict[str, Any]:
 
 
 @router.get("/assets")
-async def api_v1_list_assets(
+def api_v1_list_assets(
     request: Request,
     workspace_id: int | None = Query(default=None),
     kind: str | None = Query(default=None),
@@ -129,7 +129,7 @@ async def api_v1_import_local_asset(
 
 
 @router.delete("/assets/{asset_id}")
-async def api_v1_delete_asset(request: Request, asset_id: int) -> JSONResponse:
+def api_v1_delete_asset(request: Request, asset_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     row = query_one(paths.db_file, "SELECT id, path FROM assets WHERE id = ?", (asset_id,))
     if row is None:

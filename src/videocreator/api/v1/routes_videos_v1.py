@@ -63,7 +63,7 @@ class VideoRestyleBody(BaseModel):
 
 
 @router.get("/videos")
-async def api_v1_list_videos(
+def api_v1_list_videos(
     request: Request,
     workspace_id: int | None = Query(default=None),
     status: str | None = Query(default=None),
@@ -89,7 +89,7 @@ async def api_v1_list_videos(
 
 
 @router.post("/videos", status_code=201)
-async def api_v1_create_video(request: Request, body: VideoCreateBody) -> JSONResponse:
+def api_v1_create_video(request: Request, body: VideoCreateBody) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     ws_id = resolve_workspace_id(paths.db_file, body.workspace_id, require_active=True)
     ws_row = query_one(
@@ -143,7 +143,7 @@ async def api_v1_create_video(request: Request, body: VideoCreateBody) -> JSONRe
 
 
 @router.get("/videos/{video_id}")
-async def api_v1_get_video(request: Request, video_id: int) -> JSONResponse:
+def api_v1_get_video(request: Request, video_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     row = query_one(paths.db_file, "SELECT * FROM videos WHERE id = ?", (video_id,))
     if row is None:
@@ -154,7 +154,7 @@ async def api_v1_get_video(request: Request, video_id: int) -> JSONResponse:
 
 
 @router.patch("/videos/{video_id}")
-async def api_v1_update_video(
+def api_v1_update_video(
     request: Request, video_id: int, body: VideoUpdateBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths

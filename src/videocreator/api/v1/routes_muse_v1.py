@@ -255,7 +255,7 @@ async def api_v1_muse_models(request: Request) -> JSONResponse:
 
 
 @router.get("/muse/tasks")
-async def api_v1_muse_list_tasks(
+def api_v1_muse_list_tasks(
     request: Request,
     workspace_id: int | None = Query(default=None),
     status: str | None = Query(default=None),
@@ -271,7 +271,7 @@ async def api_v1_muse_list_tasks(
 
 
 @router.post("/muse/tasks", status_code=201)
-async def api_v1_muse_create_task(request: Request, body: MuseTaskCreateBody) -> JSONResponse:
+def api_v1_muse_create_task(request: Request, body: MuseTaskCreateBody) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     ws_id = resolve_workspace_id(paths.db_file, body.workspace_id)
     cfg = load_settings(paths.config_file).muse_gateway
@@ -343,7 +343,7 @@ async def api_v1_muse_create_task(request: Request, body: MuseTaskCreateBody) ->
 
 
 @router.get("/muse/tasks/{task_id}")
-async def api_v1_muse_get_task(request: Request, task_id: int) -> JSONResponse:
+def api_v1_muse_get_task(request: Request, task_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     row = get_muse_task(paths.db_file, task_id)
     if row is None:
@@ -396,7 +396,7 @@ async def api_v1_muse_cancel_task(request: Request, task_id: int) -> JSONRespons
 
 
 @router.post("/muse/tasks/{task_id}/retry")
-async def api_v1_muse_retry_task(request: Request, task_id: int) -> JSONResponse:
+def api_v1_muse_retry_task(request: Request, task_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     row = get_muse_task(paths.db_file, task_id)
     if row is None:
@@ -428,7 +428,7 @@ async def api_v1_muse_retry_task(request: Request, task_id: int) -> JSONResponse
 
 
 @router.post("/muse/tasks/{task_id}/continue", status_code=201)
-async def api_v1_muse_continue_task(
+def api_v1_muse_continue_task(
     request: Request, task_id: int, body: MuseTaskContinueBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths

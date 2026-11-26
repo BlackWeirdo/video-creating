@@ -61,7 +61,7 @@ def _serve_bundle_file(dist_dir: Path, rel_subpath: str) -> FileResponse:
 
 @router.get("/freecut")
 @router.get("/freecut/{subpath:path}")
-async def serve_freecut_editor(subpath: str = "") -> Any:
+def serve_freecut_editor(subpath: str = "") -> Any:
     dist_dir = find_freecut_dist_dir()
     if dist_dir is None:
         return HTMLResponse(_FALLBACK_EDITOR_HTML)
@@ -78,7 +78,7 @@ async def serve_freecut_editor(subpath: str = "") -> Any:
 
 
 @router.get("/assets/{subpath:path}")
-async def serve_freecut_root_assets(subpath: str) -> FileResponse:
+def serve_freecut_root_assets(subpath: str) -> FileResponse:
     dist_dir = find_freecut_dist_dir()
     if dist_dir is None:
         raise HTTPException(status_code=404, detail="Asset not found")
@@ -86,7 +86,7 @@ async def serve_freecut_root_assets(subpath: str) -> FileResponse:
 
 
 @router.get("/moss-tts/{subpath:path}")
-async def serve_freecut_moss_tts(subpath: str) -> FileResponse:
+def serve_freecut_moss_tts(subpath: str) -> FileResponse:
     dist_dir = find_freecut_dist_dir()
     if dist_dir is None:
         raise HTTPException(status_code=404, detail="Asset not found")
@@ -94,18 +94,18 @@ async def serve_freecut_moss_tts(subpath: str) -> FileResponse:
 
 
 @router.get("/api/editor/jobs/{job}")
-async def api_editor_get_job(request: Request, job: str) -> JSONResponse:
+def api_editor_get_job(request: Request, job: str) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     return JSONResponse(get_bridge_job_state(paths, job))
 
 
 @router.post("/api/editor/jobs/{job}/prepare")
-async def api_editor_prepare_job(job: str) -> JSONResponse:
+def api_editor_prepare_job(job: str) -> JSONResponse:
     return JSONResponse({"ok": True, "job": job})
 
 
 @router.post("/api/editor/heartbeat")
-async def api_editor_heartbeat(body: HeartbeatBody) -> JSONResponse:
+def api_editor_heartbeat(body: HeartbeatBody) -> JSONResponse:
     return JSONResponse(record_editor_heartbeat(body.job, closing=body.closing))
 
 

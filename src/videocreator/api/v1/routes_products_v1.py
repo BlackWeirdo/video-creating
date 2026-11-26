@@ -34,7 +34,7 @@ class ProductUpdateBody(BaseModel):
 
 
 @router.get("/products")
-async def api_v1_list_products(
+def api_v1_list_products(
     request: Request,
     workspace_id: int | None = Query(default=None),
     include_hidden: bool = Query(default=False),
@@ -46,7 +46,7 @@ async def api_v1_list_products(
 
 
 @router.post("/products", status_code=201)
-async def api_v1_create_product(request: Request, body: ProductCreateBody) -> JSONResponse:
+def api_v1_create_product(request: Request, body: ProductCreateBody) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     ws_id = resolve_workspace_id(paths.db_file, body.workspace_id, require_active=True)
     try:
@@ -64,7 +64,7 @@ async def api_v1_create_product(request: Request, body: ProductCreateBody) -> JS
 
 
 @router.patch("/products/{product_id}")
-async def api_v1_update_product(
+def api_v1_update_product(
     request: Request, product_id: int, body: ProductUpdateBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -86,7 +86,7 @@ async def api_v1_update_product(
 
 
 @router.delete("/products/{product_id}")
-async def api_v1_delete_product(request: Request, product_id: int) -> JSONResponse:
+def api_v1_delete_product(request: Request, product_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     existing = get_product(paths.db_file, product_id)
     if existing is None:

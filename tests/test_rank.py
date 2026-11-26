@@ -85,7 +85,7 @@ def test_watchlist_ui_and_disabled_source_does_not_break_scan(tmp_path: Path) ->
         )
         assert r1.status_code == 200
         assert "handcrafted silver ring" in r1.text
-        assert "chưa bật: thiếu YOUTUBE_API_KEY" in r1.text
+        assert "chưa bật: Thiếu khóa YOUTUBE_API_KEY" in r1.text
 
         r2 = client.post(
             "/watchlist/add",

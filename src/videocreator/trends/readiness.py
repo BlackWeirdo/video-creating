@@ -36,6 +36,7 @@ from videocreator.trends.youtube import (
     add_youtube_quota_used,
     format_youtube_http_error,
     get_youtube_quota_used,
+    next_youtube_quota_reset_utc,
     validate_youtube_api_key_format,
 )
 
@@ -130,6 +131,17 @@ def clear_apify_usage_cache() -> None:
     _APIFY_USAGE_CACHE.clear()
 
 
+def get_cached_apify_usage(paths: AppPaths, secrets: SecretsStore) -> dict[str, Any] | None:
+    """Last fetched Apify usage while still fresh, without any network call."""
+    tok = secrets.get(APIFY_TOKEN_KEY)
+    if not tok:
+        return None
+    cached = _APIFY_USAGE_CACHE.get((str(paths.db_file), _fingerprint(tok)))
+    if cached is not None and time.monotonic() < cached[0]:
+        return cached[1]
+    return None
+
+
 def _fingerprint(secret_value: str | None) -> str:
     if not secret_value:
         return ""
@@ -208,11 +220,9 @@ def _source_credential_fingerprint(
     return ""
 
 
-def _next_utc_midnight_local_label(db_file: Path, now_dt: datetime | None = None) -> str:
+def _next_youtube_reset_local_label(db_file: Path, now_dt: datetime | None = None) -> str:
     base_utc = utc_now(now_dt)
-    next_midnight_utc = (base_utc + timedelta(days=1)).replace(
-        hour=0, minute=0, second=0, microsecond=0
-    )
+    next_midnight_utc = next_youtube_quota_reset_utc(now_dt)
     tz_name = app_timezone(db_file)
     try:
         tz = ZoneInfo(tz_name)
@@ -384,10 +394,7 @@ def evaluate_source_statuses(
                 paths, secrets, http_client=http_client, api_base=apify_api_base, now_dt=now_dt
             )
         else:
-            tok = secrets.get(APIFY_TOKEN_KEY)
-            cached = _APIFY_USAGE_CACHE.get((str(paths.db_file), _fingerprint(tok)))
-            if cached is not None and time.monotonic() < cached[0]:
-                apify_usage = cached[1]
+            apify_usage = get_cached_apify_usage(paths, secrets)
 
     out: list[dict[str, Any]] = []
     for name in CANONICAL_SOURCE_ORDER:
@@ -422,7 +429,7 @@ def evaluate_source_statuses(
                     state = "locked"
                     reason = str(conn_check.get("message") or "Key YOUTUBE_API_KEY không hợp lệ.")
                 elif used + SEARCH_COST_UNITS + VIDEOS_COST_UNITS > DAILY_YOUTUBE_QUOTA_LIMIT:
-                    reopens_at = _next_utc_midnight_local_label(paths.db_file, now_dt)
+                    reopens_at = _next_youtube_reset_local_label(paths.db_file, now_dt)
                     state = "temporarily_locked"
                     reason = f"Hết quota YouTube hôm nay ({quota_summary}), mở lại lúc {reopens_at}."
                 else:
@@ -585,7 +592,7 @@ def probe_source_connection(
                 return {"source": clean, "ok": True, "state": "ready", "message": msg}
             vi_msg, is_auth_err = format_youtube_http_error(resp)
             if resp.status_code == 403 and not is_auth_err:
-                reopen = _next_utc_midnight_local_label(paths.db_file, now_dt)
+                reopen = _next_youtube_reset_local_label(paths.db_file, now_dt)
                 return {
                     "source": clean,
                     "ok": False,

@@ -79,7 +79,7 @@ async def api_v1_muse_trend_remix(
 
 
 @router.get("/muse/storyboards")
-async def api_v1_muse_list_storyboards(
+def api_v1_muse_list_storyboards(
     request: Request, workspace_id: int | None = Query(default=None)
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -88,7 +88,7 @@ async def api_v1_muse_list_storyboards(
 
 
 @router.post("/muse/storyboards", status_code=201)
-async def api_v1_muse_create_storyboard(
+def api_v1_muse_create_storyboard(
     request: Request, body: MuseStoryboardCreateBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -112,7 +112,7 @@ async def api_v1_muse_create_storyboard(
 
 
 @router.get("/muse/storyboards/{sb_id}")
-async def api_v1_muse_get_storyboard(request: Request, sb_id: int) -> JSONResponse:
+def api_v1_muse_get_storyboard(request: Request, sb_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     sb = get_storyboard(paths.db_file, sb_id)
     if sb is None:
@@ -121,7 +121,7 @@ async def api_v1_muse_get_storyboard(request: Request, sb_id: int) -> JSONRespon
 
 
 @router.patch("/muse/storyboards/{sb_id}")
-async def api_v1_muse_patch_storyboard(
+def api_v1_muse_patch_storyboard(
     request: Request, sb_id: int, body: MuseStoryboardPatchBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -134,7 +134,7 @@ async def api_v1_muse_patch_storyboard(
 
 
 @router.delete("/muse/storyboards/{sb_id}")
-async def api_v1_muse_delete_storyboard(request: Request, sb_id: int) -> JSONResponse:
+def api_v1_muse_delete_storyboard(request: Request, sb_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     if not delete_storyboard(paths.db_file, sb_id):
         raise HTTPException(status_code=404, detail=f"Storyboard #{sb_id} not found")

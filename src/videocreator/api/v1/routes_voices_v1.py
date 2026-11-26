@@ -35,7 +35,7 @@ class VoicePreviewBody(BaseModel):
 
 
 @router.get("/voices")
-async def api_v1_get_voices(request: Request) -> JSONResponse:
+def api_v1_get_voices(request: Request) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     cfg = load_settings(paths.config_file)
     return JSONResponse(
@@ -47,7 +47,7 @@ async def api_v1_get_voices(request: Request) -> JSONResponse:
 
 
 @router.put("/voices")
-async def api_v1_update_voices(request: Request, body: VoicesUpdateBody) -> JSONResponse:
+def api_v1_update_voices(request: Request, body: VoicesUpdateBody) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     cfg = load_settings(paths.config_file)
     if body.vi_provider is not None:

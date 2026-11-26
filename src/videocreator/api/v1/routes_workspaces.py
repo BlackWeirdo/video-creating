@@ -47,7 +47,7 @@ class WorkspaceUpdateBody(BaseModel):
 
 
 @router.get("/workspaces")
-async def api_list_workspaces(
+def api_list_workspaces(
     request: Request,
     include_archived: bool = Query(default=False),
 ) -> JSONResponse:
@@ -62,7 +62,7 @@ async def api_list_workspaces(
 
 
 @router.post("/workspaces", status_code=201)
-async def api_create_workspace(
+def api_create_workspace(
     request: Request, body: WorkspaceCreateBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -89,7 +89,7 @@ async def api_create_workspace(
 
 
 @router.get("/workspaces/{workspace_id}")
-async def api_get_workspace(request: Request, workspace_id: int) -> JSONResponse:
+def api_get_workspace(request: Request, workspace_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     ws = get_workspace(paths.db_file, workspace_id)
     if ws is None:
@@ -98,7 +98,7 @@ async def api_get_workspace(request: Request, workspace_id: int) -> JSONResponse
 
 
 @router.patch("/workspaces/{workspace_id}")
-async def api_update_workspace(
+def api_update_workspace(
     request: Request, workspace_id: int, body: WorkspaceUpdateBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -125,7 +125,7 @@ async def api_update_workspace(
 
 
 @router.post("/workspaces/{workspace_id}/activate")
-async def api_activate_workspace(request: Request, workspace_id: int) -> JSONResponse:
+def api_activate_workspace(request: Request, workspace_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     try:
         active_id = set_active_workspace_id(paths.db_file, workspace_id, actor="api")
@@ -138,7 +138,7 @@ async def api_activate_workspace(request: Request, workspace_id: int) -> JSONRes
 
 
 @router.delete("/workspaces/{workspace_id}")
-async def api_archive_workspace(request: Request, workspace_id: int) -> JSONResponse:
+def api_archive_workspace(request: Request, workspace_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     try:
         ws = archive_workspace(paths.db_file, workspace_id, actor="api")

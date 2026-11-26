@@ -84,7 +84,7 @@ async def api_v1_list_watchlist(
 
 
 @router.post("/watchlist", status_code=201)
-async def api_v1_create_watch_item(
+def api_v1_create_watch_item(
     request: Request, body: WatchItemCreateBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -149,7 +149,7 @@ async def api_v1_create_watch_item(
 
 
 @router.patch("/watchlist/{item_id}")
-async def api_v1_patch_watch_item(
+def api_v1_patch_watch_item(
     request: Request, item_id: int, body: WatchItemPatchBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -166,7 +166,7 @@ async def api_v1_patch_watch_item(
 
 
 @router.delete("/watchlist/{item_id}")
-async def api_v1_delete_watch_item(request: Request, item_id: int) -> JSONResponse:
+def api_v1_delete_watch_item(request: Request, item_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     existing = query_one(paths.db_file, "SELECT id FROM watch_items WHERE id = ?", (item_id,))
     if existing is None:
@@ -197,7 +197,7 @@ def _serialize_trend_item(row: dict[str, Any]) -> dict[str, Any]:
 
 
 @router.get("/trends")
-async def api_v1_list_trends(
+def api_v1_list_trends(
     request: Request,
     workspace_id: int | None = Query(default=None),
     source: str | None = Query(default=None),
@@ -293,7 +293,7 @@ async def api_v1_add_trend_link(
 
 
 @router.post("/trends/{item_id}/analyse")
-async def api_v1_analyse_trend(request: Request, item_id: int) -> JSONResponse:
+def api_v1_analyse_trend(request: Request, item_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     row = query_one(paths.db_file, "SELECT id FROM trend_items WHERE id = ?", (item_id,))
     if row is None:
@@ -306,7 +306,7 @@ async def api_v1_analyse_trend(request: Request, item_id: int) -> JSONResponse:
 
 
 @router.get("/suggestions")
-async def api_v1_list_suggestions(
+def api_v1_list_suggestions(
     request: Request,
     workspace_id: int | None = Query(default=None),
     status: str | None = Query(default=None),
@@ -331,7 +331,7 @@ async def api_v1_list_suggestions(
 
 
 @router.post("/suggestions/{suggestion_id}/accept")
-async def api_v1_accept_suggestion(
+def api_v1_accept_suggestion(
     request: Request,
     suggestion_id: int,
     body: SuggestionAcceptBody | None = None,
@@ -393,7 +393,7 @@ class TrendSendLocalizeBody(BaseModel):
 
 
 @router.post("/suggestions/{suggestion_id}/dismiss")
-async def api_v1_dismiss_suggestion(request: Request, suggestion_id: int) -> JSONResponse:
+def api_v1_dismiss_suggestion(request: Request, suggestion_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     try:
         ok = dismiss_suggestion(paths.db_file, suggestion_id, actor="api")

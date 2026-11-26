@@ -33,7 +33,7 @@ class BrollCreateBody(BaseModel):
 
 
 @router.get("/broll")
-async def api_v1_list_broll(
+def api_v1_list_broll(
     request: Request,
     workspace_id: int | None = Query(default=None),
 ) -> JSONResponse:
@@ -92,7 +92,7 @@ async def api_v1_list_broll(
 
 
 @router.post("/broll/suggest")
-async def api_v1_suggest_broll(request: Request) -> JSONResponse:
+def api_v1_suggest_broll(request: Request) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     placeholders = ",".join("?" for _ in _ACTIVE_JOB_STATUSES)
     pending = query_one(
@@ -107,7 +107,7 @@ async def api_v1_suggest_broll(request: Request) -> JSONResponse:
 
 
 @router.post("/broll/suggest/cancel")
-async def api_v1_cancel_broll_suggest(request: Request) -> JSONResponse:
+def api_v1_cancel_broll_suggest(request: Request) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     placeholders = ",".join("?" for _ in _CANCELLABLE_JOB_STATUSES)
     with get_conn(paths.db_file) as conn:
@@ -151,7 +151,7 @@ async def api_v1_create_broll(request: Request, body: BrollCreateBody) -> JSONRe
 
 
 @router.delete("/broll/{shot_id}")
-async def api_v1_delete_broll_shot(request: Request, shot_id: int) -> JSONResponse:
+def api_v1_delete_broll_shot(request: Request, shot_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     with get_conn(paths.db_file) as conn:
         row = conn.execute(

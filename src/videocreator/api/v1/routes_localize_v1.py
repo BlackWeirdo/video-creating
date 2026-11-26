@@ -78,7 +78,7 @@ class LocalizePreviewBody(BaseModel):
 
 
 @router.get("/localize/projects")
-async def api_v1_list_localize(
+def api_v1_list_localize(
     request: Request,
     workspace_id: int | None = Query(default=None),
 ) -> JSONResponse:
@@ -93,7 +93,7 @@ async def api_v1_list_localize(
 
 
 @router.post("/localize/projects", status_code=201)
-async def api_v1_create_localize(
+def api_v1_create_localize(
     request: Request, body: LocalizeCreateBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -156,7 +156,7 @@ async def api_v1_upload_localize_source(
 
 
 @router.get("/localize/projects/{project_id}")
-async def api_v1_get_localize(
+def api_v1_get_localize(
     request: Request, project_id: int
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -167,7 +167,7 @@ async def api_v1_get_localize(
 
 
 @router.patch("/localize/projects/{project_id}")
-async def api_v1_patch_localize(
+def api_v1_patch_localize(
     request: Request, project_id: int, body: LocalizePatchBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -201,7 +201,7 @@ async def api_v1_patch_localize(
 
 
 @router.post("/localize/projects/{project_id}/preview-segment")
-async def api_v1_preview_localize_segment(
+def api_v1_preview_localize_segment(
     request: Request, project_id: int, body: LocalizePreviewBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -220,7 +220,7 @@ async def api_v1_preview_localize_segment(
 
 
 @router.post("/localize/projects/{project_id}/extract")
-async def api_v1_extract_localize(
+def api_v1_extract_localize(
     request: Request, project_id: int, body: LocalizeRunBody | None = None
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -248,7 +248,7 @@ async def api_v1_extract_localize(
 
 
 @router.post("/localize/projects/{project_id}/render")
-async def api_v1_render_localize(
+def api_v1_render_localize(
     request: Request, project_id: int, body: LocalizeRunBody | None = None
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths

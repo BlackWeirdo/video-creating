@@ -48,7 +48,7 @@ class KeyPoolPatchBody(BaseModel):
 
 
 @router.get("/models")
-async def api_v1_list_models(request: Request) -> JSONResponse:
+def api_v1_list_models(request: Request) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     return JSONResponse(
         {
@@ -112,7 +112,7 @@ async def api_v1_verify_model(request: Request, model_id: str) -> JSONResponse:
 
 
 @router.delete("/models/{model_id}")
-async def api_v1_delete_model(request: Request, model_id: str) -> JSONResponse:
+def api_v1_delete_model(request: Request, model_id: str) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     try:
         model = remove_local_model(paths, model_id)
@@ -122,7 +122,7 @@ async def api_v1_delete_model(request: Request, model_id: str) -> JSONResponse:
 
 
 @router.get("/key-pool")
-async def api_v1_list_key_pool(
+def api_v1_list_key_pool(
     request: Request,
     provider: str | None = Query(default=None),
 ) -> JSONResponse:
@@ -131,7 +131,7 @@ async def api_v1_list_key_pool(
 
 
 @router.post("/key-pool", status_code=201)
-async def api_v1_add_key_pool(
+def api_v1_add_key_pool(
     request: Request, body: KeyPoolCreateBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -149,7 +149,7 @@ async def api_v1_add_key_pool(
 
 
 @router.patch("/key-pool/{key_id}")
-async def api_v1_patch_key_pool(
+def api_v1_patch_key_pool(
     request: Request, key_id: int, body: KeyPoolPatchBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -167,7 +167,7 @@ async def api_v1_patch_key_pool(
 
 
 @router.delete("/key-pool/{key_id}")
-async def api_v1_delete_key_pool(request: Request, key_id: int) -> JSONResponse:
+def api_v1_delete_key_pool(request: Request, key_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     if not delete_pooled_key(paths, key_id):
         raise HTTPException(status_code=404, detail=f"Pooled key #{key_id} not found")
