@@ -14,6 +14,7 @@ import {
   Loader2,
   Music,
   Play,
+  RotateCcw,
   Scissors,
   Sparkles,
   Type,
@@ -257,22 +258,49 @@ function TrendAnalysisCard({ analysis }: { analysis: TrendAnalysis }) {
 export function TrendItemsGrid({
   trends,
   onAnalyse,
+  onRetryFailed,
+  retryingFailed = false,
   onSendToLocalize,
   onSendToBatch,
   onMuseRemix,
 }: {
   trends: TrendItem[];
   onAnalyse: (id: number) => Promise<void>;
+  onRetryFailed?: () => Promise<void>;
+  retryingFailed?: boolean;
   onSendToLocalize: (id: number) => Promise<void>;
   onSendToBatch: (id: number) => Promise<void>;
   onMuseRemix?: (trend: TrendItem) => void;
 }) {
+  const failedCount = trends.filter(
+    (t) => (t.analysis_status || "").toLowerCase() === "failed" && !t.analysis
+  ).length;
+
   return (
     <Card className="space-y-3.5">
       <CardTitleRow>
         <SectionHeading className="tabular-nums">
           Danh sách Video Xu hướng ({trends.length})
         </SectionHeading>
+        {failedCount > 0 && onRetryFailed && (
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            disabled={retryingFailed}
+            onClick={() => void onRetryFailed()}
+          >
+            {retryingFailed ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" /> Đang thử lại...
+              </>
+            ) : (
+              <>
+                <RotateCcw className="w-3.5 h-3.5" /> Thử lại các phân tích lỗi ({failedCount})
+              </>
+            )}
+          </Button>
+        )}
       </CardTitleRow>
 
       {trends.length === 0 ? (

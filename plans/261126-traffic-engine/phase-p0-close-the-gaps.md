@@ -5,7 +5,7 @@ Mục tiêu: một đề xuất xu hướng ở workspace `hybrid_remix` / `full
 
 ---
 
-## WP-0.1 Tự thử lại phân tích xu hướng bị lỗi
+## WP-0.1 Tự thử lại phân tích xu hướng bị lỗi ✅
 
 **Vấn đề:** `enqueue_top_trends` (`src/videocreator/trends/analyse_queue.py`) lọc `COALESCE(analysis_status,'') != 'failed'` → item lỗi kẹt vĩnh viễn, kể cả khi lỗi đã được sửa (7 item trên máy người dùng).
 

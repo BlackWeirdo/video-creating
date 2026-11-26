@@ -1172,6 +1172,14 @@
     "methods": [
       "POST"
     ],
+    "path": "/api/v1/trends/retry-failed",
+    "module": "videocreator.api.v1.routes_trends_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "POST"
+    ],
     "path": "/api/v1/trends/sources/{source}/test",
     "module": "videocreator.api.v1.routes_trends_v1"
   },

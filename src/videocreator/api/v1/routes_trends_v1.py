@@ -15,7 +15,10 @@ from videocreator.jobs import enqueue_job
 from videocreator.jsonutil import loads_or
 from videocreator.paths import AppPaths
 from videocreator.secrets_store import SecretsStore
-from videocreator.trends.analyse_queue import enqueue_trend_analysis
+from videocreator.trends.analyse_queue import (
+    enqueue_trend_analysis,
+    retry_failed_analyses,
+)
 from videocreator.trends.apify import APIFY_SOURCE_CLASSES
 from videocreator.trends.apify_watch import normalize_apify_watch
 from videocreator.trends.auto_hunter import (
@@ -50,6 +53,10 @@ class WatchItemPatchBody(BaseModel):
 
 
 class TrendScanBody(BaseModel):
+    workspace_id: int | None = None
+
+
+class TrendRetryFailedBody(BaseModel):
     workspace_id: int | None = None
 
 
@@ -239,6 +246,8 @@ def _serialize_trend_item(
         "analysis": loads_or(row.get("analysis_json"), None),
         "analysis_status": str(row.get("analysis_status") or "pending"),
         "analysis_error": row.get("analysis_error"),
+        "analysis_attempts": int(row.get("analysis_attempts") or 0),
+        "analysis_retry_at": row.get("analysis_retry_at"),
         "fetched_at": str(row.get("fetched_at") or ""),
     }
 
@@ -383,6 +392,19 @@ async def api_v1_scan_trends(
             "ai_readiness": readiness["ai_readiness"],
         }
     )
+
+
+@router.post("/trends/retry-failed")
+def api_v1_retry_failed_trends(
+    request: Request,
+    body: TrendRetryFailedBody | None = None,
+) -> JSONResponse:
+    paths: AppPaths = request.app.state.paths
+    ws_id = resolve_workspace_id(
+        paths.db_file, body.workspace_id if body else None, require_active=True
+    )
+    result = retry_failed_analyses(paths, ws_id, actor="api")
+    return JSONResponse(result)
 
 
 @router.post("/trends/sources/{source}/test")

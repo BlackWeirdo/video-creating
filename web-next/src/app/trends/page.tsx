@@ -10,6 +10,7 @@ import {
   Loader2,
   Lock,
   RefreshCw,
+  RotateCcw,
 } from "lucide-react";
 import { toast } from "sonner";
 import { apiFetch, JobRecord, useWorkspace } from "@/lib/api";
@@ -18,6 +19,7 @@ import type {
   AiReadiness,
   AutoHunterStatus,
   LinkReadiness,
+  RetryFailedTrendsResponse,
   ScanReadiness,
   SuggestionItem,
   TrendItem,
@@ -55,6 +57,7 @@ export default function TrendsPage() {
   const { activeWorkspaceId } = useWorkspace();
   const [msg, setMsg] = useState("");
   const [activeScanJobId, setActiveScanJobId] = useState<number | null>(null);
+  const [retryingFailed, setRetryingFailed] = useState(false);
   const [remixTarget, setRemixTarget] = useState<TrendItem | null>(null);
   const [remixPrompt, setRemixPrompt] = useState("");
   const [remixConsent, setRemixConsent] = useState(false);
@@ -173,6 +176,9 @@ export default function TrendsPage() {
 
   const scanBlocked = Boolean(scanReadiness && !scanReadiness.can_scan);
   const scanDisabled = scanBlocked || isScanRunning;
+  const failedTrendsCount = trends.filter(
+    (t) => (t.analysis_status || "").toLowerCase() === "failed" && !t.analysis
+  ).length;
 
   // Auto-refresh while any trend item is queued or running AI analysis so results appear live
   const hasActiveAnalysis = trends.some(
@@ -202,6 +208,39 @@ export default function TrendsPage() {
       const m = e2 instanceof Error ? e2.message : "Không thể quét xu hướng";
       setErr(m);
       toast.error(m);
+    }
+  };
+
+  const retryFailedAnalyses = async () => {
+    if (retryingFailed || failedTrendsCount === 0) return;
+    setErr("");
+    setMsg("");
+    setRetryingFailed(true);
+    try {
+      const res = await apiFetch<RetryFailedTrendsResponse>(
+        "/api/v1/trends/retry-failed",
+        {
+          method: "POST",
+          body: JSON.stringify({ workspace_id: activeWorkspaceId }),
+        }
+      );
+      const summary =
+        res.queued_count > 0
+          ? `Đã mở khóa ${res.reset_count} mục lỗi và đưa ${res.queued_count} video vào hàng đợi phân tích lại.`
+          : `Đã đặt lại ${res.reset_count} phân tích lỗi để thử lại ở lượt kế tiếp.`;
+      setMsg(summary);
+      toast.success(summary);
+      skipWatchlistRef.current = true;
+      await loadAll();
+    } catch (e2) {
+      const m =
+        e2 instanceof Error
+          ? e2.message
+          : "Không thể thử lại các phân tích bị lỗi";
+      setErr(m);
+      toast.error(m);
+    } finally {
+      setRetryingFailed(false);
     }
   };
 
@@ -292,29 +331,49 @@ export default function TrendsPage() {
         description="Quét 6 nguồn xu hướng tự động theo điều kiện từng nền tảng hoặc dán liên kết Facebook / Instagram công khai để bóc tách cấu trúc giữ chân và sinh ý tưởng kịch bản."
         actions={
           <div className="flex flex-col items-end gap-1">
-            <Button
-              type="button"
-              variant={scanBlocked ? "danger" : "primary"}
-              disabled={scanDisabled}
-              title={
-                scanBlocked && scanReadiness ? scanReadiness.reason : undefined
-              }
-              onClick={() => void triggerScan()}
-            >
-              {isScanRunning ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" /> Đang quét...
-                </>
-              ) : scanBlocked ? (
-                <>
-                  <Lock className="w-4 h-4" /> Không thể quét
-                </>
-              ) : (
-                <>
-                  <RefreshCw className="w-4 h-4" /> Quét Xu hướng Ngay
-                </>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {failedTrendsCount > 0 && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={retryingFailed}
+                  onClick={() => void retryFailedAnalyses()}
+                >
+                  {retryingFailed ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" /> Đang thử lại...
+                    </>
+                  ) : (
+                    <>
+                      <RotateCcw className="w-4 h-4" /> Thử lại các phân tích lỗi ({failedTrendsCount})
+                    </>
+                  )}
+                </Button>
               )}
-            </Button>
+              <Button
+                type="button"
+                variant={scanBlocked ? "danger" : "primary"}
+                disabled={scanDisabled}
+                title={
+                  scanBlocked && scanReadiness ? scanReadiness.reason : undefined
+                }
+                onClick={() => void triggerScan()}
+              >
+                {isScanRunning ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" /> Đang quét...
+                  </>
+                ) : scanBlocked ? (
+                  <>
+                    <Lock className="w-4 h-4" /> Không thể quét
+                  </>
+                ) : (
+                  <>
+                    <RefreshCw className="w-4 h-4" /> Quét Xu hướng Ngay
+                  </>
+                )}
+              </Button>
+            </div>
             {scanReadiness?.can_scan && scanReadiness.estimated_label && (
               <span className="inline-flex items-center gap-1 text-[11.5px] text-[var(--text-muted)] tabular-nums">
                 <Clock className="w-3 h-3" /> Dự kiến:{" "}
@@ -418,6 +477,8 @@ export default function TrendsPage() {
       <TrendItemsGrid
         trends={trends}
         onAnalyse={analyseItem}
+        onRetryFailed={retryFailedAnalyses}
+        retryingFailed={retryingFailed}
         onSendToLocalize={sendTrendToLocalize}
         onSendToBatch={sendTrendToBatch}
         onMuseRemix={(t) => {

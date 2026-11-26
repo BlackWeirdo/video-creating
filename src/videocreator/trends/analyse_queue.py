@@ -1,20 +1,82 @@
 """Queues one `analyse_trend` job per trend item and tracks its status (queued/running/done/failed)."""
 from __future__ import annotations
 
+from datetime import datetime, timedelta
+from typing import Any
+
 from videocreator.config import load_settings
-from videocreator.db import get_conn, query_all, query_one
+from videocreator.db import get_conn, query_all, query_one, record_audit
 from videocreator.jobs import PRIORITY_BACKGROUND, PRIORITY_PINNED, enqueue_job
 from videocreator.paths import AppPaths
+from videocreator.timeutil import UTC_ISO_FORMAT, utc_now, utc_now_iso
 
 ANALYSE_TREND_JOB_KIND = "analyse_trend"
+ANALYSIS_RETRY_BACKOFF_HOURS: tuple[int, ...] = (1, 6, 24)
 
 
-def set_analysis_status(paths: AppPaths, trend_item_id: int, status: str, error: str | None = None) -> None:
+def compute_analysis_retry_iso(
+    attempts: int, now_dt: datetime | None = None
+) -> str | None:
+    """Returns UTC ISO retry timestamp for 1-based failure count (`1 -> +1h`, `2 -> +6h`, `3 -> +24h`),
+    or `None` once all automatic retries are exhausted."""
+    if attempts < 1 or attempts > len(ANALYSIS_RETRY_BACKOFF_HOURS):
+        return None
+    delay_h = ANALYSIS_RETRY_BACKOFF_HOURS[attempts - 1]
+    return (utc_now(now_dt) + timedelta(hours=delay_h)).strftime(UTC_ISO_FORMAT)
+
+
+def set_analysis_status(
+    paths: AppPaths,
+    trend_item_id: int,
+    status: str,
+    error: str | None = None,
+    *,
+    now_dt: datetime | None = None,
+) -> None:
     with get_conn(paths.db_file) as conn:
-        conn.execute(
-            "UPDATE trend_items SET analysis_status = ?, analysis_error = ? WHERE id = ?",
-            (status, error, trend_item_id),
-        )
+        if status == "failed":
+            r1 = compute_analysis_retry_iso(1, now_dt)
+            r2 = compute_analysis_retry_iso(2, now_dt)
+            r3 = compute_analysis_retry_iso(3, now_dt)
+            conn.execute(
+                """
+                UPDATE trend_items
+                SET analysis_status = 'failed',
+                    analysis_error = ?,
+                    analysis_attempts = COALESCE(analysis_attempts, 0) + 1,
+                    analysis_retry_at = CASE COALESCE(analysis_attempts, 0) + 1
+                        WHEN 1 THEN ?
+                        WHEN 2 THEN ?
+                        WHEN 3 THEN ?
+                        ELSE NULL
+                    END
+                WHERE id = ?
+                """,
+                (error, r1, r2, r3, trend_item_id),
+            )
+        elif status == "done":
+            conn.execute(
+                """
+                UPDATE trend_items
+                SET analysis_status = ?,
+                    analysis_error = ?,
+                    analysis_attempts = 0,
+                    analysis_retry_at = NULL
+                WHERE id = ?
+                """,
+                (status, error, trend_item_id),
+            )
+        else:
+            conn.execute(
+                """
+                UPDATE trend_items
+                SET analysis_status = ?,
+                    analysis_error = ?,
+                    analysis_retry_at = NULL
+                WHERE id = ?
+                """,
+                (status, error, trend_item_id),
+            )
 
 
 def _has_active_job(paths: AppPaths, trend_item_id: int) -> bool:
@@ -76,14 +138,16 @@ def enqueue_top_trends(
     min_views: int = 0,
     min_outlier_mult: float = 0.0,
     hot_filter_mode: str = "or",
+    now_dt: datetime | None = None,
 ) -> list[int]:
-    """Queues the best-scored unanalysed items of every source (skips ones that already failed,
-    and optionally filters by Hotness thresholds)."""
+    """Queues the best-scored unanalysed items of every source (including failed items whose
+    `analysis_retry_at` backoff has elapsed, and optionally filtering by Hotness thresholds)."""
     from videocreator.trends.auto_hunter import is_trend_item_hot
 
     limit = top_n if top_n is not None else load_settings(paths.config_file).trends.auto_analyse_top_n
     if limit <= 0:
         return []
+    now_iso = utc_now_iso(now_dt)
     use_hot_filter = int(min_views) > 0 or float(min_outlier_mult) > 1.0
     fetch_limit = max(limit * 10, 50) if use_hot_filter else limit
     queued: list[int] = []
@@ -103,11 +167,14 @@ def enqueue_top_trends(
                 """
                 SELECT id, metrics_json FROM trend_items
                 WHERE source = ? AND workspace_id = ? AND (analysis_json IS NULL OR analysis_json = '')
-                  AND COALESCE(analysis_status, '') != 'failed'
+                  AND (
+                    COALESCE(analysis_status, '') != 'failed'
+                    OR (analysis_retry_at IS NOT NULL AND analysis_retry_at <= ?)
+                  )
                 ORDER BY score DESC, id ASC
                 LIMIT ?
                 """,
-                (src_name, int(workspace_id), fetch_limit),
+                (src_name, int(workspace_id), now_iso, fetch_limit),
             )
         else:
             candidates = query_all(
@@ -115,11 +182,14 @@ def enqueue_top_trends(
                 """
                 SELECT id, metrics_json FROM trend_items
                 WHERE source = ? AND (analysis_json IS NULL OR analysis_json = '')
-                  AND COALESCE(analysis_status, '') != 'failed'
+                  AND (
+                    COALESCE(analysis_status, '') != 'failed'
+                    OR (analysis_retry_at IS NOT NULL AND analysis_retry_at <= ?)
+                  )
                 ORDER BY score DESC, id ASC
                 LIMIT ?
                 """,
-                (src_name, fetch_limit),
+                (src_name, now_iso, fetch_limit),
             )
         taken_for_source = 0
         for c in candidates:
@@ -137,3 +207,45 @@ def enqueue_top_trends(
             if enqueue_trend_analysis(paths, int(c["id"])):
                 queued.append(int(c["id"]))
     return queued
+
+
+def retry_failed_analyses(
+    paths: AppPaths,
+    workspace_id: int,
+    *,
+    actor: str = "api",
+    now_dt: datetime | None = None,
+) -> dict[str, Any]:
+    """Resets `analysis_attempts = 0` and `analysis_retry_at = now` for all failed items of a
+    workspace, then invokes `enqueue_top_trends`."""
+    ws_id = int(workspace_id)
+    now_iso = utc_now_iso(now_dt)
+    with get_conn(paths.db_file) as conn:
+        cur = conn.execute(
+            """
+            UPDATE trend_items
+            SET analysis_attempts = 0,
+                analysis_retry_at = ?
+            WHERE workspace_id = ?
+              AND analysis_status = 'failed'
+              AND (analysis_json IS NULL OR analysis_json = '')
+            """,
+            (now_iso, ws_id),
+        )
+        reset_count = int(cur.rowcount or 0)
+        if reset_count > 0:
+            record_audit(
+                conn,
+                actor=actor,
+                action="trends.retry_failed",
+                object_type="workspace",
+                object_id=ws_id,
+                detail=f"reset={reset_count}",
+            )
+    queued = enqueue_top_trends(paths, workspace_id=ws_id, now_dt=now_dt)
+    return {
+        "workspace_id": ws_id,
+        "reset_count": reset_count,
+        "queued_ids": queued,
+        "queued_count": len(queued),
+    }

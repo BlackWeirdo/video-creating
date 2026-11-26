@@ -210,7 +210,16 @@ export interface TrendItem {
   is_hot?: boolean;
   analysis_status: string;
   analysis_error?: string | null;
+  analysis_attempts?: number;
+  analysis_retry_at?: string | null;
   analysis: TrendAnalysis | Record<string, unknown> | null;
+}
+
+export interface RetryFailedTrendsResponse {
+  workspace_id: number;
+  reset_count: number;
+  queued_ids: number[];
+  queued_count: number;
 }
 
 export interface SuggestionItem {

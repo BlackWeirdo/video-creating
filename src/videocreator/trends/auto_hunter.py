@@ -788,6 +788,7 @@ def run_auto_scan_trends_job(
                     min_views=cfg["min_views"],
                     min_outlier_mult=cfg["min_outlier_mult"],
                     hot_filter_mode=cfg["hot_filter_mode"],
+                    now_dt=cur_now,
                 )
                 if not queued:
                     report_active_job_progress(

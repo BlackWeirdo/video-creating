@@ -149,7 +149,12 @@ def suggest_after_analysis(
     return made
 
 
-def run_analyse_trend_job(paths: AppPaths, trend_item_id: int) -> str:
+def run_analyse_trend_job(
+    paths: AppPaths,
+    trend_item_id: int,
+    *,
+    now_dt: datetime | None = None,
+) -> str:
     """Job handler for `analyse_trend`: analyse one trend video, then make suggestions (see above)."""
     from videocreator.trends.analyse import analyse_trend_item
 
@@ -161,27 +166,27 @@ def run_analyse_trend_job(paths: AppPaths, trend_item_id: int) -> str:
     if row is None:
         return f"Trend item #{trend_item_id} no longer exists"
     if row.get("analysis_json"):
-        set_analysis_status(paths, trend_item_id, "done")
+        set_analysis_status(paths, trend_item_id, "done", now_dt=now_dt)
         return f"Trend item #{trend_item_id} was already analysed; nothing to do"
     pinned = bool(row.get("pinned"))
-    set_analysis_status(paths, trend_item_id, "running")
+    set_analysis_status(paths, trend_item_id, "running", now_dt=now_dt)
     try:
         # Hand-picked (pinned) videos have their own daily cap, so they skip the scan's download cap.
         analyse_trend_item(paths, trend_item_id, ignore_download_cap=pinned)
     except QuotaWaitRequested:
         # The job stays alive as 'waiting_quota' and resumes itself, so the item is just queued again.
-        set_analysis_status(paths, trend_item_id, "queued")
+        set_analysis_status(paths, trend_item_id, "queued", now_dt=now_dt)
         raise
     except Exception as exc:
         reason = "Đã vượt ngân sách AI trong ngày." if isinstance(exc, BudgetExceeded) else str(exc)[:160]
-        set_analysis_status(paths, trend_item_id, "failed", reason)
+        set_analysis_status(paths, trend_item_id, "failed", reason, now_dt=now_dt)
         # The last job of a scan batch makes the suggestions even when its own item failed.
         try:
             suggest_after_analysis(paths, trend_item_id, pinned=pinned)
         except Exception as sug_exc:
             logger.warning("Suggestions after failed analysis of #%d skipped: %s", trend_item_id, sug_exc)
         raise
-    set_analysis_status(paths, trend_item_id, "done")
+    set_analysis_status(paths, trend_item_id, "done", now_dt=now_dt)
     ref = query_one(
         paths.db_file,
         "SELECT path FROM reference_videos WHERE trend_item_id = ? AND deleted_at IS NULL",
