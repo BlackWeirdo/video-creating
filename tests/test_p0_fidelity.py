@@ -28,6 +28,7 @@ from videocreator.pipeline.fidelity import (
     bind_fidelity_vision_provider,
     check_product_fidelity,
 )
+from videocreator.pipeline.plan_store import load_source_shots
 from videocreator.pipeline.qa_gates import evaluate_hard_gates
 from videocreator.posting.accounts import upsert_account
 from videocreator.products import add_product_image, create_product
@@ -412,6 +413,13 @@ def test_fidelity_retry_succeeds_on_second_attempt_and_promotes_shot_to_ready(
             assert tick_first_done["completed_now"] == 1
             assert tick_first_done["submitted_now"] == 1  # retry submitted
 
+            req_mid = query_one(
+                paths.db_file,
+                "SELECT shot_id, status FROM asset_requests WHERE suggestion_id = 901 AND beat_idx = 0",
+            )
+            assert req_mid is not None and req_mid["status"] == "rejected"
+            rejected_s1_id = int(req_mid["shot_id"])
+
             tick_retry_done = run_muse_dispatcher_tick(paths)
             assert tick_retry_done["completed_now"] == 1
 
@@ -423,6 +431,23 @@ def test_fidelity_retry_succeeds_on_second_attempt_and_promotes_shot_to_ready(
         assert req_final["status"] == "ready"
         assert req_final["error"] is None
         good_shot_id = int(req_final["shot_id"])
+        assert good_shot_id != rejected_s1_id
+
+        # S1's asset has `fidelity_rejected = true`, even after `asset_requests.shot_id` moved to S2
+        s1_asset = query_one(
+            paths.db_file,
+            "SELECT a.meta_json FROM shots s JOIN assets a ON s.asset_id = a.id WHERE s.id = ?",
+            (rejected_s1_id,),
+        )
+        assert s1_asset is not None
+        assert json.loads(s1_asset["meta_json"]).get("fidelity_rejected") is True
+
+        # Planner library loader excludes S1 (both workspace-scoped and unscoped)
+        ws_library_ids = [int(s["id"]) for s in load_source_shots(paths, None, workspace_id=ws_id)]
+        assert good_shot_id in ws_library_ids
+        assert rejected_s1_id not in ws_library_ids
+        all_library_ids = [int(s["id"]) for s in load_source_shots(paths, None, workspace_id=None)]
+        assert rejected_s1_id not in all_library_ids
 
         good_shot = query_one(paths.db_file, "SELECT * FROM shots WHERE id = ?", (good_shot_id,))
         assert good_shot is not None
@@ -432,6 +457,29 @@ def test_fidelity_retry_succeeds_on_second_attempt_and_promotes_shot_to_ready(
 
         saved_req = json.loads((paths.work_dir / "plan_req_-901.json").read_text(encoding="utf-8"))[0]
         assert saved_req["formula"]["recommended_shot_ids"] == [good_shot_id]
+        assert rejected_s1_id not in saved_req["formula"]["recommended_shot_ids"]
+
+        # Even though `asset_requests` is now `ready` pointing at S2, a video containing S1 still trips `fidelity_failed`
+        with get_conn(paths.db_file) as conn:
+            s1_vid_id = int(
+                conn.execute(
+                    """
+                    INSERT INTO videos (workspace_id, product_ids_json, engine, status, plan_json, qc_json)
+                    VALUES (?, '[]', 'ffmpeg', 'pending_approval', ?, '{"passed": true}')
+                    """,
+                    (
+                        ws_id,
+                        json.dumps(
+                            {
+                                "title": "Video lỡ chứa S1",
+                                "shots": [{"shot_id": rejected_s1_id, "start_s": 0.0, "duration_s": 2.2, "text": "Thử"}],
+                            },
+                            ensure_ascii=False,
+                        ),
+                    ),
+                ).lastrowid
+            )
+        assert "fidelity_failed" in evaluate_hard_gates(paths, s1_vid_id)
 
 
 class _BudgetExceededVision:

@@ -29,12 +29,6 @@ def _is_studio_backdrop_shot(shot_row: dict[str, Any] | None) -> bool:
 def _has_rejected_asset_request_shots(paths: AppPaths, shot_ids: list[int]) -> bool:
     if not shot_ids:
         return False
-    tbl = query_one(
-        paths.db_file,
-        "SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'asset_requests'",
-    )
-    if tbl is None:
-        return False
     placeholders = ",".join("?" for _ in shot_ids)
     hit = query_one(
         paths.db_file,
@@ -49,12 +43,6 @@ def _has_unchecked_fidelity_shots(paths: AppPaths, shot_ids: list[int]) -> bool:
         return False
     from videocreator.pipeline.asset_resolver import FIDELITY_UNCHECKED_PREFIX
 
-    tbl = query_one(
-        paths.db_file,
-        "SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'asset_requests'",
-    )
-    if tbl is None:
-        return False
     placeholders = ",".join("?" for _ in shot_ids)
     hit = query_one(
         paths.db_file,
@@ -78,7 +66,8 @@ def evaluate_hard_gates(paths: AppPaths, video_id: int) -> list[str]:
     1. `backdrop_only`: every shot in `plan_json.shots` belongs to an asset with `meta_json.studio_backdrop = true`.
     2. `product_late`: video has `product_ids` but no shot with `has_product=1` starts within the first 2.0s.
     3. `unverified_claims`: `unsupported_claims_json` is non-empty.
-    4. `fidelity_failed`: at least one shot in `plan_json.shots` comes from a `rejected` row in `asset_requests`.
+    4. `fidelity_failed`: at least one shot in `plan_json.shots` has `assets.meta_json.fidelity_rejected = true`
+       or is referenced by a `rejected` row in `asset_requests`.
     5. `fidelity_unchecked`: at least one shot in `plan_json.shots` comes from a `ready` row in `asset_requests`
        whose `error` starts with `FIDELITY_UNCHECKED_PREFIX`.
     """
@@ -110,7 +99,9 @@ def evaluate_hard_gates(paths: AppPaths, video_id: int) -> list[str]:
         shot_rows = query_all(
             paths.db_file,
             f"""
-            SELECT s.id, s.footage_id, s.asset_id, s.has_product, a.meta_json AS asset_meta_json
+            SELECT s.id, s.footage_id, s.asset_id, s.has_product,
+                   a.meta_json AS asset_meta_json,
+                   COALESCE(json_extract(a.meta_json, '$.fidelity_rejected'), 0) AS fidelity_rejected
             FROM shots s
             LEFT JOIN assets a ON s.asset_id = a.id
             WHERE s.id IN ({placeholders})
@@ -153,7 +144,10 @@ def evaluate_hard_gates(paths: AppPaths, video_id: int) -> list[str]:
         violations.append("unverified_claims")
 
     # 4. fidelity_failed
-    if _has_rejected_asset_request_shots(paths, shot_ids):
+    has_asset_fidelity_rejected = any(
+        int(r.get("fidelity_rejected") or 0) == 1 for r in shots_by_id.values()
+    )
+    if has_asset_fidelity_rejected or _has_rejected_asset_request_shots(paths, shot_ids):
         violations.append("fidelity_failed")
 
     # 5. fidelity_unchecked

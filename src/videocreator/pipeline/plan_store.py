@@ -86,12 +86,21 @@ def load_source_shots(
                 LEFT JOIN footage f ON s.footage_id = f.id
                 LEFT JOIN assets a ON s.asset_id = a.id
                 WHERE COALESCE(f.workspace_id, a.workspace_id, 1) = ?
+                  AND COALESCE(json_extract(a.meta_json, '$.fidelity_rejected'), 0) != 1
                 ORDER BY s.quality DESC, s.id ASC
                 """,
                 (int(workspace_id),),
             )
         if not all_shots and workspace_id is None:
-            all_shots = query_all(paths.db_file, "SELECT * FROM shots ORDER BY quality DESC, id ASC")
+            all_shots = query_all(
+                paths.db_file,
+                """
+                SELECT s.* FROM shots s
+                LEFT JOIN assets a ON s.asset_id = a.id
+                WHERE COALESCE(json_extract(a.meta_json, '$.fidelity_rejected'), 0) != 1
+                ORDER BY s.quality DESC, s.id ASC
+                """,
+            )
         if not all_shots and workspace_id is not None and int(workspace_id) > 0:
             ws_row = query_one(
                 paths.db_file,
@@ -113,6 +122,7 @@ def load_source_shots(
                     LEFT JOIN footage f ON s.footage_id = f.id
                     LEFT JOIN assets a ON s.asset_id = a.id
                     WHERE COALESCE(f.workspace_id, a.workspace_id, 1) = ?
+                      AND COALESCE(json_extract(a.meta_json, '$.fidelity_rejected'), 0) != 1
                     ORDER BY s.quality DESC, s.id ASC
                     """,
                     (int(workspace_id),),

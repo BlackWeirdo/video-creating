@@ -80,8 +80,8 @@ def _existing_usable_shot_ids(paths: AppPaths, workspace_id: int) -> set[int]:
         LEFT JOIN footage f ON s.footage_id = f.id
         LEFT JOIN assets a ON s.asset_id = a.id
         WHERE s.id IN ({placeholders})
-          AND COALESCE(s.quality, 3) > 1
           AND COALESCE(json_extract(a.meta_json, '$.studio_backdrop'), 0) != 1
+          AND COALESCE(json_extract(a.meta_json, '$.fidelity_rejected'), 0) != 1
           AND s.id NOT IN (
               SELECT shot_id FROM asset_requests
               WHERE shot_id IS NOT NULL AND status = 'rejected'
@@ -820,6 +820,14 @@ def on_muse_task_finished(
             if not passed:
                 attempts = int(req_row.get("attempts") or 1)
                 with get_conn(paths.db_file) as conn:
+                    conn.execute(
+                        """
+                        UPDATE assets
+                        SET meta_json = json_set(COALESCE(meta_json, '{}'), '$.fidelity_rejected', json('true'))
+                        WHERE id = (SELECT asset_id FROM shots WHERE id = ?)
+                        """,
+                        (shot_id,),
+                    )
                     conn.execute(
                         "UPDATE shots SET quality = 1, has_product = 0, product_ids_json = '[]' WHERE id = ?",
                         (shot_id,),
