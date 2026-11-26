@@ -65,14 +65,15 @@ def build_trend_sources(
     return sources
 
 
-def upsert_trend_item(
+def upsert_trend_item_with_flag(
     db_file: Path,
     item: TrendItem,
     *,
     workspace_id: int | None = None,
     now_dt: datetime | None = None,
-) -> int:
-    """Computes `score` (with channel Outlier boost) for `item` and upserts into `trend_items`."""
+) -> tuple[int, bool]:
+    """Computes `score` (with channel Outlier boost) for `item`, upserts into `trend_items`,
+    and returns `(row_id, is_new)`."""
     base_utc = utc_now(now_dt)
     pub_utc = (
         item.published_at.astimezone(timezone.utc)
@@ -135,6 +136,7 @@ def upsert_trend_item(
             "SELECT id, metrics_json FROM trend_items WHERE source = ? AND external_id = ?",
             (item.source, item.external_id),
         ).fetchone()
+        is_new = existing is None
         if existing and existing["metrics_json"] and "pinned" not in metrics_dict:
             try:
                 prev_metrics = json.loads(str(existing["metrics_json"]))
@@ -176,7 +178,44 @@ def upsert_trend_item(
             "SELECT id FROM trend_items WHERE source = ? AND external_id = ?",
             (item.source, item.external_id),
         ).fetchone()
-        return int(row["id"]) if row else 0
+        return (int(row["id"]) if row else 0), is_new
+
+
+def upsert_trend_item(
+    db_file: Path,
+    item: TrendItem,
+    *,
+    workspace_id: int | None = None,
+    now_dt: datetime | None = None,
+) -> int:
+    """Computes `score` (with channel Outlier boost) for `item` and upserts into `trend_items`."""
+    row_id, _is_new = upsert_trend_item_with_flag(
+        db_file, item, workspace_id=workspace_id, now_dt=now_dt
+    )
+    return row_id
+
+
+def _store_fetched_items_detailed(
+    paths: AppPaths,
+    items: list[TrendItem],
+    now_dt: datetime | None,
+    *,
+    workspace_id: int | None = None,
+) -> tuple[list[int], list[int]]:
+    """Upserts fetched items; returns `(upserted_ids, new_item_ids)`."""
+    upserted_ids: list[int] = []
+    new_ids: list[int] = []
+    for item in items:
+        if item.source == "ad_library" and score_trend_item(item, now_dt=now_dt) <= 0.0:
+            continue
+        tid, is_new = upsert_trend_item_with_flag(
+            paths.db_file, item, workspace_id=workspace_id, now_dt=now_dt
+        )
+        if tid > 0:
+            upserted_ids.append(tid)
+            if is_new:
+                new_ids.append(tid)
+    return upserted_ids, new_ids
 
 
 def _store_fetched_items(
@@ -187,13 +226,10 @@ def _store_fetched_items(
     workspace_id: int | None = None,
 ) -> int:
     """Upserts fetched items; an Ad Library item that scores zero is not kept. Returns how many were stored."""
-    stored = 0
-    for item in items:
-        if item.source == "ad_library" and score_trend_item(item, now_dt=now_dt) <= 0.0:
-            continue
-        upsert_trend_item(paths.db_file, item, workspace_id=workspace_id, now_dt=now_dt)
-        stored += 1
-    return stored
+    upserted_ids, _new_ids = _store_fetched_items_detailed(
+        paths, items, now_dt, workspace_id=workspace_id
+    )
+    return len(upserted_ids)
 
 
 def _is_rate_limit_error(error_text: str) -> bool:
@@ -208,9 +244,12 @@ def scan_all(
     workspace_id: int | None = None,
     source_overrides: dict[str, TrendSource] | None = None,
     now_dt: datetime | None = None,
+    auto_mode: bool = False,
+    quota_reserve_pct: int = 20,
 ) -> dict[str, Any]:
     """Scans enabled `watch_items` (optionally scoped to one workspace). Errors never block other sources (`FR-TRD-03`)."""
-    sources = source_overrides or build_trend_sources(paths)
+    sec = SecretsStore(paths.secrets_file)
+    sources = source_overrides or build_trend_sources(paths, sec)
     if workspace_id is not None and int(workspace_id) > 0:
         watch_rows = query_all(
             paths.db_file,
@@ -224,6 +263,9 @@ def scan_all(
         )
 
     upserted_count = 0
+    new_items_count = 0
+    upserted_ids_all: list[int] = []
+    new_ids_all: list[int] = []
     errors_by_source: dict[str, str] = {}
     stopped_sources: set[str] = set()
     scanned_items = 0
@@ -253,6 +295,26 @@ def scan_all(
             stopped_sources.add(src_name)
             skipped_items += 1
             continue
+
+        if auto_mode and int(quota_reserve_pct) > 0:
+            from videocreator.trends.auto_hunter import (
+                evaluate_auto_quota_guard,
+                is_source_auto_quota_guarded,
+            )
+
+            guard = evaluate_auto_quota_guard(
+                paths,
+                sec,
+                quota_reserve_pct=int(quota_reserve_pct),
+                check_apify_live=False,
+                now_dt=now_dt,
+            )
+            guarded, guard_reason = is_source_auto_quota_guarded(src_name, adapter, guard)
+            if guarded:
+                errors_by_source[src_name] = guard_reason or "tạm dừng bảo vệ quota dự phòng"
+                stopped_sources.add(src_name)
+                skipped_items += 1
+                continue
 
         remaining_s = sum(
             expected_item_seconds(str(rem["source"]), timings)
@@ -284,7 +346,11 @@ def scan_all(
             if source_overrides is None or elapsed >= 0.05:
                 avg_now = record_source_timing(paths.db_file, src_name, elapsed)
                 timings[src_name] = {"avg_s": avg_now, "samples": timings.get(src_name, {}).get("samples", 0) + 1}
-            upserted_count += _store_fetched_items(paths, fetched, now_dt, workspace_id=row_ws_id)
+            u_ids, n_ids = _store_fetched_items_detailed(paths, fetched, now_dt, workspace_id=row_ws_id)
+            upserted_count += len(u_ids)
+            new_items_count += len(n_ids)
+            upserted_ids_all.extend(u_ids)
+            new_ids_all.extend(n_ids)
             scanned_items += 1
         except Exception as exc:
             err_str = redact_text(str(exc))
@@ -296,6 +362,9 @@ def scan_all(
 
     return {
         "upserted": upserted_count,
+        "new_items": new_items_count,
+        "upserted_ids": list(dict.fromkeys(upserted_ids_all)),
+        "new_item_ids": list(dict.fromkeys(new_ids_all)),
         "errors": errors_by_source,
         "scanned_items": scanned_items,
         "skipped_items": skipped_items,

@@ -88,12 +88,79 @@ export interface LinkReadiness {
   reason: string | null;
 }
 
+export interface AutoHunterConfig {
+  workspace_id: number;
+  enabled: boolean;
+  interval_hours: 4 | 6 | 12 | 24 | number;
+  daily_auto_scan_cap: number;
+  quota_reserve_pct: number;
+  min_views: number;
+  min_outlier_mult: number;
+  hot_filter_mode: "or" | "and";
+  notify_telegram: boolean;
+  last_auto_scan_at: string | null;
+  last_trigger_kind: string;
+  last_auto_status: string;
+  last_auto_summary: string;
+  last_new_items: number;
+  last_hot_items: number;
+  unseen_hot_count: number;
+}
+
+export interface AutoQuotaGuard {
+  reserve_pct: number;
+  max_auto_pct: number;
+  youtube_used: number;
+  youtube_limit: number;
+  youtube_auto_ceiling: number;
+  youtube_guarded: boolean;
+  apify_used_usd: number | null;
+  apify_ceiling_usd: number | null;
+  apify_auto_ceiling_usd: number | null;
+  apify_guarded: boolean;
+}
+
+export interface AutoHunterRun {
+  id: number;
+  job_id: number | null;
+  trigger_kind: string;
+  status: string;
+  upserted_count: number;
+  new_items_count: number;
+  hot_items_count: number;
+  queued_analysis_count: number;
+  suggestions_count: number;
+  summary: string;
+  created_at: string;
+  finished_at: string | null;
+}
+
+export interface AutoHunterStatus {
+  config: AutoHunterConfig;
+  used_scans_today: number;
+  remaining_scans_today: number;
+  last_auto_scan_label: string;
+  next_auto_scan_at: string | null;
+  next_run_state:
+    | "disabled"
+    | "running"
+    | "no_sources"
+    | "daily_cap_reached"
+    | "quota_guarded"
+    | "due_now"
+    | "scheduled";
+  next_run_label: string;
+  quota_guard: AutoQuotaGuard;
+  recent_runs: AutoHunterRun[];
+}
+
 export interface WatchlistResponse {
   watchlist: WatchItem[];
   sources: TrendSourceStatus[];
   scan_readiness: ScanReadiness;
   ai_readiness: AiReadiness;
   link_readiness: LinkReadiness;
+  auto_hunter?: AutoHunterStatus;
   workspace_id: number;
 }
 
@@ -104,14 +171,46 @@ export interface SourceTestResult {
   message: string;
 }
 
+export interface TrendBeat {
+  t?: string;
+  duration_s?: number;
+  role?: string;
+  what?: string;
+  visual_tags?: string[];
+}
+
+export interface TrendAnalysis {
+  hook?: string;
+  why_it_works?: string;
+  structure?: TrendBeat[];
+  cut_pace_s?: number;
+  text_style?: string;
+  music_mood?: string;
+  analysis_mode?: "video" | "metadata_only" | string;
+  reference_duration_s?: number;
+  audio_mode?: "voiceover" | "music_only" | "asmr_original" | string;
+  hook_layout?:
+    | "big_center_title"
+    | "top_banner"
+    | "kinetic_words"
+    | "clean_bottom"
+    | string;
+  energy_level?: "calm" | "moderate" | "energetic" | string;
+}
+
 export interface TrendItem {
   id: number;
   source: string;
+  external_id?: string;
+  author?: string;
   title: string;
   url: string;
   score: number;
+  metrics?: Record<string, unknown>;
+  is_hot?: boolean;
   analysis_status: string;
-  analysis: Record<string, unknown> | null;
+  analysis_error?: string | null;
+  analysis: TrendAnalysis | Record<string, unknown> | null;
 }
 
 export interface SuggestionItem {

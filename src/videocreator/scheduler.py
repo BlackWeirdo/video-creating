@@ -8,7 +8,6 @@ from zoneinfo import ZoneInfo
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from videocreator.config import load_settings
-from videocreator.jobs import enqueue_job
 from videocreator.maintenance import check_expiring_tokens, run_nightly_backup_and_cleanup
 from videocreator.manual.tickets import expire_stale_tickets, scan_inbox_for_tickets
 from videocreator.paths import AppPaths
@@ -104,15 +103,14 @@ class AppScheduler:
             max_instances=1,
         )
 
-        # 7. Daily trend scan at trends.scan_at (default 07:00, Phase 12 & 13)
-        scan_h, scan_m = parse_hhmm(settings.trends.scan_at, (7, 0))
+        # 7. Every 10 minutes: evaluate per-workspace Auto Trend Hunter intervals & quota guards
         self._scheduler.add_job(
             self._tick_trend_scan,
-            "cron",
-            hour=scan_h,
-            minute=scan_m,
+            "interval",
+            minutes=10,
             id="daily_trend_scan",
             replace_existing=True,
+            max_instances=1,
         )
 
         # 8. Every 120s: scan inbox/ for manual tickets & flush deferred quiet-hour notifications
@@ -196,10 +194,28 @@ class AppScheduler:
 
     async def _tick_trend_scan(self) -> None:
         try:
-            await asyncio.to_thread(cleanup_expired_reference_videos, self.paths)
-            await asyncio.to_thread(enqueue_job, self.paths.db_file, "scan_trends", ref_id=0)
+            from videocreator.trends.auto_hunter import run_auto_trend_hunter_tick
+
+            await asyncio.to_thread(
+                run_auto_trend_hunter_tick, self.paths, trigger_kind="scheduled"
+            )
         except Exception as exc:
             logger.error("Error in daily_trend_scan tick: %s", exc)
+
+    async def run_startup_trend_catchup(self, delay_s: float = 3.0) -> None:
+        """Runs one overdue catch-up evaluation shortly after the server opens."""
+        try:
+            if delay_s > 0:
+                await asyncio.sleep(delay_s)
+            from videocreator.trends.auto_hunter import run_auto_trend_hunter_tick
+
+            await asyncio.to_thread(
+                run_auto_trend_hunter_tick, self.paths, trigger_kind="startup_catchup"
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.error("Error in startup trend catch-up: %s", exc)
 
     async def _tick_inbox_and_deferred(self) -> None:
         try:

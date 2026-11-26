@@ -97,7 +97,6 @@ class VoiceConfig(BaseModel):
 
 
 class TrendsConfig(BaseModel):
-    scan_at: str = "07:00"
     ad_library_countries: list[str] = Field(
         default_factory=lambda: ["DE", "FR", "IT", "ES", "NL"]
     )

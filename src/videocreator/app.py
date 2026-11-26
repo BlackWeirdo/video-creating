@@ -72,6 +72,7 @@ def create_app(
         )
         tg_task = None
         sidecar_task = None
+        trend_catchup_task = None
         if current_settings.role == "server" and start_worker:
             import asyncio
 
@@ -93,10 +94,19 @@ def create_app(
 
             worker.start()
             scheduler.start()
+            trend_catchup_task = asyncio.create_task(
+                scheduler.run_startup_trend_catchup(), name="trend-startup-catchup"
+            )
             tg_task = asyncio.create_task(tg_service.start())
         try:
             yield
         finally:
+            if trend_catchup_task is not None and not trend_catchup_task.done():
+                trend_catchup_task.cancel()
+                try:
+                    await trend_catchup_task
+                except BaseException:
+                    pass
             if sidecar_task is not None and not sidecar_task.done():
                 sidecar_task.cancel()
                 try:

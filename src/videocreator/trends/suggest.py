@@ -15,6 +15,7 @@ from videocreator.config import load_settings
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.paths import AppPaths
 from videocreator.timeutil import local_day_start_utc_iso
+from videocreator.workspaces import channel_label
 
 logger = logging.getLogger("videocreator.trends.suggest")
 
@@ -43,11 +44,24 @@ class SuggestionsBatchSchema(BaseModel):
     suggestions: list[SuggestionCandidateSchema] = Field(default_factory=list)
 
 
-def summarize_shot_library(db_file: Path) -> dict[str, Any]:
-    """Summarizes available shots in `shots` table by tag, product presence, and IDs."""
+def summarize_shot_library(db_file: Path, workspace_id: int | None = None) -> dict[str, Any]:
+    """Summarizes available shots (of one workspace when `workspace_id` is set) by tag, product presence, and IDs."""
+    ws_filter = ""
+    params: tuple[Any, ...] = ()
+    if workspace_id is not None and int(workspace_id) > 0:
+        ws_filter = "WHERE COALESCE(f.workspace_id, a.workspace_id, 1) = ?"
+        params = (int(workspace_id),)
     rows = query_all(
         db_file,
-        "SELECT id, description, tags_json, has_product, quality, ROUND(end_s - start_s, 2) AS dur_s FROM shots ORDER BY (description IS NOT NULL AND description != '') DESC, quality DESC, id ASC",
+        f"""
+        SELECT s.id, s.description, s.tags_json, s.has_product, s.quality, ROUND(s.end_s - s.start_s, 2) AS dur_s
+        FROM shots s
+        LEFT JOIN footage f ON s.footage_id = f.id
+        LEFT JOIN assets a ON s.asset_id = a.id
+        {ws_filter}
+        ORDER BY (s.description IS NOT NULL AND s.description != '') DESC, s.quality DESC, s.id ASC
+        """,
+        params,
     )
     tag_counts: dict[str, int] = {}
     shot_summaries: list[dict[str, Any]] = []
@@ -83,11 +97,16 @@ def summarize_shot_library(db_file: Path) -> dict[str, Any]:
     }
 
 
-def winning_formulas_summary(db_file: Path) -> list[dict[str, Any]]:
-    """Aggregates real `72h` post performance by `plan_json.formula` to close the feedback loop."""
+def winning_formulas_summary(db_file: Path, workspace_id: int | None = None) -> list[dict[str, Any]]:
+    """Aggregates real `72h` post performance by `plan_json.formula` (of one workspace when set) to close the feedback loop."""
+    ws_filter = ""
+    params: tuple[Any, ...] = ()
+    if workspace_id is not None and int(workspace_id) > 0:
+        ws_filter = "AND v.workspace_id = ?"
+        params = (int(workspace_id),)
     rows = query_all(
         db_file,
-        """
+        f"""
         SELECT json_extract(v.plan_json, '$.formula') AS formula,
                COUNT(*) AS post_count,
                ROUND(AVG(COALESCE(m.views, 0) + 20 * COALESCE(m.shares, 0) + 5 * COALESCE(m.likes, 0)), 1) AS avg_engagement
@@ -96,10 +115,12 @@ def winning_formulas_summary(db_file: Path) -> list[dict[str, Any]]:
         JOIN videos v ON v.id = p.video_id
         WHERE m.checkpoint = '72h' AND p.status = 'posted'
           AND json_extract(v.plan_json, '$.formula') IS NOT NULL
+          {ws_filter}
         GROUP BY formula
         ORDER BY avg_engagement DESC
         LIMIT 5
         """,
+        params,
     )
     return [
         {
@@ -117,6 +138,9 @@ def select_suggestion_candidates(
     trend_item_ids: list[int] | None = None,
     *,
     workspace_id: int | None = None,
+    min_views: int = 0,
+    min_outlier_mult: float = 0.0,
+    hot_filter_mode: str = "or",
 ) -> list[dict[str, Any]]:
     """Analysed trend items without a suggestion yet, balanced across sources (top #1 of each source first).
 
@@ -133,7 +157,9 @@ def select_suggestion_candidates(
         filters.append("AND t.workspace_id = ?")
         params_list.append(int(workspace_id))
     extra_filter = "\n              ".join(filters)
-    return query_all(
+    use_hot_filter = int(min_views) > 0 or float(min_outlier_mult) > 1.0
+    sql_limit = 40 if use_hot_filter else 6
+    rows = query_all(
         db_file,
         f"""
         WITH eligible AS (
@@ -154,10 +180,27 @@ def select_suggestion_candidates(
         SELECT *
         FROM eligible
         ORDER BY is_pinned DESC, has_video_analysis DESC, src_rank ASC, score DESC, id ASC
-        LIMIT 6
+        LIMIT {sql_limit}
         """,
         tuple(params_list),
     )
+    if not use_hot_filter:
+        return rows
+
+    from videocreator.trends.auto_hunter import is_trend_item_hot
+
+    filtered = [
+        r
+        for r in rows
+        if is_trend_item_hot(
+            str(r.get("source") or ""),
+            r.get("metrics_json"),
+            min_views=min_views,
+            min_outlier_mult=min_outlier_mult,
+            hot_filter_mode=hot_filter_mode,
+        )
+    ]
+    return filtered[:6]
 
 
 def make_suggestions(
@@ -167,24 +210,43 @@ def make_suggestions(
     max_suggestions: int = 3,
     trend_item_ids: list[int] | None = None,
     workspace_id: int | None = None,
+    min_views: int = 0,
+    min_outlier_mult: float = 0.0,
+    hot_filter_mode: str = "or",
 ) -> list[int]:
     """Generates up to `max_suggestions` remix suggestions from analysed `trend_items` and the shot library (`FR-TRD-07`)."""
     analysed_items = select_suggestion_candidates(
-        paths.db_file, trend_item_ids, workspace_id=workspace_id
+        paths.db_file,
+        trend_item_ids,
+        workspace_id=workspace_id,
+        min_views=min_views,
+        min_outlier_mult=min_outlier_mult,
+        hot_filter_mode=hot_filter_mode,
     )
     if not analysed_items:
         return []
-    made_today = query_one(
-        paths.db_file,
-        "SELECT COUNT(*) AS c FROM suggestions WHERE created_at >= ?",
-        (local_day_start_utc_iso(app_timezone(paths.db_file)),),
+    # Shots, past winners and the daily cap belong to the channel the trends were found for.
+    item_ws_ids = {int(it.get("workspace_id") or 1) for it in analysed_items}
+    if workspace_id is not None and int(workspace_id) > 0:
+        scope_ws: int | None = int(workspace_id)
+    else:
+        scope_ws = next(iter(item_ws_ids)) if len(item_ws_ids) == 1 else None
+    day_start = local_day_start_utc_iso(app_timezone(paths.db_file))
+    made_today = (
+        query_one(
+            paths.db_file,
+            "SELECT COUNT(*) AS c FROM suggestions WHERE created_at >= ? AND workspace_id = ?",
+            (day_start, scope_ws),
+        )
+        if scope_ws is not None
+        else query_one(paths.db_file, "SELECT COUNT(*) AS c FROM suggestions WHERE created_at >= ?", (day_start,))
     )
     max_suggestions = min(max_suggestions, DAILY_SUGGESTION_CAP - int((made_today or {}).get("c") or 0))
     if max_suggestions <= 0:
-        return []  # FR-TRD-07: at most 3 suggestions per day, however many scans run
+        return []  # FR-TRD-07: at most 3 suggestions per channel per day, however many scans run
 
-    lib_summary = summarize_shot_library(paths.db_file)
-    past_winners = winning_formulas_summary(paths.db_file)
+    lib_summary = summarize_shot_library(paths.db_file, scope_ws)
+    past_winners = winning_formulas_summary(paths.db_file, scope_ws)
     wp = writer_provider or get_provider(paths, "writer")
 
     trend_blocks = []
@@ -206,20 +268,8 @@ def make_suggestions(
     valid_trend_ids = set(analysis_by_tid)
     valid_shot_ids = {int(s["id"]) for s in lib_summary["shots"]}
 
-    ws_label = "thương hiệu của bạn"
     first_ws_id = next((int(it["workspace_id"]) for it in analysed_items if it.get("workspace_id")), None)
-    ws_row = (
-        query_one(paths.db_file, "SELECT name, niche FROM workspaces WHERE id = ?", (first_ws_id,))
-        if first_ws_id
-        else query_one(paths.db_file, "SELECT name, niche FROM workspaces ORDER BY id ASC LIMIT 1")
-    )
-    if ws_row:
-        w_name = str(ws_row.get("name") or "").strip()
-        w_niche = str(ws_row.get("niche") or "").strip()
-        if w_name and w_niche and w_niche.lower() != "general":
-            ws_label = f"{w_name} (ngành hàng: {w_niche})"
-        elif w_name:
-            ws_label = w_name
+    ws_label = channel_label(paths.db_file, scope_ws or first_ws_id)
 
     perf_block = (
         f"\nHIỆU SUẤT THỰC TẾ 72H TRÊN KÊNH (ưu tiên công thức đã chứng minh hiệu quả):\n{json.dumps(past_winners, ensure_ascii=False)}\n"

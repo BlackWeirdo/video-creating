@@ -26,6 +26,7 @@ from videocreator.muse_gateway.media_import import import_completed_muse_task
 from videocreator.muse_gateway.refs import resolve_task_refs_to_data_urls
 from videocreator.muse_gateway.store import (
     claim_muse_task_for_import,
+    count_active_muse_tasks,
     list_tasks_by_status,
     select_fair_pending_tasks,
     update_muse_task,
@@ -207,6 +208,11 @@ def run_muse_dispatcher_tick(
         now_dt = utc_now()
         now_iso = now_dt.strftime(UTC_ISO_FORMAT)
         woken = wake_expired_muse_quota_tasks(paths.db_file, now_iso)
+
+        # Nothing to submit, poll or import: skip the gateway HTTP round-trips of this tick.
+        active = count_active_muse_tasks(paths.db_file)
+        if active["pending"] + active["submitted"] + active["importing"] == 0:
+            return {"enabled": True, "idle": True, "submitted_now": 0, "completed_now": 0, "woken": woken}
 
         secrets = SecretsStore(paths.secrets_file)
         client = MuseGatewayClient(cfg, secrets)

@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sqlite3
+import threading
 import time
 from collections import deque
 from collections.abc import AsyncIterator
@@ -29,6 +30,7 @@ _NAV_COUNTS_CACHE: dict[tuple[str, int], tuple[float, dict[str, Any]]] = {}
 JOB_KIND_TO_ROUTE: dict[str, str] = {
     "scan_trends": "/trends",
     "trend_scan": "/trends",
+    "auto_scan_trends": "/trends",
     "analyse": "/footage",
     "describe": "/footage",
     "ai_broll": "/characters",
@@ -74,6 +76,11 @@ def _compute_nav_counts(db_file: Path, ws_id: int) -> dict[str, Any]:
             "SELECT COUNT(*) AS c FROM suggestions WHERE workspace_id = ? AND status IN ('new', 'sent')",
             (ws_id,),
         )
+        r_hot = query_one(
+            db_file,
+            "SELECT unseen_hot_count AS c FROM trend_auto_configs WHERE workspace_id = ?",
+            (ws_id,),
+        )
         failed_rows = query_all(
             db_file,
             """
@@ -91,11 +98,15 @@ def _compute_nav_counts(db_file: Path, ws_id: int) -> dict[str, Any]:
                 if str(row.get("kind") or "") in JOB_KIND_TO_ROUTE
             }
         )
-        return {
+        out: dict[str, Any] = {
             "approvals_pending": int(r_app["c"]) if r_app else 0,
             "suggestions_new": int(r_sug["c"]) if r_sug else 0,
             "failed_routes": routes,
         }
+        hot_unseen = int(r_hot["c"]) if r_hot and r_hot.get("c") is not None else 0
+        if hot_unseen > 0:
+            out["hot_trends_unseen"] = hot_unseen
+        return out
     except sqlite3.Error:
         return default_counts
 
@@ -145,6 +156,24 @@ def _build_snapshot(
     }
 
 
+SSE_SNAPSHOT_TTL_S = 0.9
+SSE_HEARTBEAT_S = 15.0
+_SNAPSHOT_CACHE: dict[tuple[str, int | None], tuple[float, str]] = {}
+_SNAPSHOT_LOCK = threading.Lock()
+
+
+def _shared_snapshot_payload(paths: AppPaths, workspace_id: int | None) -> str:
+    """One snapshot build per second per workspace, shared by every open tab."""
+    key = (str(paths.db_file), workspace_id)
+    with _SNAPSHOT_LOCK:
+        cached = _SNAPSHOT_CACHE.get(key)
+        if cached is not None and time.monotonic() - cached[0] < SSE_SNAPSHOT_TTL_S:
+            return cached[1]
+        payload = json.dumps(_build_snapshot(paths, workspace_id=workspace_id), ensure_ascii=False)
+        _SNAPSHOT_CACHE[key] = (time.monotonic(), payload)
+        return payload
+
+
 @router.get("/health")
 def api_health(request: Request) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
@@ -187,16 +216,23 @@ async def api_events(
     )
 
     async def _stream() -> AsyncIterator[str]:
+        last_payload = ""
+        last_sent_m = 0.0
         try:
             while True:
-                snapshot = await asyncio.to_thread(
-                    _build_snapshot,
-                    paths,
-                    workspace_id=validated_ws,
-                    use_nav_cache=not once,
-                )
-                payload = json.dumps(snapshot, ensure_ascii=False)
-                yield f"event: queue_snapshot\ndata: {payload}\n\n"
+                if once:
+                    snapshot = await asyncio.to_thread(
+                        _build_snapshot, paths, workspace_id=validated_ws, use_nav_cache=False
+                    )
+                    payload = json.dumps(snapshot, ensure_ascii=False)
+                else:
+                    payload = await asyncio.to_thread(_shared_snapshot_payload, paths, validated_ws)
+                now_m = time.monotonic()
+                # Unchanged snapshots are skipped; a periodic resend keeps proxies and idle tabs alive.
+                if payload != last_payload or now_m - last_sent_m >= SSE_HEARTBEAT_S:
+                    yield f"event: queue_snapshot\ndata: {payload}\n\n"
+                    last_payload = payload
+                    last_sent_m = now_m
                 if once or await request.is_disconnected():
                     break
                 await asyncio.sleep(1.0)

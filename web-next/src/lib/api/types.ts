@@ -39,6 +39,7 @@ export interface JobRecord {
 export interface NavCounts {
   approvals_pending: number;
   suggestions_new: number;
+  hot_trends_unseen?: number;
   failed_routes: string[];
 }
 

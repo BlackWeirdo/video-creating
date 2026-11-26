@@ -1132,6 +1132,30 @@
     "methods": [
       "GET"
     ],
+    "path": "/api/v1/trends/auto-hunter",
+    "module": "videocreator.api.v1.routes_trends_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "PUT"
+    ],
+    "path": "/api/v1/trends/auto-hunter",
+    "module": "videocreator.api.v1.routes_trends_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/trends/auto-hunter/ack-hot",
+    "module": "videocreator.api.v1.routes_trends_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "GET"
+    ],
     "path": "/api/v1/trends",
     "module": "videocreator.api.v1.routes_trends_v1"
   },

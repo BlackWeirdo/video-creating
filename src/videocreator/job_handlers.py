@@ -27,6 +27,7 @@ from videocreator.pipeline.restyle import run_restyle_job
 from videocreator.studio.agent import run_studio_job
 from videocreator.studio.session import STUDIO_JOB_KIND
 from videocreator.trends.analyse_queue import ANALYSE_TREND_JOB_KIND
+from videocreator.trends.auto_hunter import AUTO_SCAN_JOB_KIND, run_auto_scan_trends_job
 from videocreator.trends.links import run_analyse_trend_job
 from videocreator.trends.scan_job import run_scan_and_suggest_job
 
@@ -63,6 +64,10 @@ def register_job_handlers(job_registry: JobRegistry, paths: AppPaths) -> None:
     job_registry.register(
         "trend_scan",
         lambda ref_id: run_scan_and_suggest_job(paths, int(ref_id or 0)),
+    )
+    job_registry.register(
+        AUTO_SCAN_JOB_KIND,
+        lambda ref_id: run_auto_scan_trends_job(paths, int(ref_id or 0)),
     )
     job_registry.register(
         STUDIO_JOB_KIND,

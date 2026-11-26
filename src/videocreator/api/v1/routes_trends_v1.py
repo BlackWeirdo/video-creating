@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from videocreator.api.v1.deps import resolve_workspace_id
+from videocreator.api.v1.routes_system import clear_nav_counts_cache
 from videocreator.db import get_conn, query_all, query_one, record_audit
 from videocreator.jobs import enqueue_job
 from videocreator.jsonutil import loads_or
@@ -17,6 +18,13 @@ from videocreator.secrets_store import SecretsStore
 from videocreator.trends.analyse_queue import enqueue_trend_analysis
 from videocreator.trends.apify import APIFY_SOURCE_CLASSES
 from videocreator.trends.apify_watch import normalize_apify_watch
+from videocreator.trends.auto_hunter import (
+    acknowledge_hot_trends,
+    get_auto_hunter_config,
+    get_auto_hunter_status,
+    is_trend_item_hot,
+    update_auto_hunter_config,
+)
 from videocreator.trends.facebook import normalize_facebook_source
 from videocreator.trends.links import add_pasted_link
 from videocreator.trends.readiness import (
@@ -42,6 +50,22 @@ class WatchItemPatchBody(BaseModel):
 
 
 class TrendScanBody(BaseModel):
+    workspace_id: int | None = None
+
+
+class AutoHunterUpdateBody(BaseModel):
+    workspace_id: int | None = None
+    enabled: bool | None = None
+    interval_hours: int | None = None
+    daily_auto_scan_cap: int | None = None
+    quota_reserve_pct: int | None = None
+    min_views: int | None = None
+    min_outlier_mult: float | None = None
+    hot_filter_mode: str | None = None
+    notify_telegram: bool | None = None
+
+
+class AutoHunterAckBody(BaseModel):
     workspace_id: int | None = None
 
 
@@ -71,6 +95,9 @@ async def api_v1_list_watchlist(
     readiness = await asyncio.to_thread(
         evaluate_trends_readiness, paths, secrets, ws_id, check_apify_live=True
     )
+    auto_hunter = await asyncio.to_thread(
+        get_auto_hunter_status, paths, secrets, ws_id, check_apify_live=False
+    )
     return JSONResponse(
         {
             "watchlist": readiness["watchlist"],
@@ -78,6 +105,7 @@ async def api_v1_list_watchlist(
             "scan_readiness": readiness["scan_readiness"],
             "ai_readiness": readiness["ai_readiness"],
             "link_readiness": readiness["link_readiness"],
+            "auto_hunter": auto_hunter,
             "workspace_id": ws_id,
         }
     )
@@ -176,24 +204,103 @@ def api_v1_delete_watch_item(request: Request, item_id: int) -> JSONResponse:
     return JSONResponse({"deleted": True, "item_id": item_id})
 
 
-# ---------- Trends & Pasted Links ----------
+# ---------- Trends, Auto Hunter & Pasted Links ----------
 
 
-def _serialize_trend_item(row: dict[str, Any]) -> dict[str, Any]:
+def _serialize_trend_item(
+    row: dict[str, Any], auto_cfg: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    metrics = loads_or(row.get("metrics_json"), {})
+    source = str(row.get("source") or "")
+    caption = str(row.get("caption") or "").strip()
+    title = str(row.get("title") or "").strip() or caption[:120]
+    is_hot = (
+        is_trend_item_hot(
+            source,
+            metrics,
+            min_views=int(auto_cfg["min_views"]),
+            min_outlier_mult=float(auto_cfg["min_outlier_mult"]),
+            hot_filter_mode=str(auto_cfg["hot_filter_mode"]),
+        )
+        if auto_cfg is not None
+        else False
+    )
     return {
         "id": int(row["id"]),
         "workspace_id": int(row.get("workspace_id") or 1),
-        "source": str(row.get("source") or ""),
+        "source": source,
         "external_id": str(row.get("external_id") or ""),
         "url": str(row.get("url") or ""),
-        "title": str(row.get("title") or ""),
+        "author": str(row.get("author") or ""),
+        "title": title,
         "score": float(row.get("score") or 0.0),
-        "metrics": loads_or(row.get("metrics_json"), {}),
+        "metrics": metrics,
+        "is_hot": is_hot,
         "analysis": loads_or(row.get("analysis_json"), None),
         "analysis_status": str(row.get("analysis_status") or "pending"),
         "analysis_error": row.get("analysis_error"),
         "fetched_at": str(row.get("fetched_at") or ""),
     }
+
+
+@router.get("/trends/auto-hunter")
+async def api_v1_get_auto_hunter(
+    request: Request,
+    workspace_id: int | None = Query(default=None),
+) -> JSONResponse:
+    paths: AppPaths = request.app.state.paths
+    secrets: SecretsStore = request.app.state.secrets
+    ws_id = resolve_workspace_id(paths.db_file, workspace_id)
+    status = await asyncio.to_thread(
+        get_auto_hunter_status, paths, secrets, ws_id, check_apify_live=True
+    )
+    return JSONResponse({"auto_hunter": status, "workspace_id": ws_id})
+
+
+@router.put("/trends/auto-hunter")
+async def api_v1_update_auto_hunter(
+    request: Request,
+    body: AutoHunterUpdateBody,
+) -> JSONResponse:
+    paths: AppPaths = request.app.state.paths
+    secrets: SecretsStore = request.app.state.secrets
+    ws_id = resolve_workspace_id(paths.db_file, body.workspace_id, require_active=True)
+    try:
+        await asyncio.to_thread(
+            update_auto_hunter_config,
+            paths.db_file,
+            ws_id,
+            enabled=body.enabled,
+            interval_hours=body.interval_hours,
+            daily_auto_scan_cap=body.daily_auto_scan_cap,
+            quota_reserve_pct=body.quota_reserve_pct,
+            min_views=body.min_views,
+            min_outlier_mult=body.min_outlier_mult,
+            hot_filter_mode=body.hot_filter_mode,
+            notify_telegram=body.notify_telegram,
+            actor="api",
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    clear_nav_counts_cache()
+    status = await asyncio.to_thread(
+        get_auto_hunter_status, paths, secrets, ws_id, check_apify_live=False
+    )
+    return JSONResponse({"auto_hunter": status, "workspace_id": ws_id})
+
+
+@router.post("/trends/auto-hunter/ack-hot")
+async def api_v1_ack_hot_trends(
+    request: Request,
+    body: AutoHunterAckBody | None = None,
+    workspace_id: int | None = Query(default=None),
+) -> JSONResponse:
+    paths: AppPaths = request.app.state.paths
+    eff_ws = body.workspace_id if body and body.workspace_id is not None else workspace_id
+    ws_id = resolve_workspace_id(paths.db_file, eff_ws)
+    await asyncio.to_thread(acknowledge_hot_trends, paths.db_file, ws_id)
+    clear_nav_counts_cache()
+    return JSONResponse({"acknowledged": True, "unseen_hot_count": 0, "workspace_id": ws_id})
 
 
 @router.get("/trends")
@@ -205,6 +312,7 @@ def api_v1_list_trends(
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     ws_id = resolve_workspace_id(paths.db_file, workspace_id)
+    auto_cfg = get_auto_hunter_config(paths.db_file, ws_id)
     sql = "SELECT * FROM trend_items WHERE workspace_id = ?"
     params: list[Any] = [ws_id]
     if source and source.strip():
@@ -214,7 +322,10 @@ def api_v1_list_trends(
     params.append(limit)
     rows = query_all(paths.db_file, sql, params)
     return JSONResponse(
-        {"trends": [_serialize_trend_item(r) for r in rows], "workspace_id": ws_id}
+        {
+            "trends": [_serialize_trend_item(r, auto_cfg) for r in rows],
+            "workspace_id": ws_id,
+        }
     )
 
 
@@ -234,6 +345,27 @@ async def api_v1_scan_trends(
     scan_info = readiness["scan_readiness"]
     if not scan_info["can_scan"]:
         raise HTTPException(status_code=400, detail=scan_info["reason"])
+    existing_auto = query_one(
+        paths.db_file,
+        """
+        SELECT id FROM jobs
+        WHERE workspace_id = ?
+          AND kind = 'auto_scan_trends'
+          AND status IN ('queued', 'running', 'waiting_quota')
+        ORDER BY id DESC LIMIT 1
+        """,
+        (ws_id,),
+    )
+    if existing_auto is not None:
+        return JSONResponse(
+            {
+                "queued": True,
+                "job_id": int(existing_auto["id"]),
+                "workspace_id": ws_id,
+                "scan_readiness": scan_info,
+                "ai_readiness": readiness["ai_readiness"],
+            }
+        )
     job_id = enqueue_job(
         paths.db_file,
         "scan_trends",
@@ -351,6 +483,7 @@ def api_v1_accept_suggestion(
             auto_render=body.auto_render if body else False,
             actor="api",
             render_mode=body.render_mode if body else None,
+            workspace_id=ws_id,
         )
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

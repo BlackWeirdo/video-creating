@@ -36,9 +36,19 @@ export function NavItemRow({
   if (item.badgeType === "approvals" && (navCounts?.approvals_pending || 0) > 0) {
     countText = `${navCounts?.approvals_pending} chờ`;
     countTone = "emerald";
-  } else if (item.badgeType === "suggestions" && (navCounts?.suggestions_new || 0) > 0) {
-    countText = `${navCounts?.suggestions_new} mới`;
-    countTone = "amber";
+  } else if (item.badgeType === "suggestions") {
+    const hotUnseen = navCounts?.hot_trends_unseen || 0;
+    const sugNew = navCounts?.suggestions_new || 0;
+    if (hotUnseen > 0 && sugNew > 0) {
+      countText = `🔥 ${hotUnseen} • ${sugNew} mới`;
+      countTone = "amber";
+    } else if (hotUnseen > 0) {
+      countText = `🔥 ${hotUnseen} hot`;
+      countTone = "amber";
+    } else if (sugNew > 0) {
+      countText = `${sugNew} mới`;
+      countTone = "amber";
+    }
   } else if (item.badgeType === "muse" && museRunning > 0) {
     countText = `${museRunning} chạy`;
     countTone = "cluster";

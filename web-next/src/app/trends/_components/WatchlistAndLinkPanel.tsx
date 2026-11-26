@@ -28,7 +28,12 @@ import { SuggestionsList } from "@/app/trends/_components/SuggestionsList";
 import { Card, SectionHeading } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { FieldLabel, SelectBox, TextInput } from "@/components/ui/form-controls";
+import {
+  FieldLabel,
+  SelectBox,
+  SwitchToggle,
+  TextInput,
+} from "@/components/ui/form-controls";
 
 export function WatchlistAndLinkPanel({
   workspaceId,
@@ -105,6 +110,32 @@ export function WatchlistAndLinkPanel({
     }
   };
 
+  const [togglingId, setTogglingId] = useState<number | null>(null);
+
+  const toggleWatchEnabled = async (id: number, nextEnabled: boolean) => {
+    onError("");
+    setTogglingId(id);
+    try {
+      await apiFetch(`/api/v1/watchlist/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ enabled: nextEnabled }),
+      });
+      toast.success(
+        nextEnabled
+          ? "Đã bật tự động quét cho mục theo dõi này."
+          : "Đã tạm tắt tự động quét cho mục theo dõi này."
+      );
+      await onReload();
+    } catch (e2) {
+      const m =
+        e2 instanceof Error ? e2.message : "Không thể đổi trạng thái theo dõi";
+      onError(m);
+      toast.error(m);
+    } finally {
+      setTogglingId(null);
+    }
+  };
+
   const deleteWatch = async (id: number) => {
     onError("");
     try {
@@ -153,7 +184,7 @@ export function WatchlistAndLinkPanel({
       });
       const m =
         action === "accept"
-          ? `Đã nhận đề xuất #${id} và khởi tạo kịch bản.`
+          ? `Đã nhận đề xuất #${id} — AI đang viết kịch bản chi tiết (xem tại mục Kịch bản & Sản xuất).`
           : `Đã bỏ qua đề xuất #${id}.`;
       onMessage(m);
       toast.success(m);
@@ -189,7 +220,17 @@ export function WatchlistAndLinkPanel({
     <div className="grid lg:grid-cols-2 gap-4">
       <Card tinted>
         <form onSubmit={addWatch} className="space-y-3.5">
-          <SectionHeading>Theo dõi Kênh / Từ khóa tự động</SectionHeading>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <SectionHeading className="mb-0">
+              Theo dõi Kênh / Từ khóa tự động
+            </SectionHeading>
+            {watchlist.length > 0 && (
+              <Badge tone="cluster" className="tabular-nums">
+                Đang bật {watchlist.filter((w) => Number(w.enabled) === 1).length}/
+                {watchlist.length} mục
+              </Badge>
+            )}
+          </div>
           <div className="grid sm:grid-cols-2 gap-3">
             <div>
               <FieldLabel htmlFor="tr-src">Nguồn nền tảng</FieldLabel>
@@ -332,20 +373,23 @@ export function WatchlistAndLinkPanel({
           </div>
 
           {watchlist.length > 0 && (
-            <div className="space-y-1.5 max-h-48 overflow-y-auto pt-1">
+            <div className="space-y-1.5 max-h-56 overflow-y-auto pt-1">
               {watchlist.map((w) => {
                 const st = sourceMap.get(w.source);
                 const rowLocked = st?.state === "locked";
                 const rowTemp = st?.state === "temporarily_locked";
+                const isEnabled = Number(w.enabled) === 1;
                 return (
                   <div
                     key={w.id}
                     className={`flex items-center justify-between gap-2 rounded-[9px] border px-3 py-2 text-[13px] ${
-                      rowLocked
-                        ? "border-[var(--st-rose-bd)] bg-[var(--st-rose-bg)]/40"
-                        : rowTemp
-                          ? "border-[var(--st-amber-bd)] bg-[var(--st-amber-bg)]/35"
-                          : "border-[var(--border-subtle)] bg-[var(--bg-elevated)]"
+                      !isEnabled
+                        ? "border-[var(--border-subtle)] bg-[var(--bg-elevated)]/50 opacity-70"
+                        : rowLocked
+                          ? "border-[var(--st-rose-bd)] bg-[var(--st-rose-bg)]/40"
+                          : rowTemp
+                            ? "border-[var(--st-amber-bd)] bg-[var(--st-amber-bg)]/35"
+                            : "border-[var(--border-subtle)] bg-[var(--bg-elevated)]"
                     }`}
                   >
                     <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
@@ -358,7 +402,12 @@ export function WatchlistAndLinkPanel({
                       <strong className="text-[var(--text-primary)] truncate">
                         {w.value}
                       </strong>
-                      {rowLocked && (
+                      {!isEnabled && (
+                        <Badge tone="neutral" className="text-[11px]">
+                          Tạm tắt
+                        </Badge>
+                      )}
+                      {isEnabled && rowLocked && (
                         <Badge
                           tone="rose"
                           className="text-[11px]"
@@ -367,7 +416,7 @@ export function WatchlistAndLinkPanel({
                           <Lock className="w-3 h-3" /> Nguồn đang khóa
                         </Badge>
                       )}
-                      {rowTemp && (
+                      {isEnabled && rowTemp && (
                         <Badge
                           tone="amber"
                           className="text-[11px]"
@@ -377,15 +426,25 @@ export function WatchlistAndLinkPanel({
                         </Badge>
                       )}
                     </div>
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      aria-label={`Xóa theo dõi ${w.value}`}
-                      onClick={() => void deleteWatch(w.id)}
-                    >
-                      <Trash2 className="w-4 h-4 text-rose-400" />
-                    </Button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <SwitchToggle
+                        aria-label={`Bật/tắt tự động quét ${w.value}`}
+                        checked={isEnabled}
+                        disabled={togglingId === w.id}
+                        onCheckedChange={(next) =>
+                          void toggleWatchEnabled(w.id, next)
+                        }
+                      />
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        aria-label={`Xóa theo dõi ${w.value}`}
+                        onClick={() => void deleteWatch(w.id)}
+                      >
+                        <Trash2 className="w-4 h-4 text-rose-400" />
+                      </Button>
+                    </div>
                   </div>
                 );
               })}

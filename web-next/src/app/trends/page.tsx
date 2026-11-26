@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -16,6 +16,7 @@ import { apiFetch, JobRecord, useWorkspace } from "@/lib/api";
 import { useApiQuery } from "@/hooks/useApiQuery";
 import type {
   AiReadiness,
+  AutoHunterStatus,
   LinkReadiness,
   ScanReadiness,
   SuggestionItem,
@@ -24,6 +25,7 @@ import type {
   WatchItem,
   WatchlistResponse,
 } from "@/app/trends/types";
+import { AutoTrendHunterPanel } from "@/app/trends/_components/AutoTrendHunterPanel";
 import { TrendSourcesGuide } from "@/app/trends/_components/TrendSourcesGuide";
 import { WatchlistAndLinkPanel } from "@/app/trends/_components/WatchlistAndLinkPanel";
 import { TrendItemsGrid } from "@/app/trends/_components/TrendItemsGrid";
@@ -44,6 +46,7 @@ interface TrendsPageBundle {
   scanReadiness: ScanReadiness | null;
   aiReadiness: AiReadiness | null;
   linkReadiness: LinkReadiness | null;
+  autoHunter: AutoHunterStatus | null;
   trends: TrendItem[];
   suggestions: SuggestionItem[];
 }
@@ -56,14 +59,27 @@ export default function TrendsPage() {
   const [remixPrompt, setRemixPrompt] = useState("");
   const [remixConsent, setRemixConsent] = useState(false);
 
+  // `/watchlist` evaluates every source's readiness (heavy); live analysis polling skips it.
+  const skipWatchlistRef = useRef(false);
+  const lastWatchlistRef = useRef<WatchlistResponse | null>(null);
+
   const { data, error: err, setError: setErr, reload: loadAll } =
     useApiQuery<TrendsPageBundle>(
       async (signal) => {
+        const reuseWatchlist =
+          skipWatchlistRef.current &&
+          lastWatchlistRef.current?.workspace_id === activeWorkspaceId;
+        skipWatchlistRef.current = false;
         const [wRes, tRes, sRes] = await Promise.all([
-          apiFetch<WatchlistResponse>(
-            `/api/v1/watchlist?workspace_id=${activeWorkspaceId}`,
-            { signal }
-          ),
+          reuseWatchlist
+            ? Promise.resolve(lastWatchlistRef.current as WatchlistResponse)
+            : apiFetch<WatchlistResponse>(
+                `/api/v1/watchlist?workspace_id=${activeWorkspaceId}`,
+                { signal }
+              ).then((res) => {
+                lastWatchlistRef.current = res;
+                return res;
+              }),
           apiFetch<{ trends: TrendItem[] }>(
             `/api/v1/trends?workspace_id=${activeWorkspaceId}`,
             { signal }
@@ -79,6 +95,7 @@ export default function TrendsPage() {
           scanReadiness: wRes.scan_readiness || null,
           aiReadiness: wRes.ai_readiness || null,
           linkReadiness: wRes.link_readiness || null,
+          autoHunter: wRes.auto_hunter || null,
           trends: tRes.trends || [],
           suggestions: sRes.suggestions || [],
         };
@@ -97,7 +114,9 @@ export default function TrendsPage() {
         if (cancelled) return;
         const active = (res.jobs || []).find(
           (j) =>
-            (j.kind === "scan_trends" || j.kind === "trend_scan") &&
+            (j.kind === "scan_trends" ||
+              j.kind === "trend_scan" ||
+              j.kind === "auto_scan_trends") &&
             (j.status === "queued" ||
               j.status === "running" ||
               j.status === "waiting_quota")
@@ -148,11 +167,25 @@ export default function TrendsPage() {
   const scanReadiness = data?.scanReadiness || null;
   const aiReadiness = data?.aiReadiness || null;
   const linkReadiness = data?.linkReadiness || null;
+  const autoHunter = data?.autoHunter || null;
   const trends = data?.trends || [];
   const suggestions = data?.suggestions || [];
 
   const scanBlocked = Boolean(scanReadiness && !scanReadiness.can_scan);
   const scanDisabled = scanBlocked || isScanRunning;
+
+  // Auto-refresh while any trend item is queued or running AI analysis so results appear live
+  const hasActiveAnalysis = trends.some(
+    (t) => t.analysis_status === "queued" || t.analysis_status === "running"
+  );
+  useEffect(() => {
+    if (!hasActiveAnalysis) return;
+    const timer = window.setInterval(() => {
+      skipWatchlistRef.current = true;
+      void loadAll();
+    }, 3500);
+    return () => window.clearInterval(timer);
+  }, [hasActiveAnalysis, loadAll]);
 
   const triggerScan = async () => {
     if (scanDisabled) return;
@@ -357,6 +390,12 @@ export default function TrendsPage() {
           {err}
         </div>
       )}
+
+      <AutoTrendHunterPanel
+        workspaceId={activeWorkspaceId}
+        autoHunter={autoHunter}
+        onReload={loadAll}
+      />
 
       <TrendSourcesGuide
         sources={sources}

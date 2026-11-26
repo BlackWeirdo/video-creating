@@ -17,6 +17,7 @@ export const JOB_KIND_LABELS: Record<string, string> = {
   localize_render: "Xuất Việt hóa",
   scan_trends: "Quét xu hướng",
   trend_scan: "Quét xu hướng",
+  auto_scan_trends: "Tự động săn xu hướng",
   analyse_trend: "Phân tích xu hướng",
   render: "Xuất video",
   plan: "Lập kịch bản",
