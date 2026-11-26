@@ -1,6 +1,7 @@
 """Atomic video approval and rejection service shared by Web UI and Telegram Bot (Phase 06)."""
 from __future__ import annotations
 
+from collections import Counter
 import json
 from datetime import datetime
 from pathlib import Path
@@ -10,8 +11,113 @@ from videocreator.config import ScheduleConfig, load_settings
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.jsonutil import loads_or
 from videocreator.paths import AppPaths
+from videocreator.pipeline.qa_gates import evaluate_hard_gates
 from videocreator.posting.slots import assign_auto_slots_for_video, default_target_account_ids
 from videocreator.state import InvalidTransitionError, transition
+
+REJECT_REASON_LABELS: dict[str, str] = {
+    "boring_hook": "Mở đầu nhạt / không giữ chân",
+    "wrong_product": "Sai hoặc thiếu sản phẩm",
+    "ugly_visual": "Hình xấu / nền tạm / mờ",
+    "bad_voice": "Giọng đọc chưa tự nhiên",
+    "wrong_text": "Lời thoại / phụ đề sai hoặc rối",
+    "off_trend": "Chưa bám nhịp xu hướng",
+    "off_brand": "Lệch phong cách kênh",
+    "other": "Lý do khác",
+}
+REJECT_REASON_CODES: tuple[str, ...] = tuple(REJECT_REASON_LABELS.keys())
+
+
+def format_reject_reason(
+    reason: str | None = None,
+    *,
+    reason_code: str | None = None,
+    note: str | None = None,
+) -> str | None:
+    """Formats structured rejection into `code:ghi chú` (or `code` when note is empty),
+    while preserving legacy free-text reasons when `reason_code` is omitted."""
+    if reason_code is not None and str(reason_code).strip():
+        code = str(reason_code).strip().lower()
+        if code not in REJECT_REASON_LABELS:
+            raise ValueError(f"Mã lý do từ chối không hợp lệ: '{reason_code}'")
+        raw_note = note if note is not None else (reason or "")
+        clean_note = str(raw_note).strip()[:300]
+        return f"{code}:{clean_note}" if clean_note else code
+
+    clean_reason = str(reason or "").strip()
+    if note is not None and str(note).strip():
+        clean_note = str(note).strip()[:300]
+        if clean_reason.lower() in REJECT_REASON_LABELS:
+            return f"{clean_reason.lower()}:{clean_note}"
+        clean_reason = f"{clean_reason}: {clean_note}" if clean_reason else clean_note
+
+    if not clean_reason:
+        return None
+
+    head, sep, tail = clean_reason.partition(":")
+    if sep and head.strip().lower() in REJECT_REASON_LABELS:
+        return f"{head.strip().lower()}:{tail.strip()[:300]}" if tail.strip() else head.strip().lower()
+    if clean_reason.lower() in REJECT_REASON_LABELS:
+        return clean_reason.lower()
+    return clean_reason[:300]
+
+
+def parse_reject_reason(raw: str | None) -> tuple[str, str]:
+    """Splits a stored `videos.reject_reason` into `(code, note)`."""
+    clean = str(raw or "").strip()
+    if not clean:
+        return ("other", "")
+    head, sep, tail = clean.partition(":")
+    cand = head.strip().lower()
+    if sep and cand in REJECT_REASON_LABELS:
+        return (cand, tail.strip())
+    if clean.lower() in REJECT_REASON_LABELS:
+        return (clean.lower(), "")
+    return ("other", clean)
+
+
+def recent_feedback_hint(db_file: Path, workspace_id: int, limit: int = 10) -> str:
+    """Summarizes the latest `limit` rejection reasons in `workspace_id` for planner and scorer prompts."""
+    cap = max(1, int(limit))
+    rows = query_all(
+        db_file,
+        """
+        SELECT reject_reason
+        FROM videos
+        WHERE workspace_id = ?
+          AND status = 'rejected'
+          AND reject_reason IS NOT NULL
+          AND TRIM(reject_reason) != ''
+        ORDER BY id DESC
+        LIMIT ?
+        """,
+        (int(workspace_id), cap),
+    )
+    if not rows:
+        return ""
+
+    counts: Counter[str] = Counter()
+    notes_by_code: dict[str, list[str]] = {}
+    ordered_codes: list[str] = []
+    for r in rows:
+        code, note = parse_reject_reason(r.get("reject_reason"))
+        if code not in counts:
+            ordered_codes.append(code)
+        counts[code] += 1
+        clean_note = note.replace("<<<", "").replace(">>>", "").strip()
+        if clean_note:
+            bucket = notes_by_code.setdefault(code, [])
+            if clean_note not in bucket and len(bucket) < 2:
+                bucket.append(clean_note[:80])
+
+    parts: list[str] = []
+    for code in ordered_codes:
+        label = REJECT_REASON_LABELS.get(code, code)
+        cnt = counts[code]
+        notes = notes_by_code.get(code) or []
+        note_str = f" ({'; '.join(notes)})" if notes else ""
+        parts.append(f"{code} [{cnt}x - {label}]{note_str}")
+    return ", ".join(parts)
 
 
 def validate_video_policy_for_approval(db_file: Path, video_id: int) -> list[str]:
@@ -144,8 +250,11 @@ def reject(
     *,
     by: str = "ui",
     reason: str | None = None,
+    reason_code: str | None = None,
+    note: str | None = None,
 ) -> bool:
     """Atomically transitions `video_id` from `pending_approval` to `rejected`."""
+    formatted_reason = format_reject_reason(reason, reason_code=reason_code, note=note)
     row = query_one(db_file, "SELECT status FROM videos WHERE id = ?", (video_id,))
     if row is None:
         raise LookupError(f"Video #{video_id} not found")
@@ -164,7 +273,7 @@ def reject(
         expected_from="pending_approval",
         actor=by,
         approved_by=by,
-        reject_reason=(reason or "").strip() or None,
+        reject_reason=formatted_reason,
     )
 
 
@@ -315,8 +424,13 @@ def try_autopilot_approve(
     if v_row is None or str(v_row.get("status") or "") != "pending_approval":
         return False
 
+    hard_gates = evaluate_hard_gates(paths, video_id)
+
     eff_mode, min_score = resolve_effective_approval_mode(paths.db_file, video_id)
     if eff_mode != "autopilot":
+        return False
+
+    if hard_gates:
         return False
 
     if validate_video_policy_for_approval(paths.db_file, video_id):

@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from videocreator.ai import get_provider
 from videocreator.ai.base import AIProvider, BudgetExceeded
+from videocreator.approvals import recent_feedback_hint
 from videocreator.config import load_settings
 from videocreator.db import get_conn, query_one, record_audit
 from videocreator.jobs import QuotaWaitRequested
@@ -124,15 +125,22 @@ def build_score_prompt(
     trend_blueprint: dict[str, Any] | None = None,
     has_storyboard: bool = False,
     channel: str = DEFAULT_CHANNEL_LABEL,
+    feedback_hint: str | None = None,
 ) -> str:
     frame_list = "\n".join(
         f"Ảnh {i} = {t:.1f}s" + (" (mở đầu)" if t < 3.0 else "") for i, t in enumerate(times, start=1)
+    )
+    feedback_block = (
+        f"\n\nLỖI NGƯỜI DÙNG HAY TỪ CHỐI GẦN ĐÂY TRÊN KÊNH NÀY: {feedback_hint.strip()[:500]}\n"
+        "Hãy kiểm tra kỹ và trừ điểm nghiêm khắc nếu video lặp lại các lỗi trên."
+        if feedback_hint and feedback_hint.strip()
+        else ""
     )
     if not trend_blueprint:
         return (
             f"Hãy chấm điểm video ngắn 9:16 của {channel} theo 4 tiêu chí.\n"
             f"Các ảnh trích từ video theo thứ tự thời gian:\n{frame_list}\n"
-            f"Lời/phụ đề theo kịch bản:\n{_shot_summary(plan)}\n\n{RUBRIC}"
+            f"Lời/phụ đề theo kịch bản:\n{_shot_summary(plan)}\n\n{RUBRIC}{feedback_block}"
         )
 
     bp_lines = []
@@ -157,7 +165,7 @@ def build_score_prompt(
         f"Lời/phụ đề theo kịch bản:\n{_shot_summary(plan)}\n"
         "Bản thiết kế xu hướng mục tiêu:\n"
         + ("\n".join(bp_lines) or "- Bám cấu trúc mở đầu nhanh")
-        + f"\n\n{RUBRIC}{TREND_RUBRIC_ADDON}"
+        + f"\n\n{RUBRIC}{TREND_RUBRIC_ADDON}{feedback_block}"
     )
 
 
@@ -314,6 +322,7 @@ def _judge(
         if blueprint and storyboard is not None:
             thumbs.append(storyboard)
         schema_cls: type[VideoQualityScore] = TrendVideoQualityScore if blueprint else VideoQualityScore
+        ws_id = int(row.get("workspace_id") or 1)
         try:
             res = vis.describe_video(
                 video_file,
@@ -322,7 +331,8 @@ def _judge(
                     [t for t, _ in frames],
                     trend_blueprint=blueprint,
                     has_storyboard=bool(blueprint and storyboard is not None),
-                    channel=channel_label(paths.db_file, row.get("workspace_id")),
+                    channel=channel_label(paths.db_file, ws_id),
+                    feedback_hint=recent_feedback_hint(paths.db_file, ws_id),
                 ),
                 schema_cls,
                 thumbnails=thumbs,

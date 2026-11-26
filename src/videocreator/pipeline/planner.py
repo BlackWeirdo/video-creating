@@ -5,6 +5,7 @@ import logging
 from typing import Any, Literal
 
 from videocreator.ai import AIProvider, get_provider
+from videocreator.approvals import recent_feedback_hint
 from videocreator.db import get_conn, query_one, record_audit
 from videocreator.paths import AppPaths
 from videocreator.pipeline.plan_prompts import build_planner_prompt, check_plan_facts
@@ -103,6 +104,18 @@ def create_remix_plans(
         existing_formulas.update(anc_formulas)
 
     channel = channel_label(paths.db_file, eff_ws_id)
+    feedback = recent_feedback_hint(paths.db_file, eff_ws_id)
+    if fix_hint and fix_hint.strip() and feedback:
+        effective_fix_hint: str | None = (
+            f"{fix_hint.strip()} | Lý do người dùng từ chối gần đây: {feedback}"
+        )
+    elif fix_hint and fix_hint.strip():
+        effective_fix_hint = fix_hint.strip()
+    elif feedback:
+        effective_fix_hint = f"Lý do người dùng từ chối gần đây: {feedback}"
+    else:
+        effective_fix_hint = None
+
     writer = writer_provider or get_provider(paths, "writer")
     prompt = build_planner_prompt(
         shots=shots,
@@ -113,7 +126,7 @@ def create_remix_plans(
         target_duration_s=target_duration_s,
         formula=formula,
         preset_body=preset_body,
-        fix_hint=fix_hint,
+        fix_hint=effective_fix_hint,
         channel=channel,
     )
     batch = writer.generate_json(prompt, RemixPlansBatch)

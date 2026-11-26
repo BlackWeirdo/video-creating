@@ -97,7 +97,7 @@ CREATE TABLE asset_requests (
 
 **Test:** provider vision xác định trong tiến trình (class tự viết tuân `AIProvider`, như `_SuggestionBatchWriter` ở `tests/test_trend_editor_pipeline.py`) trả `same_product=False` → request bị rejected và có đúng 1 task sinh lại.
 
-## WP-0.6 Cổng kiểm định cứng + lý do từ chối có cấu trúc
+## WP-0.6 Cổng kiểm định cứng + lý do từ chối có cấu trúc ✅
 
 **Luật cứng** (module mới `src/videocreator/pipeline/qa_gates.py::evaluate_hard_gates(paths, video_id) -> list[str]`, trả danh sách vi phạm):
 1. `backdrop_only`: mọi shot trong `plan_json.shots` thuộc asset có `meta_json.studio_backdrop = true`.

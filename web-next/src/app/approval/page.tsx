@@ -5,11 +5,13 @@ import { CheckCheck, Share2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiFetch, useWorkspace } from "@/lib/api";
 import { useApiQuery } from "@/hooks/useApiQuery";
-import type {
+import {
   ApprovalVideo,
   ChannelAccount,
   PerfItem,
   PostItem,
+  REJECT_REASONS,
+  RejectReasonCode,
 } from "@/app/approval/types";
 import { ApprovalQueueGrid } from "@/app/approval/_components/ApprovalQueueGrid";
 import { ChannelsAndOAuthPanel } from "@/app/approval/_components/ChannelsAndOAuthPanel";
@@ -93,14 +95,23 @@ export default function ApprovalAndPublishingPage() {
     }
   };
 
-  const singleReject = async (id: number) => {
+  const singleReject = async (
+    id: number,
+    reasonCode: RejectReasonCode,
+    note: string
+  ) => {
     setErr("");
     try {
       await apiFetch(`/api/v1/approvals/${id}/reject`, {
         method: "POST",
-        body: JSON.stringify({ reason: "Cần chỉnh sửa lại" }),
+        body: JSON.stringify({
+          reason_code: reasonCode,
+          note: note.trim(),
+        }),
       });
-      const m = `Đã từ chối Video #${id}.`;
+      const reasonLabel =
+        REJECT_REASONS.find((r) => r.code === reasonCode)?.label || reasonCode;
+      const m = `Đã từ chối Video #${id} (${reasonLabel}).`;
       setMsg(m);
       toast.info(m);
       await load();

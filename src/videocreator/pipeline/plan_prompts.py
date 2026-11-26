@@ -184,7 +184,7 @@ def build_planner_prompt(
         extra_blocks += f"\nGÓI CHỈ DẪN THƯƠNG HIỆU (PRESET):\n{preset_body}\n"
     if fix_hint:
         extra_blocks += (
-            f"\nLẦN DỰNG TRƯỚC BỊ CHẤM THẤP VÌ: {fix_hint[:400]}\n"
+            f"\nLẦN DỰNG TRƯỚC BỊ CHẤM THẤP VÌ: {fix_hint[:600]}\n"
             "Hãy sửa đúng điểm này trong kịch bản mới.\n"
         )
 

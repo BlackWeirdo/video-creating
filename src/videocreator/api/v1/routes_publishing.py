@@ -32,6 +32,8 @@ class ApproveBody(BaseModel):
 
 
 class RejectBody(BaseModel):
+    reason_code: str | None = None
+    note: str = ""
     reason: str = ""
 
 
@@ -149,12 +151,21 @@ def api_v1_reject_video(
             video_id,
             by="api",
             reason=body.reason if body else None,
+            reason_code=body.reason_code if body else None,
+            note=body.note if (body and body.note) else None,
         )
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except InvalidTransitionError as exc:
+    except (InvalidTransitionError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return JSONResponse({"won": won, "video_id": video_id})
+    saved = query_one(paths.db_file, "SELECT reject_reason FROM videos WHERE id = ?", (video_id,))
+    return JSONResponse(
+        {
+            "won": won,
+            "video_id": video_id,
+            "reject_reason": (saved or {}).get("reject_reason"),
+        }
+    )
 
 
 @router.post("/approvals/bulk-approve")
