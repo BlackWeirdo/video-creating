@@ -883,7 +883,30 @@ def on_muse_task_finished(
                         detail=f"shot={shot_id} attempt={attempts} reason={reason[:160]}",
                     )
                 if attempts < MAX_FIDELITY_ATTEMPTS:
-                    retry_tid = _enqueue_fidelity_retry_task(paths, req_row, task_row, reason)
+                    try:
+                        retry_tid = _enqueue_fidelity_retry_task(paths, req_row, task_row, reason)
+                    except Exception as exc:
+                        retry_tid = None
+                        combined_err = f"{reason[:280]} | retry_failed: {str(exc)[:200]}"[:500]
+                        logger.error(
+                            "Failed to enqueue fidelity retry task for request #%d (shot #%d): %s",
+                            req_id,
+                            shot_id,
+                            exc,
+                        )
+                        with get_conn(paths.db_file) as conn:
+                            conn.execute(
+                                "UPDATE asset_requests SET status = 'rejected', error = ? WHERE id = ?",
+                                (combined_err, req_id),
+                            )
+                            record_audit(
+                                conn,
+                                actor="fidelity_check",
+                                action="asset_resolver.fidelity_retry_failed",
+                                object_type="asset_request",
+                                object_id=req_id,
+                                detail=f"shot={shot_id} err={str(exc)[:160]}",
+                            )
                     if retry_tid is not None:
                         return
                 _finalize_suggestion_assets_into_plan(paths, suggestion_id)

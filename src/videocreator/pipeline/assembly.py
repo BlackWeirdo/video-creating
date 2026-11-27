@@ -115,7 +115,9 @@ def ensure_full_ai_canvas_shot(paths: AppPaths, workspace_id: int, aspect_ratio:
         SELECT s.id, a.path
         FROM shots s
         JOIN assets a ON s.asset_id = a.id
-        WHERE a.workspace_id = ? AND a.kind = 'broll'
+        WHERE a.workspace_id = ?
+          AND a.kind = 'broll'
+          AND COALESCE(json_extract(a.meta_json, '$.fidelity_rejected'), 0) != 1
         ORDER BY s.id ASC LIMIT 1
         """,
         (int(workspace_id),),

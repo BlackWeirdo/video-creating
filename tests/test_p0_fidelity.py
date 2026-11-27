@@ -713,3 +713,121 @@ def test_create_muse_task_error_marks_single_beat_failed_without_orphaning_or_bl
     assert query_all(paths.db_file, "SELECT * FROM jobs WHERE kind = 'plan' AND ref_id = -1002") == []
 
 
+def test_fidelity_retry_enqueue_failure_keeps_rejected_and_enqueues_plan_without_stalling(
+    tmp_path: Path,
+) -> None:
+    app = create_app(data_dir=tmp_path / "data_f8_retry_err", start_worker=False)
+    paths = app.state.paths
+
+    with FakeMuseGatewayServer(tmp_path) as gw:
+        cfg = load_settings(paths.config_file)
+        cfg.muse_gateway.enabled = True
+        cfg.muse_gateway.base_url = gw.base_url
+        cfg.muse_gateway.use_webhook = False
+        cfg.ai.routes.writer = []
+        save_settings(paths.config_file, cfg)
+
+        ws_id = create_workspace(
+            paths.db_file,
+            name="Gốm Men Rạn",
+            slug="gom-men-ran",
+            content_policy="full_ai",
+        )
+        prod_id = create_product(
+            paths.db_file,
+            name="Chén Trà Men Rạn Cổ",
+            material="Gốm men rạn",
+            workspace_id=ws_id,
+        )
+        add_product_image(
+            paths,
+            prod_id,
+            temp_file=_make_sample_png(tmp_path / "cup_f8.png"),
+            original_filename="chen_tra_men_ran.png",
+        )
+
+        with get_conn(paths.db_file) as conn:
+            conn.execute(
+                """
+                INSERT INTO trend_items (id, workspace_id, source, external_id, url, published_at, analysis_json, analysis_status)
+                VALUES (63, ?, 'tiktok', 'tt_63', 'https://tiktok.com/63', '2026-11-26T00:00:00Z',
+                        '{"hook":"Cận cảnh đường rạn men cổ","structure":[{"duration_s":5.0,"role":"hook","what":"Xoay nhẹ chén trà men rạn"}]}', 'done')
+                """,
+                (ws_id,),
+            )
+            conn.execute(
+                """
+                INSERT INTO suggestions (id, workspace_id, trend_item_id, text, formula_json, status)
+                VALUES (1003, ?, 63, 'Đề xuất Chén Trà Men Rạn Cổ', '{"formula":"hook-first"}', 'accepted')
+                """,
+                (ws_id,),
+            )
+
+        assert request_assets(paths, 1003) == 1
+
+        # Block ONLY the fidelity retry task (`prompt` contains "Product fidelity correction")
+        with get_conn(paths.db_file) as conn:
+            conn.execute(
+                """
+                CREATE TRIGGER abort_fidelity_retry_insert
+                BEFORE INSERT ON muse_tasks
+                WHEN instr(NEW.prompt, 'Product fidelity correction') > 0
+                BEGIN
+                    SELECT RAISE(ABORT, 'simulated retry muse_task insert failure');
+                END;
+                """
+            )
+
+        reject_vision = _DeterministicFidelityVision(
+            [
+                {
+                    "same_product": False,
+                    "confidence": 0.90,
+                    "reason": "AI sinh ly sứ trắng trơn không có vết men rạn",
+                }
+            ]
+        )
+        with bind_fidelity_vision_provider(reject_vision):
+            assert run_muse_dispatcher_tick(paths)["submitted_now"] == 1
+            tick_done = run_muse_dispatcher_tick(paths)
+            assert tick_done["completed_now"] == 1
+            assert tick_done["submitted_now"] == 0
+
+        req_row = query_one(
+            paths.db_file,
+            "SELECT * FROM asset_requests WHERE suggestion_id = 1003 AND beat_idx = 0",
+        )
+        assert req_row is not None
+        assert req_row["status"] == "rejected"
+        assert int(req_row["attempts"]) == 1
+        err_text = str(req_row["error"] or "")
+        assert "AI sinh ly sứ trắng trơn" in err_text
+        assert "retry_failed:" in err_text
+        assert "simulated retry muse_task insert failure" in err_text
+
+        rejected_shot_id = int(req_row["shot_id"])
+        s_asset = query_one(
+            paths.db_file,
+            "SELECT a.meta_json FROM shots s JOIN assets a ON s.asset_id = a.id WHERE s.id = ?",
+            (rejected_shot_id,),
+        )
+        assert s_asset is not None
+        assert json.loads(s_asset["meta_json"]).get("fidelity_rejected") is True
+
+        # Only the 1 initial muse_task exists
+        tasks = query_all(
+            paths.db_file,
+            "SELECT id FROM muse_tasks WHERE purpose = 'asset_resolver' AND ref_id = 1003",
+        )
+        assert len(tasks) == 1
+
+        # Suggestion is NOT stuck: `plan` job was enqueued and excludes `rejected_shot_id`
+        plan_jobs = query_all(
+            paths.db_file, "SELECT * FROM jobs WHERE kind = 'plan' AND ref_id = -1003"
+        )
+        assert len(plan_jobs) == 1
+        saved_req = json.loads((paths.work_dir / "plan_req_-1003.json").read_text(encoding="utf-8"))[0]
+        assert rejected_shot_id not in saved_req["formula"]["recommended_shot_ids"]
+
+
+

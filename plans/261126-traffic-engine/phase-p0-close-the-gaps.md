@@ -94,7 +94,7 @@ CREATE TABLE asset_requests (
   - Trích 2 khung hình từ shot bằng `pipeline/quality_frames.py::extract_score_frames`.
   - Gọi vai `vision` với ảnh sản phẩm chuẩn hóa JPEG + 2 khung hình, schema `FidelityVerdict {same_product: bool, confidence: float, reason: str}`.
   - Đạt khi `same_product and confidence >= 0.7`. Chỉ chạy khi request có `product_id`.
-- **Khi không đạt:** đặt `asset_requests.status = 'rejected'`, `shots.quality = 1`, `has_product = 0`, đánh dấu vĩnh viễn trên asset của shot `assets.meta_json.fidelity_rejected = true` (qua `json_set`), và thử sinh lại **tối đa 1 lần** (`attempts = 2`) với prompt bổ sung lý do sai lệch. `plan_store.load_source_shots` (cả 3 câu `SELECT` chế độ thư viện) và `_existing_usable_shot_ids` loại bỏ mọi shot có `fidelity_rejected = true` để planner không bao giờ chọn lại cảnh hỏng kể cả khi lần sinh thứ 2 ghi đè `asset_requests.shot_id`.
+- **Khi không đạt:** đặt `asset_requests.status = 'rejected'`, `shots.quality = 1`, `has_product = 0`, đánh dấu vĩnh viễn trên asset của shot `assets.meta_json.fidelity_rejected = true` (qua `json_set`), và thử sinh lại **tối đa 1 lần** (`attempts = 2`) với prompt bổ sung lý do sai lệch (nếu bước tạo task sinh lại gặp lỗi thì giữ nguyên `rejected`, nối lý do `| retry_failed: ...` vào `error` và vẫn hoàn tất đưa đề xuất vào `plan`). `plan_store.load_source_shots` (cả 3 câu `SELECT` chế độ thư viện) và `_existing_usable_shot_ids` loại bỏ mọi shot có `fidelity_rejected = true` để planner không bao giờ chọn lại cảnh hỏng kể cả khi lần sinh thứ 2 ghi đè `asset_requests.shot_id`.
 - **Khi không kiểm được fidelity** (`check_product_fidelity` ném lỗi `BudgetExceeded`, `QuotaWaitRequested`, lỗi FFmpeg, sản phẩm bị xoá…): `on_muse_task_finished` bắt ngoại lệ, giữ cảnh ở `status = 'ready'` với `error = 'fidelity_unchecked: ...'` (`FIDELITY_UNCHECKED_PREFIX`), **không** gán `has_product = 1`, ghi `audit_log` và vẫn hoàn tất đưa vào `plan` để không bao giờ kẹt ở `generating` (cổng cứng `fidelity_unchecked` sẽ chặn tự duyệt để người dùng duyệt tay).
 
 **Nghiệm thu / test (`tests/test_p0_fidelity.py`):** kiểm tra ngưỡng `0.7`; cảnh bị loại được gắn `fidelity_rejected = true`, bị loại khỏi `load_source_shots` và sinh lại đúng 1 lần; lỗi `BudgetExceeded` tạo trạng thái `fidelity_unchecked:` chặn tự duyệt; lỗi tạo `create_muse_task` ở một nhịp đánh dấu `failed` không làm kẹt nhịp khác.
@@ -132,6 +132,6 @@ CREATE TABLE asset_requests (
 1. WP-0.1 → WP-0.2 → WP-0.3 (độc lập, nhỏ)
 2. WP-0.6 (cần trước khi bật tự duyệt)
 3. WP-0.4 → WP-0.5
-4. Vòng rà soát & hoàn thiện F1 → F7
+4. Vòng rà soát & hoàn thiện F1 → F8
 
 P0 xong khi: full test pass; trên máy thật, một đề xuất ở workspace `full_ai` có ảnh sản phẩm → video có ≥ 2 cảnh Muse, không phải nền Studio, hiện ở `/approval` với `hard_gates` rỗng; 7 phân tích lỗi cũ chạy lại được bằng nút retry.
