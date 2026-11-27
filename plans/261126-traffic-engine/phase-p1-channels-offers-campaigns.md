@@ -6,26 +6,33 @@ Mục tiêu: người dùng tạo **một Campaign** (chọn kênh + offer, ho�
 
 ---
 
-## WP-1.1 Hồ sơ kênh (`channel_profiles`)
+## WP-1.0 `watch_items` duy nhất theo workspace ✅
+
+Migration `038_watch_items_per_workspace.sql`:
+- Dựng lại `watch_items` với `UNIQUE (workspace_id, source, kind, value)`, giữ nguyên `id` và dữ liệu cũ, tạo lại `idx_watch_items_workspace_id`.
+- Cập nhật `ON CONFLICT(workspace_id, source, kind, value) DO UPDATE SET enabled = 1` tại `api/v1/routes_trends_v1.py` và `api/routes_watchlist.py` (không ghi đè `workspace_id` chéo kênh).
+- Test: `tests/test_p1_watch_items_per_workspace.py`.
+
+## WP-1.1 Hồ sơ kênh (`channel_profiles`) ✅
 
 Migration `039_channel_profiles_and_offers.sql`:
 ```sql
 CREATE TABLE channel_profiles (
     workspace_id INTEGER PRIMARY KEY,
     stage TEXT NOT NULL DEFAULT 'launch' CHECK (stage IN ('launch', 'growth', 'monetize')),
-    persona_json TEXT NOT NULL DEFAULT '{}',   -- voice, audience, visual_style, do/don't, presenter_character_id
-    goal_mix_json TEXT NOT NULL DEFAULT '{}',  -- {"launch":{"growth":95,"promo":5},"growth":{...},"monetize":{...}}
-    stage_rules_json TEXT NOT NULL DEFAULT '{}', -- ngưỡng chuyển giai đoạn, vd {"growth":{"min_posts":30},"monetize":{"min_followers":1000}}
+    stage_suggestion TEXT NOT NULL DEFAULT '' CHECK (stage_suggestion IN ('', 'launch', 'growth', 'monetize')),
+    persona_json TEXT NOT NULL DEFAULT '{}',   -- voice, audience, visual_style, do, dont (D6; bỏ presenter_character_id)
+    goal_mix_json TEXT NOT NULL DEFAULT '{}',  -- mặc định D4: launch 95/5, growth 80/20, monetize 60/40
+    stage_rules_json TEXT NOT NULL DEFAULT '{}', -- P1 chỉ hỗ trợ min_posts theo D5, vd {"growth":{"min_posts":30}}
     daily_post_cap INTEGER NOT NULL DEFAULT 3,
     updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 ```
-- `src/videocreator/channels.py`: `get_channel_profile`, `update_channel_profile`, `current_mix(db, ws) -> {"growth": int, "promo": int}`, `evaluate_stage_transition(db, ws)` (chạy hằng ngày; chỉ **đề xuất** chuyển giai đoạn, người dùng xác nhận).
-- `channel_label` (`workspaces.py`) nhận thêm persona tóm tắt khi có (giữ chữ ký cũ, thêm hàm `channel_brief(db, ws) -> str` cho prompt dài).
-- API `GET/PUT /api/v1/workspaces/{id}/channel-profile`. UI: tab "Hồ sơ kênh" trong `/settings` → Workspaces.
-- Test: mix mặc định theo giai đoạn, cập nhật hợp lệ/không hợp lệ (tổng ≠ 100 bị từ chối).
+- `src/videocreator/channels.py`: `get_channel_profile`, `update_channel_profile`, `current_mix(db, ws) -> {"growth": int, "promo": int}`, `evaluate_stage_transition(db, ws)` (chạy hằng đêm trong `scheduler._tick_nightly_backup` với `try/except` riêng; chỉ ghi `stage_suggestion`), `confirm_stage_suggestion`, `channel_brief(db, ws) -> str` (giữ nguyên chữ ký `channel_label`, dùng `channel_brief` ở `make_suggestions` và `build_planner_prompt`).
+- API `GET/PUT /api/v1/workspaces/{id}/channel-profile`, `POST /api/v1/workspaces/{id}/channel-profile/confirm-stage`. UI: tab "Hồ sơ kênh" trong `/settings` (D17).
+- Test: `tests/test_p1_channel_profiles.py`.
 
-## WP-1.2 Offer (sản phẩm của tôi / affiliate)
+## WP-1.2 Offer (sản phẩm của tôi / affiliate) ✅
 
 Cùng migration `039`:
 ```sql
@@ -44,9 +51,11 @@ CREATE TABLE offers (
     last_checked_at TEXT,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
+CREATE INDEX idx_offers_workspace ON offers(workspace_id, status);
 ```
-- `src/videocreator/offers.py`: CRUD; tạo offer luôn tạo/gắn một hàng `products` (cùng workspace) để planner, `validate_video_policy_for_approval` và fact-check dùng lại nguyên trạng.
-- API `/api/v1/offers` (list/create/patch/delete). UI trang `/offers`.
+- `src/videocreator/offers.py`: CRUD; tạo offer luôn tạo/gắn một hàng `products` (cùng workspace, trong 1 transaction qua `products.insert_product_in_tx`) để planner, `validate_video_policy_for_approval` và fact-check dùng lại nguyên trạng; `delete_offer` chuyển `expired` khi có tham chiếu hoặc xóa hàng `offers` và giữ nguyên `products`.
+- API `/api/v1/offers` (`routes_offers_v1.py`: list/get/create/patch/delete). UI trang `/offers` dùng chung `ProductImagesControl` với `/products`, gắn mục nav ở nhóm "Nguồn & Tài nguyên".
+- Test: `tests/test_p1_offers.py`.
 
 ## WP-1.3 Nhập offer từ link
 

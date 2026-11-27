@@ -2604,6 +2604,46 @@
     "methods": [
       "GET"
     ],
+    "path": "/api/v1/offers",
+    "module": "videocreator.api.v1.routes_offers_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/offers",
+    "module": "videocreator.api.v1.routes_offers_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/v1/offers/{offer_id}",
+    "module": "videocreator.api.v1.routes_offers_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "PATCH"
+    ],
+    "path": "/api/v1/offers/{offer_id}",
+    "module": "videocreator.api.v1.routes_offers_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "DELETE"
+    ],
+    "path": "/api/v1/offers/{offer_id}",
+    "module": "videocreator.api.v1.routes_offers_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "GET"
+    ],
     "path": "/freecut/{subpath:path}",
     "module": "videocreator.api.mounts.freecut_bridge"
   },

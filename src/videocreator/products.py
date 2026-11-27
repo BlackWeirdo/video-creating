@@ -85,6 +85,80 @@ def get_product(db_file: Path, product_id: int) -> dict[str, Any] | None:
     return _parse_product_row(row) if row else None
 
 
+def insert_product_in_tx(
+    conn: Any,
+    *,
+    workspace_id: int = DEFAULT_WORKSPACE_ID,
+    name: str,
+    material: str = "",
+    facts: dict[str, Any] | None = None,
+    actor: str = "ui",
+) -> int:
+    """Inserts a `products` row + audit entry using an caller-owned write connection."""
+    clean_name = name.strip()
+    if not clean_name:
+        raise ValueError("Product name is required")
+    clean_facts = {
+        str(k): str(v).strip()
+        for k, v in (facts or {}).items()
+        if v is not None and str(v).strip()
+    }
+    facts_json = json.dumps(clean_facts, ensure_ascii=False)
+    cur = conn.execute(
+        "INSERT INTO products (workspace_id, name, material, facts_json) VALUES (?, ?, ?, ?)",
+        (int(workspace_id), clean_name, material.strip(), facts_json),
+    )
+    new_id = int(cur.lastrowid or 0)
+    record_audit(
+        conn,
+        actor=actor,
+        action="product.created",
+        object_type="product",
+        object_id=new_id,
+        detail=clean_name,
+    )
+    return new_id
+
+
+def update_product_in_tx(
+    conn: Any,
+    product_id: int,
+    *,
+    name: str,
+    material: str = "",
+    facts: dict[str, Any] | None = None,
+    actor: str = "ui",
+) -> None:
+    """Updates a `products` row + audit entry using a caller-owned write connection."""
+    clean_name = name.strip()
+    if not clean_name:
+        raise ValueError("Product name is required")
+    clean_facts = {
+        str(k): str(v).strip()
+        for k, v in (facts or {}).items()
+        if v is not None and str(v).strip()
+    }
+    facts_json = json.dumps(clean_facts, ensure_ascii=False)
+    cur = conn.execute(
+        """
+        UPDATE products
+        SET name = ?, material = ?, facts_json = ?, hidden = 0
+        WHERE id = ?
+        """,
+        (clean_name, material.strip(), facts_json, int(product_id)),
+    )
+    if cur.rowcount == 0:
+        raise LookupError(f"Product {product_id} not found")
+    record_audit(
+        conn,
+        actor=actor,
+        action="product.updated",
+        object_type="product",
+        object_id=int(product_id),
+        detail=clean_name,
+    )
+
+
 def create_product(
     db_file: Path,
     *,
@@ -98,27 +172,15 @@ def create_product(
     clean_name = name.strip()
     if not clean_name:
         raise ValueError("Product name is required")
-    clean_facts = {
-        str(k): str(v).strip()
-        for k, v in (facts or {}).items()
-        if v is not None and str(v).strip()
-    }
-    facts_json = json.dumps(clean_facts, ensure_ascii=False)
     with get_conn(db_file) as conn:
-        cur = conn.execute(
-            "INSERT INTO products (workspace_id, name, material, facts_json) VALUES (?, ?, ?, ?)",
-            (int(workspace_id), clean_name, material.strip(), facts_json),
-        )
-        new_id = int(cur.lastrowid or 0)
-        record_audit(
+        return insert_product_in_tx(
             conn,
+            workspace_id=int(workspace_id),
+            name=clean_name,
+            material=material,
+            facts=facts,
             actor=actor,
-            action="product.created",
-            object_type="product",
-            object_id=new_id,
-            detail=clean_name,
         )
-    return new_id
 
 
 def update_product(
@@ -133,30 +195,14 @@ def update_product(
     clean_name = name.strip()
     if not clean_name:
         raise ValueError("Product name is required")
-    clean_facts = {
-        str(k): str(v).strip()
-        for k, v in (facts or {}).items()
-        if v is not None and str(v).strip()
-    }
-    facts_json = json.dumps(clean_facts, ensure_ascii=False)
     with get_conn(db_file) as conn:
-        cur = conn.execute(
-            """
-            UPDATE products
-            SET name = ?, material = ?, facts_json = ?, hidden = 0
-            WHERE id = ?
-            """,
-            (clean_name, material.strip(), facts_json, product_id),
-        )
-        if cur.rowcount == 0:
-            raise LookupError(f"Product {product_id} not found")
-        record_audit(
+        update_product_in_tx(
             conn,
+            product_id,
+            name=clean_name,
+            material=material,
+            facts=facts,
             actor=actor,
-            action="product.updated",
-            object_type="product",
-            object_id=product_id,
-            detail=clean_name,
         )
 
 

@@ -18,6 +18,7 @@ import {
   Scissors,
   Settings,
   Sparkles,
+  Tag,
   UserCheck,
   Workflow,
 } from "lucide-react";
@@ -103,6 +104,14 @@ export const NAV_CLUSTERS: NavClusterConfig[] = [
         clusterId: "source",
         clusterLabel: "Nguồn & Tài nguyên",
         keywords: "san pham product du kien usp gia ban",
+      },
+      {
+        href: "/offers",
+        label: "Offer & Liên kết bán",
+        icon: Tag,
+        clusterId: "source",
+        clusterLabel: "Nguồn & Tài nguyên",
+        keywords: "offer affiliate san pham hoa hong shopee tiktok shop link ban",
       },
       {
         href: "/footage",

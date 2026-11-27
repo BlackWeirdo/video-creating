@@ -218,6 +218,52 @@ export const SOURCE_AND_PRODUCE_GUIDES: PageGuide[] = [
     keywords: "xu huong trend quet tiktok youtube google trends apify cong thuc hook",
   },
   {
+    route: "/offers",
+    title: "Offer & Liên kết Khai thác Doanh thu",
+    clusterId: "source",
+    clusterLabel: "Nguồn & Tài nguyên",
+    allowedPolicies: ["strict_footage", "hybrid_remix", "full_ai"],
+    purpose:
+      "Quản lý tập trung các Offer bán hàng tự kinh doanh (Own) hoặc tiếp thị liên kết (Affiliate), gắn liền một-một với hồ sơ Sản phẩm & ảnh tham chiếu để AI viết kịch bản đúng thông số thật.",
+    doBefore: [
+      {
+        label: "Hồ sơ kênh (/settings?tab=channel)",
+        href: "/settings?tab=channel",
+        reason: "Thiết lập giai đoạn kênh và tỷ lệ Growth/Promo trước khi chạy chiến dịch gắn Offer.",
+      },
+    ],
+    prerequisites: [
+      "Nếu tạo Offer Affiliate, cần chuẩn bị sẵn đường dẫn tiếp thị hợp lệ bắt đầu bằng http:// hoặc https://.",
+    ],
+    steps: [
+      {
+        title: "Chọn loại Offer (Sản phẩm của tôi hoặc Affiliate) và điền thông tin",
+        detail:
+          "Nhập tên Offer, giá bán, tỷ lệ hoa hồng dự kiến, điểm mạnh nổi bật (USP), nỗi đau khách hàng và lời kêu gọi hành động (CTA).",
+        buttonLabel: "Tạo Offer",
+      },
+      {
+        title: "Tải lên tối đa 8 ảnh sản phẩm tham chiếu",
+        detail:
+          "Kéo thả ảnh thật của mặt hàng ngay lúc tạo hoặc bổ sung trực tiếp trên thẻ Offer để đồng bộ sang hồ sơ Sản phẩm gốc.",
+        buttonLabel: "Tải ảnh lên",
+      },
+    ],
+    outputWhere:
+      "Lưu Offer vào danh sách của Workspace hiện tại và tự động tạo/đồng bộ hồ sơ tại trang Sản phẩm & Dữ kiện (/products).",
+    doAfter: [
+      { label: "Sản phẩm & Dữ kiện", href: "/products" },
+      { label: "Xu hướng & Công thức", href: "/trends" },
+    ],
+    commonErrors: [
+      {
+        problem: "Không lưu được Offer Affiliate do lỗi đường dẫn",
+        fix: "Offer loại Affiliate bắt buộc phải điền Link Affiliate đầy đủ bắt đầu bằng http:// hoặc https://.",
+      },
+    ],
+    keywords: "offer affiliate tiep thi lien ket hoa hong shopee tiktok shop usp san pham",
+  },
+  {
     route: "/products",
     title: "Sản phẩm & Dữ kiện Chuẩn xác",
     clusterId: "source",

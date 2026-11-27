@@ -263,7 +263,7 @@ export function ChannelProfileTab({ onMessage, onError }: ChannelProfileTabProps
             <Badge tone="cluster">Ngách: {activeWorkspace.niche}</Badge>
           )}
         </div>
-        <Badge tone="accent">{STAGE_LABELS[stage]}</Badge>
+        <Badge tone="emerald">{STAGE_LABELS[stage]}</Badge>
       </div>
 
       {stageSuggestion && (
@@ -323,7 +323,7 @@ export function ChannelProfileTab({ onMessage, onError }: ChannelProfileTabProps
                   <span className="text-[13.5px] font-bold text-[var(--text-primary)]">
                     {opt.label}
                   </span>
-                  <Badge tone={active ? "accent" : "neutral"} className="tabular-nums">
+                  <Badge tone={active ? "emerald" : "neutral"} className="tabular-nums">
                     {mix.growth}/{mix.promo}
                   </Badge>
                 </div>
