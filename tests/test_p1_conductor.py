@@ -684,3 +684,29 @@ def test_auto_scan_and_post_scan_skip_make_suggestions_when_campaign_active(
     )
     assert "1 đề xuất mới" in summary_paused
     assert len(query_all(paths.db_file, "SELECT id FROM suggestions WHERE workspace_id = ?", (ws_id,))) == 2
+
+
+def test_conductor_tick_lock_returns_409_when_busy_and_200_after_release(
+    tmp_path: Path,
+) -> None:
+    import videocreator.campaigns.conductor as conductor_mod
+
+    app = create_app(data_dir=tmp_path / "data_lock", start_worker=False)
+    paths = app.state.paths
+    ws_id = create_workspace(paths.db_file, name="Kênh Khóa Tick", niche="Gốm")
+    camp = create_campaign(paths.db_file, ws_id, name="Chiến dịch Khóa", daily_target=2)
+
+    with TestClient(app) as client:
+        acquired = conductor_mod._TICK_LOCK.acquire(blocking=False)
+        assert acquired is True
+        try:
+            busy_res = client.post(f"/api/v1/campaigns/{camp['id']}/tick")
+            assert busy_res.status_code == 409
+            assert "đang chạy" in busy_res.json()["detail"].lower()
+            assert list_campaign_items(paths.db_file, camp["id"]) == []
+        finally:
+            conductor_mod._TICK_LOCK.release()
+
+        ok_res = client.post(f"/api/v1/campaigns/{camp['id']}/tick")
+        assert ok_res.status_code == 200
+        assert ok_res.json()["campaign_id"] == camp["id"]

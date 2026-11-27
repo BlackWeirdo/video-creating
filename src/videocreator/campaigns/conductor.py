@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -26,6 +27,11 @@ logger = logging.getLogger("videocreator.campaigns.conductor")
 
 RETRY_BACKOFF_HOURS: tuple[int, ...] = (1, 6, 24)
 MAX_AUTO_RETRIES = 3
+_TICK_LOCK = threading.Lock()
+
+
+class ConductorBusy(RuntimeError):
+    """Raised when another `run_conductor_tick` invocation is already in progress."""
 
 
 def derive_stage(
@@ -129,6 +135,26 @@ def run_conductor_tick(
     campaign_id: int | None = None,
 ) -> dict[str, int]:
     """Observes non-terminal `content_items`, advances `idea` items within budget, and replenishes `active` campaigns."""
+    if not _TICK_LOCK.acquire(blocking=False):
+        raise ConductorBusy("Conductor đang chạy một lượt khác; hãy thử lại sau ít giây.")
+    try:
+        return _run_conductor_tick_locked(
+            paths,
+            now_dt=now_dt,
+            writer_provider=writer_provider,
+            campaign_id=campaign_id,
+        )
+    finally:
+        _TICK_LOCK.release()
+
+
+def _run_conductor_tick_locked(
+    paths: AppPaths,
+    *,
+    now_dt: datetime | None = None,
+    writer_provider: AIProvider | None = None,
+    campaign_id: int | None = None,
+) -> dict[str, int]:
     if campaign_id is not None:
         camp_exists = query_one(
             paths.db_file, "SELECT id FROM campaigns WHERE id = ?", (int(campaign_id),)

@@ -276,10 +276,12 @@ class AppScheduler:
             logger.error("Error in muse_dispatcher_tick: %s", exc)
 
     async def _tick_conductor(self) -> None:
-        try:
-            from videocreator.campaigns.conductor import run_conductor_tick
+        from videocreator.campaigns.conductor import ConductorBusy, run_conductor_tick
 
+        try:
             await asyncio.to_thread(run_conductor_tick, self.paths)
+        except ConductorBusy as exc:
+            logger.info("Skipped scheduled conductor_tick: %s", exc)
         except Exception as exc:
             logger.error("Error in conductor_tick: %s", exc)
 
