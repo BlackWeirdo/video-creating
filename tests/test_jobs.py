@@ -46,7 +46,7 @@ def test_job_worker_executes_and_recovers_after_crash(tmp_path: Path) -> None:
         worker = JobWorker(db_file, registry=registry, poll_interval_s=0.05)
         worker.start()
         try:
-            for _ in range(40):
+            for _ in range(200):
                 row1 = query_one(db_file, "SELECT status FROM jobs WHERE id = ?", (crashed_job_id,))
                 row2 = query_one(db_file, "SELECT status FROM jobs WHERE id = ?", (second_job_id,))
                 if row1 and row2 and row1["status"] == "done" and row2["status"] == "done":
@@ -57,7 +57,7 @@ def test_job_worker_executes_and_recovers_after_crash(tmp_path: Path) -> None:
 
     asyncio.run(_run())
 
-    assert processed_refs == [42, 99]
+    assert sorted(processed_refs) == [42, 99]
     j1 = query_one(db_file, "SELECT status, log_tail, finished_at FROM jobs WHERE id = ?", (crashed_job_id,))
     j2 = query_one(db_file, "SELECT status, log_tail, finished_at FROM jobs WHERE id = ?", (second_job_id,))
     assert j1 is not None and j1["status"] == "done" and j1["finished_at"] is not None

@@ -1,6 +1,7 @@
 """Real SQLite + FastAPI TestClient tests for WP-1.2 Offers CRUD and workspace isolation (no mocks)."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -180,3 +181,53 @@ def test_delete_unreferenced_offer_keeps_product_and_workspace_isolation(tmp_pat
         preserved_product = get_product(paths.db_file, prod_1_id)
         assert preserved_product is not None
         assert preserved_product["name"] == "Ấm Đun Siêu Tốc Inox 304"
+
+
+def test_patch_null_price_clears_stale_product_fact_unless_explicit_facts_given(
+    tmp_path: Path,
+) -> None:
+    app = create_app(data_dir=tmp_path / "data", start_worker=False)
+    paths = app.state.paths
+    ws_id = create_workspace(paths.db_file, name="Kênh Trà Thảo Mộc", niche="Trà")
+
+    with TestClient(app) as client:
+        created = client.post(
+            "/api/v1/offers",
+            json={
+                "workspace_id": ws_id,
+                "name": "Trà Hoa Cúc Đường Phèn",
+                "kind": "own",
+                "price": 150000,
+                "facts": {"notes": "Hộp 20 gói lọc"},
+            },
+        )
+        assert created.status_code == 201, created.text
+        offer = created.json()["offer"]
+        assert offer["price"] == 150000.0
+        assert offer["product"]["facts"]["price"] == "150.000 VND"
+        assert "price" in json.loads(offer["product"]["facts_json"])
+
+        # PATCH price=null without `facts` -> clears `offers.price` AND deletes `price` key from product `facts_json`
+        cleared = client.patch(
+            f"/api/v1/offers/{offer['id']}",
+            json={"price": None},
+        )
+        assert cleared.status_code == 200, cleared.text
+        cleared_offer = cleared.json()["offer"]
+        assert cleared_offer["price"] is None
+        raw_facts_after_clear = json.loads(cleared_offer["product"]["facts_json"])
+        assert "price" not in raw_facts_after_clear
+        assert raw_facts_after_clear.get("notes") == "Hộp 20 gói lọc"
+        assert cleared_offer["product"]["facts"]["price"] == ""
+
+        # PATCH price=null WITH explicit `facts` -> explicit `facts` wins
+        explicit = client.patch(
+            f"/api/v1/offers/{offer['id']}",
+            json={"price": None, "facts": {"price": "liên hệ"}},
+        )
+        assert explicit.status_code == 200, explicit.text
+        explicit_offer = explicit.json()["offer"]
+        assert explicit_offer["price"] is None
+        assert explicit_offer["product"]["facts"]["price"] == "liên hệ"
+        assert json.loads(explicit_offer["product"]["facts_json"])["price"] == "liên hệ"
+

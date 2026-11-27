@@ -455,8 +455,11 @@ def update_offer(
             raise ValueError("Trường 'facts' phải là object JSON.")
         prod_facts = dict(patch["facts"])
         product_dirty = True
-    elif "price" in patch and price is not None:
-        prod_facts["price"] = _format_price_fact(price, currency)
+    elif "price" in patch and "facts" not in patch:
+        if price is not None:
+            prod_facts["price"] = _format_price_fact(price, currency)
+        else:
+            prod_facts.pop("price", None)
         product_dirty = True
 
     profile_json = json.dumps(profile, ensure_ascii=False)
