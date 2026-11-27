@@ -114,23 +114,22 @@ def add_pasted_link(
 def suggest_after_analysis(
     paths: AppPaths, trend_item_id: int, *, pinned: bool, writer_provider: Any = None
 ) -> list[int]:
-    """Suggestions once an analysis ends (`FR-TRD-07`).
-
-    A pasted (pinned) video gets its own suggestion at once. Scanned videos are suggested once per
-    batch, when no other analysis is waiting, so the 3 daily suggestions go to the best-scored
-    videos instead of the ones that happened to finish first."""
+    """Suggestions once an analysis ends (`FR-TRD-07`, skipped for workspaces with an active campaign per D10)."""
+    from videocreator.campaigns.crud import has_active_campaign
     from videocreator.trends.suggest import make_suggestions
 
     made: list[int] = []
     if pinned:
         item_ws = query_one(paths.db_file, "SELECT workspace_id FROM trend_items WHERE id = ?", (trend_item_id,))
-        made += make_suggestions(
-            paths,
-            trend_item_ids=[trend_item_id],
-            max_suggestions=1,
-            writer_provider=writer_provider,
-            workspace_id=int((item_ws or {}).get("workspace_id") or 1),
-        )
+        pinned_ws_id = int((item_ws or {}).get("workspace_id") or 1)
+        if not has_active_campaign(paths.db_file, pinned_ws_id):
+            made += make_suggestions(
+                paths,
+                trend_item_ids=[trend_item_id],
+                max_suggestions=1,
+                writer_provider=writer_provider,
+                workspace_id=pinned_ws_id,
+            )
     # Whichever analysis ends last (scanned or pasted) closes the batch, so scanned videos are
     # never left without suggestions because a pasted link happened to finish after them.
     # Each channel is suggested on its own, against its own shot library and daily cap.
@@ -145,7 +144,10 @@ def suggest_after_analysis(
             """,
         )
         for ws_row in ws_rows:
-            made += make_suggestions(paths, writer_provider=writer_provider, workspace_id=int(ws_row["ws_id"]))
+            scan_ws_id = int(ws_row["ws_id"])
+            if has_active_campaign(paths.db_file, scan_ws_id):
+                continue
+            made += make_suggestions(paths, writer_provider=writer_provider, workspace_id=scan_ws_id)
     return made
 
 

@@ -1,0 +1,391 @@
+"""CRUD and validation for `campaigns` and `content_items` (WP-1.9, D3, D7)."""
+from __future__ import annotations
+
+import json
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+from videocreator.db import get_conn, query_all, query_one, record_audit
+from videocreator.jsonutil import loads_or
+from videocreator.offers import get_offer
+from videocreator.pipeline.asset_resolver import summarize_asset_requests_by_suggestion
+from videocreator.workspaces import require_workspace
+
+VALID_CAMPAIGN_STATUSES: tuple[str, ...] = ("active", "paused", "ended")
+VALID_CONTENT_STAGES: tuple[str, ...] = (
+    "idea",
+    "accepted",
+    "assets",
+    "scripting",
+    "rendering",
+    "qa",
+    "ready",
+    "scheduled",
+    "posted",
+    "failed",
+    "dropped",
+)
+TERMINAL_CONTENT_STAGES: tuple[str, ...] = ("posted", "failed", "dropped")
+VALID_BUDGET_KEYS: tuple[str, ...] = ("muse_tasks_per_day", "renders_per_day")
+
+
+def _validate_daily_target(val: Any) -> int:
+    if isinstance(val, bool) or not isinstance(val, int) or val < 1 or val > 20:
+        raise ValueError("daily_target phải là số nguyên từ 1 đến 20.")
+    return int(val)
+
+
+def _validate_autonomy_level(val: Any) -> int:
+    # D7: column supports (1, 2, 3), but P1 API only accepts level 1.
+    if isinstance(val, bool) or not isinstance(val, int) or int(val) != 1:
+        raise ValueError("Ở bản P1, mức tự động (autonomy_level) chỉ nhận giá trị 1 (luôn chờ duyệt).")
+    return 1
+
+
+def _validate_budgets(raw: Any) -> dict[str, int]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise ValueError("budgets phải là đối tượng JSON.")
+    unknown = set(raw.keys()) - set(VALID_BUDGET_KEYS)
+    if unknown:
+        raise ValueError(
+            f"Khóa ngân sách không hợp lệ: {sorted(unknown)}. Chỉ hỗ trợ {list(VALID_BUDGET_KEYS)}."
+        )
+    out: dict[str, int] = {}
+    for k, v in raw.items():
+        if v is None:
+            continue
+        if isinstance(v, bool) or not isinstance(v, int) or v < 0 or v > 500:
+            raise ValueError(f"Ngân sách '{k}' phải là số nguyên từ 0 đến 500.")
+        out[str(k)] = int(v)
+    return out
+
+
+def _validate_campaign_offer(db_file: Path, workspace_id: int, offer_id: int | None) -> int | None:
+    if offer_id is None:
+        return None
+    if isinstance(offer_id, bool) or not isinstance(offer_id, int) or offer_id <= 0:
+        raise ValueError("offer_id không hợp lệ.")
+    offer = get_offer(db_file, int(offer_id))
+    if offer is None:
+        raise ValueError(f"Không tìm thấy Offer #{offer_id}.")
+    if int(offer["workspace_id"]) != int(workspace_id):
+        raise ValueError("Offer phải thuộc cùng Workspace với chiến dịch.")
+    if str(offer.get("status") or "") != "active":
+        raise ValueError("Chỉ có thể gắn Offer đang ở trạng thái 'active' vào chiến dịch.")
+    return int(offer_id)
+
+
+def has_active_campaign(db_file: Path, workspace_id: int | None) -> bool:
+    """Returns True if `workspace_id` currently has at least one `active` campaign (D10)."""
+    if workspace_id is None or int(workspace_id) <= 0:
+        return False
+    try:
+        hit = query_one(
+            db_file,
+            "SELECT 1 AS c FROM campaigns WHERE workspace_id = ? AND status = 'active' LIMIT 1",
+            (int(workspace_id),),
+        )
+        return hit is not None
+    except sqlite3.OperationalError:
+        return False
+
+
+def _serialize_campaign(
+    db_file: Path,
+    row: dict[str, Any],
+    *,
+    stage_counts_by_cid: dict[int, dict[str, int]] | None = None,
+) -> dict[str, Any]:
+    cid = int(row["id"])
+    budgets = loads_or(row.get("budgets_json"), {})
+    if not isinstance(budgets, dict):
+        budgets = {}
+    offer_summary: dict[str, Any] | None = None
+    if row.get("offer_id") is not None:
+        offer = get_offer(db_file, int(row["offer_id"]))
+        if offer is not None:
+            offer_summary = {
+                "id": int(offer["id"]),
+                "name": str(offer["name"]),
+                "kind": str(offer["kind"]),
+                "status": str(offer["status"]),
+                "product_id": int(offer["product_id"]),
+            }
+    counts = (stage_counts_by_cid or {}).get(cid)
+    if counts is None:
+        agg_rows = query_all(
+            db_file,
+            "SELECT stage, COUNT(*) AS cnt FROM content_items WHERE campaign_id = ? GROUP BY stage",
+            (cid,),
+        )
+        counts = {str(r["stage"]): int(r["cnt"] or 0) for r in agg_rows}
+    return {
+        "id": cid,
+        "workspace_id": int(row["workspace_id"]),
+        "offer_id": int(row["offer_id"]) if row.get("offer_id") is not None else None,
+        "offer": offer_summary,
+        "name": str(row.get("name") or ""),
+        "status": str(row.get("status") or "active"),
+        "daily_target": int(row.get("daily_target") or 2),
+        "autonomy_level": int(row.get("autonomy_level") or 1),
+        "budgets": budgets,
+        "stage_counts": counts,
+        "created_at": str(row.get("created_at") or ""),
+    }
+
+
+def get_campaign(db_file: Path, campaign_id: int) -> dict[str, Any] | None:
+    row = query_one(db_file, "SELECT * FROM campaigns WHERE id = ?", (int(campaign_id),))
+    return _serialize_campaign(db_file, row) if row is not None else None
+
+
+def list_campaigns(
+    db_file: Path,
+    workspace_id: int,
+    *,
+    include_ended: bool = True,
+) -> list[dict[str, Any]]:
+    ws_id = int(workspace_id)
+    if include_ended:
+        rows = query_all(
+            db_file,
+            """
+            SELECT * FROM campaigns
+            WHERE workspace_id = ?
+            ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'paused' THEN 1 ELSE 2 END ASC, id DESC
+            """,
+            (ws_id,),
+        )
+    else:
+        rows = query_all(
+            db_file,
+            """
+            SELECT * FROM campaigns
+            WHERE workspace_id = ? AND status != 'ended'
+            ORDER BY CASE status WHEN 'active' THEN 0 ELSE 1 END ASC, id DESC
+            """,
+            (ws_id,),
+        )
+    if not rows:
+        return []
+    cids = [int(r["id"]) for r in rows]
+    placeholders = ",".join("?" for _ in cids)
+    agg_rows = query_all(
+        db_file,
+        f"SELECT campaign_id, stage, COUNT(*) AS cnt FROM content_items WHERE campaign_id IN ({placeholders}) GROUP BY campaign_id, stage",
+        cids,
+    )
+    stage_map: dict[int, dict[str, int]] = {cid: {} for cid in cids}
+    for ar in agg_rows:
+        stage_map.setdefault(int(ar["campaign_id"]), {})[str(ar["stage"])] = int(ar["cnt"] or 0)
+    return [_serialize_campaign(db_file, r, stage_counts_by_cid=stage_map) for r in rows]
+
+
+def create_campaign(
+    db_file: Path,
+    workspace_id: int,
+    *,
+    name: str,
+    offer_id: int | None = None,
+    daily_target: int = 2,
+    autonomy_level: int = 1,
+    budgets: dict[str, Any] | None = None,
+    status: str = "active",
+    actor: str = "api",
+) -> dict[str, Any]:
+    ws_id = int(workspace_id)
+    require_workspace(db_file, ws_id)
+
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("Tên chiến dịch không được để trống.")
+    clean_name = name.strip()[:120]
+
+    clean_status = str(status or "active").strip().lower()
+    if clean_status not in VALID_CAMPAIGN_STATUSES:
+        raise ValueError(f"Trạng thái chiến dịch phải thuộc {VALID_CAMPAIGN_STATUSES}.")
+
+    clean_target = _validate_daily_target(daily_target)
+    clean_autonomy = _validate_autonomy_level(autonomy_level)
+    clean_budgets = _validate_budgets(budgets)
+    clean_offer_id = _validate_campaign_offer(db_file, ws_id, offer_id)
+
+    with get_conn(db_file) as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO campaigns (
+                workspace_id, offer_id, name, status, daily_target, autonomy_level, budgets_json
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                ws_id,
+                clean_offer_id,
+                clean_name,
+                clean_status,
+                clean_target,
+                clean_autonomy,
+                json.dumps(clean_budgets, ensure_ascii=False),
+            ),
+        )
+        cid = int(cur.lastrowid or 0)
+        record_audit(
+            conn,
+            actor=actor,
+            action="campaign.created",
+            object_type="campaign",
+            object_id=cid,
+            detail=f"ws={ws_id} offer={clean_offer_id} target={clean_target}",
+        )
+
+    created = get_campaign(db_file, cid)
+    assert created is not None
+    return created
+
+
+def update_campaign(
+    db_file: Path,
+    campaign_id: int,
+    patch: dict[str, Any],
+    *,
+    actor: str = "api",
+) -> dict[str, Any]:
+    cid = int(campaign_id)
+    existing = query_one(db_file, "SELECT * FROM campaigns WHERE id = ?", (cid,))
+    if existing is None:
+        raise LookupError(f"Không tìm thấy chiến dịch #{cid}")
+
+    ws_id = int(existing["workspace_id"])
+    next_name = str(existing["name"])
+    if "name" in patch and patch["name"] is not None:
+        if not isinstance(patch["name"], str) or not patch["name"].strip():
+            raise ValueError("Tên chiến dịch không được để trống.")
+        next_name = patch["name"].strip()[:120]
+
+    next_status = str(existing["status"])
+    if "status" in patch and patch["status"] is not None:
+        cand_status = str(patch["status"]).strip().lower()
+        if cand_status not in VALID_CAMPAIGN_STATUSES:
+            raise ValueError(f"Trạng thái chiến dịch phải thuộc {VALID_CAMPAIGN_STATUSES}.")
+        next_status = cand_status
+
+    next_target = int(existing["daily_target"])
+    if "daily_target" in patch and patch["daily_target"] is not None:
+        next_target = _validate_daily_target(patch["daily_target"])
+
+    next_autonomy = int(existing["autonomy_level"])
+    if "autonomy_level" in patch and patch["autonomy_level"] is not None:
+        next_autonomy = _validate_autonomy_level(patch["autonomy_level"])
+
+    cur_budgets = loads_or(existing.get("budgets_json"), {})
+    next_budgets = cur_budgets if isinstance(cur_budgets, dict) else {}
+    if "budgets" in patch and patch["budgets"] is not None:
+        next_budgets = _validate_budgets(patch["budgets"])
+
+    next_offer_id = int(existing["offer_id"]) if existing.get("offer_id") is not None else None
+    if "offer_id" in patch:
+        next_offer_id = _validate_campaign_offer(db_file, ws_id, patch["offer_id"])
+
+    with get_conn(db_file) as conn:
+        conn.execute(
+            """
+            UPDATE campaigns
+            SET offer_id = ?, name = ?, status = ?, daily_target = ?,
+                autonomy_level = ?, budgets_json = ?
+            WHERE id = ?
+            """,
+            (
+                next_offer_id,
+                next_name,
+                next_status,
+                next_target,
+                next_autonomy,
+                json.dumps(next_budgets, ensure_ascii=False),
+                cid,
+            ),
+        )
+        record_audit(
+            conn,
+            actor=actor,
+            action="campaign.updated",
+            object_type="campaign",
+            object_id=cid,
+            detail=f"status={next_status} target={next_target} offer={next_offer_id}",
+        )
+
+    out = get_campaign(db_file, cid)
+    assert out is not None
+    return out
+
+
+def pause_campaign(db_file: Path, campaign_id: int, *, actor: str = "api") -> dict[str, Any]:
+    existing = query_one(db_file, "SELECT status FROM campaigns WHERE id = ?", (int(campaign_id),))
+    if existing is None:
+        raise LookupError(f"Không tìm thấy chiến dịch #{campaign_id}")
+    if str(existing["status"]) == "ended":
+        raise ValueError("Chiến dịch đã kết thúc, không thể tạm dừng.")
+    return update_campaign(db_file, int(campaign_id), {"status": "paused"}, actor=actor)
+
+
+def end_campaign(db_file: Path, campaign_id: int, *, actor: str = "api") -> dict[str, Any]:
+    return update_campaign(db_file, int(campaign_id), {"status": "ended"}, actor=actor)
+
+
+def list_campaign_items(db_file: Path, campaign_id: int) -> list[dict[str, Any]]:
+    cid = int(campaign_id)
+    existing = query_one(db_file, "SELECT id FROM campaigns WHERE id = ?", (cid,))
+    if existing is None:
+        raise LookupError(f"Không tìm thấy chiến dịch #{cid}")
+
+    rows = query_all(
+        db_file,
+        """
+        SELECT ci.*,
+               s.text AS suggestion_text,
+               v.status AS video_status,
+               v.quality_score AS quality_score,
+               json_extract(v.plan_json, '$.title') AS video_title
+        FROM content_items ci
+        LEFT JOIN suggestions s ON s.id = ci.suggestion_id
+        LEFT JOIN videos v ON v.id = ci.video_id
+        WHERE ci.campaign_id = ?
+        ORDER BY ci.id DESC
+        """,
+        (cid,),
+    )
+    sug_ids = [int(r["suggestion_id"]) for r in rows if r.get("suggestion_id") is not None]
+    asset_summaries = summarize_asset_requests_by_suggestion(db_file, sug_ids)
+
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        sid = int(r["suggestion_id"]) if r.get("suggestion_id") is not None else None
+        out.append(
+            {
+                "id": int(r["id"]),
+                "campaign_id": int(r["campaign_id"]),
+                "workspace_id": int(r["workspace_id"]),
+                "kind": str(r.get("kind") or "growth"),
+                "stage": str(r.get("stage") or "idea"),
+                "suggestion_id": sid,
+                "suggestion_text": str(r.get("suggestion_text") or ""),
+                "video_id": int(r["video_id"]) if r.get("video_id") is not None else None,
+                "video_title": str(r.get("video_title") or ""),
+                "video_status": r.get("video_status"),
+                "quality_score": (
+                    round(float(r["quality_score"]), 2)
+                    if r.get("quality_score") is not None
+                    else None
+                ),
+                "format_id": int(r["format_id"]) if r.get("format_id") is not None else None,
+                "angle": str(r.get("angle") or ""),
+                "attempts": int(r.get("attempts") or 0),
+                "next_action_at": r.get("next_action_at"),
+                "error": r.get("error"),
+                "asset_summary": asset_summaries.get(sid) if sid is not None else None,
+                "created_at": str(r.get("created_at") or ""),
+                "updated_at": str(r.get("updated_at") or ""),
+            }
+        )
+    return out

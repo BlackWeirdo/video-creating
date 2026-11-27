@@ -144,6 +144,16 @@ class AppScheduler:
             coalesce=True,
         )
 
+        # 11. Every 10 minutes: advance Campaign Conductor content_items state machine
+        self._scheduler.add_job(
+            self._tick_conductor,
+            "interval",
+            minutes=10,
+            id="conductor_tick",
+            replace_existing=True,
+            max_instances=1,
+        )
+
         self._scheduler.start()
         logger.info(
             "Started APScheduler (publish_due, token_check, nightly_backup, daily_report, weekly_report, collect_metrics, daily_trend_scan, inbox_and_deferred, autopilot_tick)"
@@ -253,6 +263,14 @@ class AppScheduler:
             await asyncio.to_thread(run_muse_dispatcher_tick, self.paths)
         except Exception as exc:
             logger.error("Error in muse_dispatcher_tick: %s", exc)
+
+    async def _tick_conductor(self) -> None:
+        try:
+            from videocreator.campaigns.conductor import run_conductor_tick
+
+            await asyncio.to_thread(run_conductor_tick, self.paths)
+        except Exception as exc:
+            logger.error("Error in conductor_tick: %s", exc)
 
     def stop(self) -> None:
         if self._scheduler is not None and self._scheduler.running:

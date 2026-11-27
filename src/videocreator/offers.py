@@ -511,29 +511,23 @@ def update_offer(
 
 
 def _is_offer_referenced(conn: Any, offer_id: int) -> bool:
-    sug_cols = {
-        str(row["name"])
-        for row in conn.execute("PRAGMA table_info(suggestions)").fetchall()
-    }
-    if "offer_id" in sug_cols:
-        hit = conn.execute(
+    oid = int(offer_id)
+    if (
+        conn.execute(
             "SELECT 1 FROM suggestions WHERE offer_id = ? LIMIT 1",
-            (int(offer_id),),
+            (oid,),
         ).fetchone()
-        if hit is not None:
-            return True
-
-    has_campaigns = conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'campaigns' LIMIT 1"
-    ).fetchone()
-    if has_campaigns is not None:
-        hit = conn.execute(
+        is not None
+    ):
+        return True
+    if (
+        conn.execute(
             "SELECT 1 FROM campaigns WHERE offer_id = ? LIMIT 1",
-            (int(offer_id),),
+            (oid,),
         ).fetchone()
-        if hit is not None:
-            return True
-
+        is not None
+    ):
+        return True
     return False
 
 

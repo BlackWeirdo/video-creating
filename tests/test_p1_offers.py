@@ -231,3 +231,22 @@ def test_patch_null_price_clears_stale_product_fact_unless_explicit_facts_given(
         assert explicit_offer["product"]["facts"]["price"] == "liên hệ"
         assert json.loads(explicit_offer["product"]["facts_json"])["price"] == "liên hệ"
 
+
+def test_delete_offer_referenced_by_campaign_marks_offer_expired(tmp_path: Path) -> None:
+    from videocreator.campaigns.crud import create_campaign
+    from videocreator.offers import create_offer, delete_offer, get_offer
+
+    app = create_app(data_dir=tmp_path / "data_camp_ref", start_worker=False)
+    paths = app.state.paths
+    ws_id = create_workspace(paths.db_file, name="Kênh Tham Chiếu Campaign", niche="Đồ uống")
+
+    offer = create_offer(paths.db_file, ws_id, name="Bột Cacao Nguyên Chất", kind="own", price=120000)
+    create_campaign(paths.db_file, ws_id, name="Chiến dịch Cacao", offer_id=offer["id"], daily_target=2)
+
+    del_res = delete_offer(paths.db_file, offer["id"], actor="test")
+    assert del_res["outcome"] == "expired"
+
+    refreshed = get_offer(paths.db_file, offer["id"])
+    assert refreshed is not None
+    assert refreshed["status"] == "expired"
+

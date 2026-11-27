@@ -38,7 +38,12 @@ async def send_open_suggestions_async(
     marks = ",".join("?" for _ in statuses)
     rows = query_all(
         paths.db_file,
-        f"SELECT * FROM suggestions WHERE status IN ({marks}) ORDER BY id ASC LIMIT ?",
+        f"""
+        SELECT * FROM suggestions s
+        WHERE s.status IN ({marks})
+          AND NOT EXISTS (SELECT 1 FROM content_items ci WHERE ci.suggestion_id = s.id)
+        ORDER BY s.id ASC LIMIT ?
+        """,
         (*statuses, max(1, int(settings.telegram.max_trend_msgs_per_day))),
     )
     sent_count = 0

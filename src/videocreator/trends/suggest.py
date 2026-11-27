@@ -517,9 +517,16 @@ def make_suggestions(
 
     settings = load_settings(paths.config_file)
     if auto_produce and settings.trends.auto_produce_top_n > 0 and auto_eligible_ids:
+        from videocreator.campaigns.crud import has_active_campaign
         from videocreator.trends.suggestion_actions import accept_suggestion
 
         for sid in auto_eligible_ids[: settings.trends.auto_produce_top_n]:
+            sug_ws_row = query_one(
+                paths.db_file, "SELECT workspace_id FROM suggestions WHERE id = ?", (sid,)
+            )
+            sug_ws = int((sug_ws_row or {}).get("workspace_id") or 1)
+            if has_active_campaign(paths.db_file, sug_ws):
+                continue
             try:
                 accept_suggestion(paths, sid, count=1, auto_render=True, actor="auto_trend")
             except Exception as auto_exc:
