@@ -82,8 +82,6 @@ def api_v1_create_campaign(request: Request, body: CampaignCreateBody) -> JSONRe
             status=body.status,
             actor="api",
         )
-    except ConductorBusy as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
@@ -101,8 +99,6 @@ def api_v1_patch_campaign(
     patch = body.model_dump(exclude_unset=True)
     try:
         updated = update_campaign(paths.db_file, campaign_id, patch, actor="api")
-    except ConductorBusy as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
@@ -115,8 +111,6 @@ def api_v1_pause_campaign(request: Request, campaign_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     try:
         updated = pause_campaign(paths.db_file, campaign_id, actor="api")
-    except ConductorBusy as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
@@ -129,8 +123,6 @@ def api_v1_end_campaign(request: Request, campaign_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     try:
         updated = end_campaign(paths.db_file, campaign_id, actor="api")
-    except ConductorBusy as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
