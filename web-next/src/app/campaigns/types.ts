@@ -108,6 +108,7 @@ export interface CsvImportResponse {
   matched: number;
   unmatched: string[];
   skipped_rows: number;
+  replaced: number;
 }
 
 export const KANBAN_COLUMNS: KanbanColumnSpec[] = [

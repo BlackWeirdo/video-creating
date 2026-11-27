@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from videocreator.tracking.conversions import (
     MAX_CONVERSION_CSV_BYTES,
+    ConversionPeriodOverlapError,
     import_conversions_csv,
     parse_day,
     parse_number,
@@ -16,6 +17,7 @@ from videocreator.tracking.links import (
 from videocreator.tracking.precheck import check_offer_before_publish
 
 __all__ = [
+    "ConversionPeriodOverlapError",
     "MAX_CONVERSION_CSV_BYTES",
     "build_tracked_url",
     "check_offer_before_publish",

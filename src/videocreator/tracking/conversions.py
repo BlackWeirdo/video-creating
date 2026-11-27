@@ -22,6 +22,10 @@ _DMY_SLASH_RE = re.compile(r"^(\d{1,2})/(\d{1,2})/(\d{4})(?:[T\s].*)?$")
 _DMY_DASH_RE = re.compile(r"^(\d{1,2})-(\d{1,2})-(\d{4})(?:[T\s].*)?$")
 
 
+class ConversionPeriodOverlapError(ValueError):
+    """Raised when an imported CSV period overlaps an existing non-identical period for the same source (D13)."""
+
+
 def _decode_csv_text(raw: bytes) -> tuple[str, str]:
     if len(raw) > MAX_CONVERSION_CSV_BYTES:
         raise ValueError("File CSV vượt quá giới hạn 5 MB.")
@@ -189,6 +193,7 @@ def import_conversions_csv(
     period_start: str | None = None,
     period_end: str | None = None,
     each_row_is_order: bool = False,
+    replace_overlapping: bool = False,
 ) -> dict[str, Any]:
     """Aggregates and upserts CSV conversion metrics into `conversions` (D13, D14)."""
     ws_id = int(workspace_id)
@@ -325,8 +330,46 @@ def import_conversions_csv(
     matched_count = 0
     unmatched_list: list[str] = []
     seen_unmatched: set[str] = set()
+    replaced_count = 0
+
+    distinct_periods = sorted({(ps, pe) for _, ps, pe in grouped.keys()})
 
     with get_write_conn(paths.db_file) as conn:
+        if distinct_periods:
+            for p_start, p_end in distinct_periods:
+                overlaps = conn.execute(
+                    """
+                    SELECT DISTINCT period_start, period_end
+                    FROM conversions
+                    WHERE workspace_id = ? AND source = ?
+                      AND period_start <= ? AND period_end >= ?
+                      AND NOT (period_start = ? AND period_end = ?)
+                    ORDER BY period_start ASC, period_end ASC
+                    """,
+                    (ws_id, clean_source, p_end, p_start, p_start, p_end),
+                ).fetchall()
+                if overlaps and not replace_overlapping:
+                    old_labels = [
+                        f"{r['period_start']} → {r['period_end']}"
+                        for r in overlaps[:5]
+                    ]
+                    raise ConversionPeriodOverlapError(
+                        f"Nguồn '{clean_source}' đã có số liệu kỳ {', '.join(old_labels)}, "
+                        f"chồng lên kỳ mới {p_start} → {p_end}. "
+                        'Nhập đúng kỳ cũ để ghi đè, hoặc chọn "Thay thế kỳ cũ".'
+                    )
+                if overlaps and replace_overlapping:
+                    del_cur = conn.execute(
+                        """
+                        DELETE FROM conversions
+                        WHERE workspace_id = ? AND source = ?
+                          AND period_start <= ? AND period_end >= ?
+                          AND NOT (period_start = ? AND period_end = ?)
+                        """,
+                        (ws_id, clean_source, p_end, p_start, p_start, p_end),
+                    )
+                    replaced_count += int(del_cur.rowcount or 0)
+
         for (sub_id, p_start, p_end), totals in grouped.items():
             tl_info = tracked_by_sub.get(sub_id)
             if tl_info is not None:
@@ -381,4 +424,5 @@ def import_conversions_csv(
         "matched": matched_count,
         "unmatched": unmatched_list,
         "skipped_rows": skipped_rows,
+        "replaced": replaced_count,
     }

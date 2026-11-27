@@ -11,7 +11,7 @@ import {
   Upload,
 } from "lucide-react";
 import { toast } from "sonner";
-import { apiFetch } from "@/lib/api";
+import { ApiError, apiFetch } from "@/lib/api";
 import { useApiQuery } from "@/hooks/useApiQuery";
 import type {
   CampaignVideoResult,
@@ -80,6 +80,7 @@ export function CampaignResultsTab({
     null
   );
   const [formErr, setFormErr] = useState("");
+  const [overlapConflict, setOverlapConflict] = useState(false);
 
   const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0] || null;
@@ -87,6 +88,7 @@ export function CampaignResultsTab({
     setPreview(null);
     setImportResult(null);
     setFormErr("");
+    setOverlapConflict(false);
     if (!file) return;
 
     setPreviewing(true);
@@ -120,9 +122,9 @@ export function CampaignResultsTab({
     }
   };
 
-  const handleImportSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitImport = async (replaceOverlapping: boolean) => {
     setFormErr("");
+    setOverlapConflict(false);
     if (!csvFile) {
       setFormErr("Vui lòng chọn file CSV báo cáo.");
       return;
@@ -159,6 +161,7 @@ export function CampaignResultsTab({
       fd.append("period_end", periodEnd);
     }
     fd.append("each_row_is_order", eachRowIsOrder ? "true" : "false");
+    fd.append("replace_overlapping", replaceOverlapping ? "true" : "false");
 
     setImporting(true);
     try {
@@ -175,6 +178,9 @@ export function CampaignResultsTab({
       );
       await reload();
     } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        setOverlapConflict(true);
+      }
       const m =
         err instanceof Error ? err.message : "Không thể nhập báo cáo CSV";
       setFormErr(m);
@@ -182,6 +188,11 @@ export function CampaignResultsTab({
     } finally {
       setImporting(false);
     }
+  };
+
+  const handleImportSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitImport(false);
   };
 
   const columns = preview?.columns || [];
@@ -312,9 +323,27 @@ export function CampaignResultsTab({
         {formErr && (
           <div
             role="alert"
-            className="rounded-[9px] border border-[var(--st-rose-bd)] bg-[var(--st-rose-bg)] px-3.5 py-2 text-[12.5px] text-[var(--st-rose-tx)]"
+            className="rounded-[9px] border border-[var(--st-rose-bd)] bg-[var(--st-rose-bg)] px-3.5 py-2.5 text-[12.5px] text-[var(--st-rose-tx)] flex flex-wrap items-center justify-between gap-2.5"
           >
-            {formErr}
+            <span>{formErr}</span>
+            {overlapConflict && (
+              <Button
+                type="button"
+                size="sm"
+                variant="danger"
+                disabled={importing}
+                onClick={() => void submitImport(true)}
+              >
+                {importing ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" /> Đang thay
+                    thế...
+                  </>
+                ) : (
+                  "Thay thế kỳ cũ"
+                )}
+              </Button>
+            )}
           </div>
         )}
 
@@ -566,6 +595,12 @@ export function CampaignResultsTab({
               Khớp bài đăng của kênh: <strong>{importResult.matched}</strong> •
               Dòng bỏ qua (không có mã):{" "}
               <strong>{importResult.skipped_rows}</strong>
+              {importResult.replaced > 0 && (
+                <>
+                  {" "}
+                  • Đã thay thế <strong>{importResult.replaced}</strong> hàng cũ
+                </>
+              )}
             </div>
             {importResult.unmatched.length > 0 && (
               <div className="text-[12px]">

@@ -12,6 +12,7 @@ from videocreator.api.v1.uploads import read_upload_bytes_checked
 from videocreator.paths import AppPaths
 from videocreator.tracking.conversions import (
     MAX_CONVERSION_CSV_BYTES,
+    ConversionPeriodOverlapError,
     import_conversions_csv,
     preview_csv,
 )
@@ -50,6 +51,7 @@ async def api_v1_import_conversions_csv(
     period_start: str | None = Form(default=None),
     period_end: str | None = Form(default=None),
     each_row_is_order: bool = Form(default=False),
+    replace_overlapping: bool = Form(default=False),
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     ws_id = resolve_workspace_id(paths.db_file, workspace_id, require_active=True)
@@ -83,7 +85,10 @@ async def api_v1_import_conversions_csv(
             period_start=period_start,
             period_end=period_end,
             each_row_is_order=each_row_is_order,
+            replace_overlapping=replace_overlapping,
         )
+    except ConversionPeriodOverlapError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:

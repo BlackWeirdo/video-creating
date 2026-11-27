@@ -14,7 +14,12 @@ from videocreator.db import get_conn, query_all, query_one
 from videocreator.offers import create_offer
 from videocreator.posting.accounts import upsert_account
 from videocreator.posting.metrics import record_post_metric
-from videocreator.tracking.conversions import parse_day, parse_number
+from videocreator.tracking.conversions import (
+    ConversionPeriodOverlapError,
+    import_conversions_csv,
+    parse_day,
+    parse_number,
+)
 from videocreator.workspaces import create_workspace
 
 pytestmark = pytest.mark.local
@@ -181,6 +186,7 @@ def test_import_both_csv_formats_idempotent_upsert_unmatched_and_encoding_guards
             },
         )
         assert imp_1_again.status_code == 200
+        assert imp_1_again.json()["replaced"] == 0
         assert (
             len(
                 query_all(
@@ -234,6 +240,7 @@ def test_import_both_csv_formats_idempotent_upsert_unmatched_and_encoding_guards
             "matched": 1,
             "unmatched": [],
             "skipped_rows": 1,
+            "replaced": 0,
         }
         row_p7 = query_one(
             paths.db_file,
@@ -406,3 +413,130 @@ def test_campaign_results_aggregates_latest_post_metrics_and_conversions(
         api_res = client.get(f"/api/v1/campaigns/{camp['id']}/results")
         assert api_res.status_code == 200
         assert len(api_res.json()["results"]) == 2
+
+
+def test_overlapping_periods_rejected_unless_replace_overlapping_or_different_source(
+    tmp_path: Path,
+) -> None:
+    app = create_app(data_dir=tmp_path / "data_overlap", start_worker=False)
+    paths = app.state.paths
+    ws_id = create_workspace(paths.db_file, name="Kênh Kiểm Chồng Kỳ", niche="Gia dụng")
+
+    week_csv = b"Sub ID,Orders,Commission\nvc2p1,2,40000\nvc2p2,1,20000\n"
+    month_csv = b"Sub ID,Orders,Commission\nvc2p1,9,180000\n"
+    mapping = {"sub_id": "Sub ID", "orders": "Orders", "commission": "Commission"}
+
+    # 1. Import week `2026-11-01 -> 2026-11-07` (`shopee_don`) -> 2 rows
+    res_week = import_conversions_csv(
+        paths,
+        ws_id,
+        week_csv,
+        source="shopee_don",
+        mapping=mapping,
+        period_start="2026-11-01",
+        period_end="2026-11-07",
+    )
+    assert res_week["imported"] == 2
+    assert res_week["replaced"] == 0
+
+    # 2. Import overlapping month `2026-11-01 -> 2026-11-30` with same `source` and `replace_overlapping=False` -> rejected, DB untouched!
+    with pytest.raises(ConversionPeriodOverlapError, match="2026-11-01 → 2026-11-07"):
+        import_conversions_csv(
+            paths,
+            ws_id,
+            month_csv,
+            source="shopee_don",
+            mapping=mapping,
+            period_start="2026-11-01",
+            period_end="2026-11-30",
+        )
+    rows_still = query_all(
+        paths.db_file,
+        "SELECT sub_id, orders, commission, period_start, period_end FROM conversions WHERE workspace_id = ? AND source = 'shopee_don' ORDER BY sub_id",
+        (ws_id,),
+    )
+    assert len(rows_still) == 2
+    assert int(rows_still[0]["orders"]) == 2
+
+    # 3. Different `source` (`shopee_click`) on overlapping period `2026-11-01 -> 2026-11-30` -> allowed!
+    click_csv = b"Sub ID,Clicks\nvc2p1,120\n"
+    res_diff_src = import_conversions_csv(
+        paths,
+        ws_id,
+        click_csv,
+        source="shopee_click",
+        mapping={"sub_id": "Sub ID", "clicks": "Clicks"},
+        period_start="2026-11-01",
+        period_end="2026-11-30",
+    )
+    assert res_diff_src["imported"] == 1
+    assert res_diff_src["replaced"] == 0
+
+    # 4. Retry month `2026-11-01 -> 2026-11-30` on `shopee_don` with `replace_overlapping=True` -> deletes the 2 week rows (`replaced == 2`) and saves month row!
+    res_replaced = import_conversions_csv(
+        paths,
+        ws_id,
+        month_csv,
+        source="shopee_don",
+        mapping=mapping,
+        period_start="2026-11-01",
+        period_end="2026-11-30",
+        replace_overlapping=True,
+    )
+    assert res_replaced["imported"] == 1
+    assert res_replaced["replaced"] == 2
+
+    after_rows = query_all(
+        paths.db_file,
+        "SELECT sub_id, orders, commission, period_start, period_end FROM conversions WHERE workspace_id = ? AND source = 'shopee_don'",
+        (ws_id,),
+    )
+    assert len(after_rows) == 1
+    assert after_rows[0]["period_start"] == "2026-11-01"
+    assert after_rows[0]["period_end"] == "2026-11-30"
+    assert int(after_rows[0]["orders"]) == 9
+    assert float(after_rows[0]["commission"]) == pytest.approx(180000.0)
+
+    # 5. Daily file (dates `03`, `04`) then fixed period `01 -> 07` on same `source` -> rejected via API with 409, then accepted with `replace_overlapping=true` -> 200!
+    daily_csv = b"Date,Sub ID,Orders\n2026-11-03,vc2p1,1\n2026-11-04,vc2p2,2\n"
+    with TestClient(app) as client:
+        imp_daily = client.post(
+            "/api/v1/conversions/import",
+            files={"file": ("daily.csv", daily_csv, "text/csv")},
+            data={
+                "workspace_id": str(ws_id),
+                "source": "lazada_report",
+                "mapping": json.dumps({"sub_id": "Sub ID", "date": "Date", "orders": "Orders"}),
+            },
+        )
+        assert imp_daily.status_code == 200
+        assert imp_daily.json()["imported"] == 2
+
+        conflict_res = client.post(
+            "/api/v1/conversions/import",
+            files={"file": ("week.csv", week_csv, "text/csv")},
+            data={
+                "workspace_id": str(ws_id),
+                "source": "lazada_report",
+                "mapping": json.dumps(mapping),
+                "period_start": "2026-11-01",
+                "period_end": "2026-11-07",
+            },
+        )
+        assert conflict_res.status_code == 409
+        assert "Thay thế kỳ cũ" in conflict_res.json()["detail"]
+
+        ok_replace_res = client.post(
+            "/api/v1/conversions/import",
+            files={"file": ("week.csv", week_csv, "text/csv")},
+            data={
+                "workspace_id": str(ws_id),
+                "source": "lazada_report",
+                "mapping": json.dumps(mapping),
+                "period_start": "2026-11-01",
+                "period_end": "2026-11-07",
+                "replace_overlapping": "true",
+            },
+        )
+        assert ok_replace_res.status_code == 200
+        assert ok_replace_res.json()["replaced"] == 2
