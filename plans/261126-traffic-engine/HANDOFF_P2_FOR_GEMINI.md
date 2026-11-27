@@ -33,7 +33,7 @@ Ký hiệu `P1-Dn` là quyết định trong handoff P1.
 | D6 | Nền tảng có link bấm được lấy từ cấu hình `tracking.clickable_link_platforms`, mặc định `["facebook", "threads"]`. Nền tảng khác (TikTok, Instagram, YouTube Shorts) ghi `"🔗 Link ở bio — mã <sub_id>"`, **chỉ khi** kênh đã có trang bio (WP-2.4); chưa có thì không ghi gì về link | Link trong caption TikTok/Instagram/mô tả Shorts không bấm được |
 | D7 | Caption cuối cùng phải nằm trong `platform_limits.<platform>.max_caption_chars` (Threads = 500). Khi vượt, cắt phần **lời** (thêm `…`), giữ nguyên dòng link và hashtag công khai | Link và nhãn công khai quan trọng hơn lời |
 | D8 | Kiểm offer trước khi đăng chỉ tải **`offers.source_url`**, không bao giờ tải `affiliate_url`. `source_url` rỗng → bỏ qua kiểm tra (kết quả `unverified`) | Tải link affiliate tạo click giả trong báo cáo của network |
-| D9 | Chỉ coi là **link chết** khi trang trả `404` hoặc `410` → bài `failed` + offer `paused`. `403`, `429`, trang không có giá/không có `availability`, lỗi phân tích → `unverified`, **bài vẫn đăng** và ghi cảnh báo. Lỗi kết nối, timeout, `5xx` → `TransientPostError` (luồng thử lại sẵn có) | Shopee/TikTok Shop thường chặn bot (403) hoặc dựng trang bằng JS; nếu coi đó là lỗi thì mọi bài promo sẽ không đăng được |
+| D9 | Chỉ coi là **link chết** khi trang trả `404` hoặc `410` → bài `failed` + offer `paused`. `403`, `429`, trang không có giá/không có `availability`, lỗi phân tích, **lỗi kết nối, timeout, `5xx`** → `unverified`, **bài vẫn đăng** và ghi cảnh báo. Lỗi kết nối/timeout/`5xx` **không** ghi cache (lần đăng sau kiểm lại). Chỉ chặn bài khi có bằng chứng rõ: `404`/`410`, giá lệch (D10), hết hàng (D11). *(Sửa sau review đợt A: bản đầu cho lỗi kết nối là `TransientPostError`.)* | Shopee/TikTok Shop thường chặn bot (403), treo kết nối tới timeout hoặc dựng trang bằng JS; nếu coi đó là lỗi thì mọi bài promo sẽ không đăng được |
 | D10 | So giá trang với **`offers.price`** (giá mà facts của video dựa vào), lệch > 5% → bài `failed`, lý do `"Offer thay đổi: giá trang <x> khác giá đã lưu <y>"`, offer **không** bị `paused`. Khác `currency` hoặc một bên không có giá → bỏ qua so giá. Bỏ cột `price_snapshot` của phase file | Snapshot lấy lúc đăng gần như luôn bằng giá hiện tại nên không có ý nghĩa |
 | D11 | Hết hàng (`availability` chứa `OutOfStock`, `SoldOut` hoặc `Discontinued`, không phân biệt hoa thường) → bài `failed`, offer **không** bị `paused` | Hết hàng thường tạm thời |
 | D12 | Kết quả kiểm lưu 6 giờ trên `offers.checked_at` + `offers.check_json`. `update_offer` (mọi PATCH) xoá cache này | Người dùng sửa offer rồi bấm "Thử lại" phải được kiểm lại ngay |
@@ -58,7 +58,7 @@ Ký hiệu `P1-Dn` là quyết định trong handoff P1.
 | Đợt | WP | Dừng báo cáo sau khi |
 |---|---|---|
 | A — Link & kiểm trước khi đăng | WP-2.1 → WP-2.2 | Bài promo đăng qua poster chạy trong tiến trình có đúng link/mã theo nền tảng; kiểm offer đúng D8–D12; migration `042` (đủ cả `conversions` và cột bio) chạy được trên DB mới **và** bản sao DB thật |
-| B — Kết quả | WP-2.3 → WP-2.4 | Nhập 2 định dạng CSV mẫu; tab "Kết quả"; trang bio sinh đúng và tải lên qua uploader chạy trong tiến trình |
+| B — Kết quả | A1 (sửa sau review đợt A) → WP-2.3 → WP-2.4 | Nhập 2 định dạng CSV mẫu; tab "Kết quả"; trang bio sinh đúng và tải lên qua uploader chạy trong tiến trình |
 | C — Vòng học | WP-2.5 | `format_stats` tính đúng; bộ chọn epsilon-greedy ≈ 70/30; Conductor truyền format/góc ưu tiên; migration `043` trên bản sao DB thật |
 | D — Tự động có kiểm soát | WP-2.6 → WP-2.7 | Mức 2 đúng D20–D23; nhãn công khai đúng D24–D25; báo cáo `reports/platform-ai-labels.md` |
 
@@ -135,8 +135,8 @@ Mọi đường dẫn Python bên dưới nằm dưới `src/videocreator/`.
   - Trả `{"status": "ok" | "unverified" | "blocked", "reason": str, "dead_link": bool}`.
   - Offer không `active` → `blocked`, lý do `"Offer đang <status>"`.
   - Cache D12: `checked_at` trong 6 giờ → trả `check_json` đã lưu.
-  - Tải `source_url` theo D8 bằng `fetch_page` với `url_check = lambda u: is_public_http_url(u, allow_private_hosts=allow_private_hosts)`. Phân loại theo D9–D11. Lỗi kết nối/timeout/`5xx` → ném `TransientPostError` và **không** ghi cache.
-  - Ghi `checked_at`, `check_json` (trừ trường hợp ném lỗi tạm thời).
+  - Tải `source_url` theo D8 bằng `fetch_page` với `url_check = lambda u: is_public_http_url(u, allow_private_hosts=allow_private_hosts)`. Phân loại theo D9–D11. Lỗi kết nối/timeout/`5xx` → `unverified` và **không** ghi cache (đổi ở A1).
+  - Ghi `checked_at`, `check_json` (trừ lỗi kết nối/timeout/`5xx`).
 - `offers.py::update_offer`: mọi PATCH đặt `checked_at = NULL`, `check_json = '{}'` (D12).
 - `posting/publish.py`:
   - `publish_due_posts(..., offer_checker: Callable[[AppPaths, int], dict] | None = None)` truyền xuống `_publish_one_post` (mẫu giống `r2_uploader`); mặc định là `check_offer_before_publish`.
@@ -147,9 +147,28 @@ Mọi đường dẫn Python bên dưới nằm dưới `src/videocreator/`.
   - `404` → bài `failed`, offer `paused`, có hàng audit `offer.auto_paused`.
   - `403` → bài `posted`, `check_json.status == "unverified"`.
   - JSON-LD `"availability": "https://schema.org/OutOfStock"` → bài `failed`.
-  - Server tắt (cổng không mở) → bài quay lại `scheduled` với `next_attempt_at` (luồng tạm thời), offer không đổi.
+  - Server tắt (cổng không mở) → bài `posted`, kết quả `unverified`, `offers.checked_at` vẫn `NULL`, offer không đổi (đổi ở A1).
   - Offer `affiliate` có `source_url` rỗng → server không nhận request nào (đếm ở handler), bài `posted`, `unverified`.
   - Cache: hai bài cùng offer trong 6 giờ → server nhận đúng 1 request; PATCH offer xong → request thứ 2.
+
+### A1 — Sửa sau review đợt A (làm trước WP-2.3)
+
+> Đợt A đạt (commit `5c3bb0b`, `b911031`). Full suite 386 pass, 1 skip; `npm run lint`, `npm test`, `npm run build` xanh. Làm 3 việc dưới đây, mỗi việc một commit, rồi chạy full suite (không `-x`) và dán dòng tổng kết vào báo cáo.
+
+1. **Không kiểm offer lại ở bài đã gửi lên nền tảng** (commit `fix(posting): ...`):
+   - Hiện tại: `posting/publish.py::_publish_one_post` gọi `offer_checker` ở **mọi** lần thử. Cả 5 poster lưu `posts.remote_container_id` sau khi gửi lên nền tảng và dùng lại nó khi thử lại (Instagram/Threads thăm dò container; Facebook có thể đã gửi bước "finish", tức bài có thể đã lên mạng). Nếu ở lần thử sau cache 6 giờ hết hạn và giá trang vừa đổi, bài đã đăng sẽ bị đánh `failed`.
+   - Sửa: chỉ gọi `offer_checker` khi `str(post_row.get("remote_container_id") or "").strip() == ""`. Đã có `remote_container_id` → bỏ qua bước kiểm, đi tiếp như hiện tại. `ensure_tracked_link` và `build_publish_caption` vẫn chạy (link đã có sẵn nên caption giữ nguyên).
+   - Test (thêm vào `tests/test_p2_offer_precheck.py`): bài promo có sẵn `remote_container_id`, `offer_checker` viết tay luôn trả `blocked` và đếm số lần gọi → poster chạy trong tiến trình vẫn được gọi, bài `posted`, `offer_checker` được gọi 0 lần. Bài promo chưa có `remote_container_id` với cùng `offer_checker` → bài `failed` như cũ.
+
+2. **Đổi D9: lỗi kết nối khi kiểm offer không chặn đăng** (commit `fix(tracking): ...`):
+   - Hiện tại: `tracking/precheck.py::check_offer_before_publish` ném `TransientPostError` khi `PageFetchError.status_code` là `None` hoặc `>= 500`; sau 3 lần thử (1/5/30 phút) bài `failed`. Trang shop chặn bot bằng cách treo kết nối tới timeout sẽ làm hỏng mọi bài promo.
+   - Sửa theo D9 mới: nhánh đó trả `{"status": "unverified", "reason": f"không kết nối được trang sản phẩm ({exc})", "dead_link": False}` và **không** gọi `_persist_check_result`. Bỏ import `TransientPostError` (không còn dùng) và sửa docstring của hàm cho khớp. Không đổi các nhánh khác.
+   - Sửa test hiện có "server tắt" theo dòng đã cập nhật ở WP-2.2 (bài `posted`, `unverified`, `checked_at` vẫn `NULL`). Thêm case server trả `503` → bài `posted`, `unverified`, không ghi cache; gọi lại lần hai → server nhận request thứ hai (vì không cache).
+
+3. **Bỏ `assert` trong code production** (commit `refactor(tracking): ...`):
+   - `tracking/links.py::build_tracked_url`: bỏ dòng `assert tuple(k for k, _ in utm_pairs) == _UTM_KEYS`; `_UTM_KEYS` không còn dùng thì bỏ luôn.
+
+**Không làm trong A1:** tạo lại link khi người dùng sửa `affiliate_url` sau khi bài đã có link, thêm thông báo Telegram cho kết quả `unverified`.
 
 ---
 
@@ -291,7 +310,7 @@ Mọi đường dẫn Python bên dưới nằm dưới `src/videocreator/`.
 ## 4. Bẫy riêng của P2
 
 1. `format_platform_caption` được dùng ở 3 nơi (đăng bài, tin Telegram, gói đăng tay). Chỉ đường đăng bài dùng `build_publish_caption`; đừng sửa `format_platform_caption`.
-2. `_publish_one_post` bắt mọi `Exception` thành lỗi vĩnh viễn. Lỗi kiểm offer tạm thời phải là `TransientPostError` (D9), nếu không bài sẽ `failed` vì một lần mạng chập chờn.
+2. `_publish_one_post` bắt mọi `Exception` thành lỗi vĩnh viễn. `check_offer_before_publish` không được để lọt ngoại lệ nào (lỗi mạng → `unverified` theo D9), nếu không bài sẽ `failed` vì bước kiểm của chính mình.
 3. Không bao giờ tải `affiliate_url` (D8), kể cả trong test.
 4. Test kiểm offer dùng server cục bộ nên phải truyền `allow_private_hosts=True` qua `offer_checker`; mặc định production là `False`.
 5. `post_metrics.views/likes/shares` có thể `NULL` (nền tảng không trả). Coi là `0` khi cộng, không bỏ bài.
