@@ -487,3 +487,176 @@ def test_text_card_not_capped_by_muse_limit_and_works_without_muse_for_pure_text
         (-sid_pure,),
     )
     assert len(pure_plan_jobs) == 1
+
+
+class _PromptRecordingSuggestWriter(AIProvider):
+    """Records `make_suggestions` prompt and attempts to bind a `footage` beat to `tc_shot_id`."""
+
+    name = "prompt_recording_suggest_writer"
+
+    def __init__(self, *, trend_item_id: int, tc_shot_id: int, real_shot_id: int) -> None:
+        self._tid = trend_item_id
+        self._tc_shot_id = tc_shot_id
+        self._real_shot_id = real_shot_id
+        self.prompts: list[str] = []
+
+    def is_available(self) -> tuple[bool, str | None]:
+        return True, None
+
+    def generate_json(self, prompt: str, schema: Type[T], *, max_tokens: int = 4096) -> T:
+        self.prompts.append(prompt)
+        assert schema is SuggestionsBatchSchema
+        out = SuggestionsBatchSchema(
+            suggestions=[
+                SuggestionCandidateSchema(
+                    trend_item_id=self._tid,
+                    text="Đề xuất B kiểm tra cô lập thẻ chữ của đề xuất A",
+                    formula_name="card-isolation",
+                    recommended_shot_ids=[self._real_shot_id, self._tc_shot_id],
+                    beats=[
+                        BeatPlan(
+                            role="hook",
+                            duration_s=3.0,
+                            visual_source="footage",
+                            description="Cảnh thật",
+                            shot_id=self._real_shot_id,
+                            product_visible=False,
+                        ),
+                        BeatPlan(
+                            role="payoff",
+                            duration_s=3.0,
+                            visual_source="footage",
+                            description="Thử gán nhầm vào thẻ chữ của A",
+                            shot_id=self._tc_shot_id,
+                            product_visible=False,
+                        ),
+                    ],
+                )
+            ]
+        )
+        return schema.model_validate(out.model_dump())
+
+    def describe_video(
+        self, video_path: Path, prompt: str, schema: Type[T], *, max_tokens: int = 4096
+    ) -> T:
+        raise NotImplementedError
+
+
+def test_text_card_shot_excluded_from_shared_library_except_when_preferred(
+    tmp_path: Path,
+) -> None:
+    from videocreator.pipeline.plan_store import load_source_shots
+    from videocreator.trends.suggest import summarize_shot_library
+
+    app = create_app(data_dir=tmp_path / "data_tc_iso", start_worker=False)
+    paths = app.state.paths
+    ws_id = create_workspace(
+        paths.db_file,
+        name="Kênh Độc Lập Thẻ Chữ",
+        niche="Mẹo học tập",
+        content_policy="hybrid_remix",
+    )
+
+    rel_1 = "footage/study_1.mp4"
+    _make_sample_video(paths.media_dir / rel_1)
+    with get_conn(paths.db_file) as conn:
+        f1 = int(
+            conn.execute(
+                "INSERT INTO footage (workspace_id, sha256, path, duration_s, width, height, status) VALUES (?, 'sha_st1', ?, 4.5, 360, 640, 'ready')",
+                (ws_id, rel_1),
+            ).lastrowid
+            or 0
+        )
+        real_shot = int(
+            conn.execute(
+                "INSERT INTO shots (footage_id, idx, start_s, end_s, description, has_product, quality) VALUES (?, 0, 0.0, 4.5, 'Góc bàn học sáng sủa', 0, 9)",
+                (f1,),
+            ).lastrowid
+            or 0
+        )
+        sid_a = int(
+            conn.execute(
+                """
+                INSERT INTO suggestions (workspace_id, text, formula_json, status, content_kind)
+                VALUES (?, 'Đề xuất A có thẻ chữ', ?, 'accepted', 'growth')
+                """,
+                (
+                    ws_id,
+                    json.dumps(
+                        {
+                            "formula": "sug-a",
+                            "content_kind": "growth",
+                            "beats": [
+                                {"role": "hook", "duration_s": 3.0, "visual_source": "footage", "description": "Bàn học", "shot_id": real_shot, "product_visible": False},
+                                {"role": "cta", "duration_s": 3.0, "visual_source": "text_card", "description": "Thẻ chữ A", "shot_id": None, "product_visible": False},
+                            ],
+                        }
+                    ),
+                ),
+            ).lastrowid
+            or 0
+        )
+        tid_b = int(
+            conn.execute(
+                """
+                INSERT INTO trend_items (workspace_id, source, external_id, url, published_at, score, analysis_status, analysis_json)
+                VALUES (?, 'tiktok', 'tt_study_b', 'https://tiktok.com/@s/video/2', '2026-11-26T00:00:00Z', 90.0, 'done', ?)
+                """,
+                (ws_id, json.dumps({"hook": "Mẹo ghi chép Cornell", "analysis_mode": "video"})),
+            ).lastrowid
+            or 0
+        )
+
+    # Render Suggestion A's `text_card` shot
+    run_resolve_assets_job(paths, sid_a)
+    req_a = query_one(
+        paths.db_file,
+        "SELECT shot_id FROM asset_requests WHERE suggestion_id = ?",
+        (sid_a,),
+    )
+    assert req_a is not None and req_a["shot_id"] is not None
+    tc_shot_a = int(req_a["shot_id"])
+
+    # 1. `summarize_shot_library` excludes `tc_shot_a`
+    lib = summarize_shot_library(paths.db_file, ws_id)
+    lib_ids = {int(s["id"]) for s in lib["shots"]}
+    assert real_shot in lib_ids
+    assert tc_shot_a not in lib_ids
+
+    # 2. Suggestion B in same workspace: prompt excludes `tc_shot_a` AND `_workspace_shot_ids` sets `shot_id=None`
+    rec_writer = _PromptRecordingSuggestWriter(
+        trend_item_id=tid_b,
+        tc_shot_id=tc_shot_a,
+        real_shot_id=real_shot,
+    )
+    sids_b = make_suggestions(
+        paths,
+        writer_provider=rec_writer,
+        max_suggestions=1,
+        trend_item_ids=[tid_b],
+        workspace_id=ws_id,
+        content_kind="growth",
+        notify=False,
+        auto_produce=False,
+    )
+    assert len(sids_b) == 1
+    assert f'"id": {tc_shot_a}' not in rec_writer.prompts[0]
+
+    sug_b = query_one(paths.db_file, "SELECT formula_json FROM suggestions WHERE id = ?", (sids_b[0],))
+    assert sug_b is not None
+    formula_b = json.loads(sug_b["formula_json"])
+    assert formula_b["recommended_shot_ids"] == [real_shot]
+    assert formula_b["beats"][0]["shot_id"] == real_shot
+    assert formula_b["beats"][1]["shot_id"] is None
+
+    # 3. `load_source_shots` returns `tc_shot_a` ONLY when listed in `preferred_shot_ids`
+    without_pref = load_source_shots(paths, None, workspace_id=ws_id)
+    assert [int(r["id"]) for r in without_pref] == [real_shot]
+
+    with_pref = load_source_shots(
+        paths,
+        None,
+        workspace_id=ws_id,
+        preferred_shot_ids=[real_shot, tc_shot_a],
+    )
+    assert {int(r["id"]) for r in with_pref} == {real_shot, tc_shot_a}

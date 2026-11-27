@@ -77,12 +77,14 @@ def load_source_shots(
     `LIBRARY_SHOT_LIMIT` of them, see `select_library_shots`. Shots a suggestion recommends are
     kept even if undescribed; a library with no description at all falls back to every shot."""
     if footage_id is None:
+        wanted = set(preferred_shot_ids or [])
         all_shots: list[dict[str, Any]] = []
         if workspace_id is not None and int(workspace_id) > 0:
             all_shots = query_all(
                 paths.db_file,
                 """
-                SELECT s.* FROM shots s
+                SELECT s.*, COALESCE(json_extract(a.meta_json, '$.text_card'), 0) AS is_text_card
+                FROM shots s
                 LEFT JOIN footage f ON s.footage_id = f.id
                 LEFT JOIN assets a ON s.asset_id = a.id
                 WHERE COALESCE(f.workspace_id, a.workspace_id, 1) = ?
@@ -91,16 +93,23 @@ def load_source_shots(
                 """,
                 (int(workspace_id),),
             )
+            all_shots = [
+                r for r in all_shots if int(r.get("is_text_card") or 0) != 1 or int(r["id"]) in wanted
+            ]
         if not all_shots and workspace_id is None:
             all_shots = query_all(
                 paths.db_file,
                 """
-                SELECT s.* FROM shots s
+                SELECT s.*, COALESCE(json_extract(a.meta_json, '$.text_card'), 0) AS is_text_card
+                FROM shots s
                 LEFT JOIN assets a ON s.asset_id = a.id
                 WHERE COALESCE(json_extract(a.meta_json, '$.fidelity_rejected'), 0) != 1
                 ORDER BY s.quality DESC, s.id ASC
                 """,
             )
+            all_shots = [
+                r for r in all_shots if int(r.get("is_text_card") or 0) != 1 or int(r["id"]) in wanted
+            ]
         if not all_shots and workspace_id is not None and int(workspace_id) > 0:
             ws_row = query_one(
                 paths.db_file,
@@ -118,7 +127,8 @@ def load_source_shots(
                 all_shots = query_all(
                     paths.db_file,
                     """
-                    SELECT s.* FROM shots s
+                    SELECT s.*, COALESCE(json_extract(a.meta_json, '$.text_card'), 0) AS is_text_card
+                    FROM shots s
                     LEFT JOIN footage f ON s.footage_id = f.id
                     LEFT JOIN assets a ON s.asset_id = a.id
                     WHERE COALESCE(f.workspace_id, a.workspace_id, 1) = ?
@@ -127,9 +137,11 @@ def load_source_shots(
                     """,
                     (int(workspace_id),),
                 )
+                all_shots = [
+                    r for r in all_shots if int(r.get("is_text_card") or 0) != 1 or int(r["id"]) in wanted
+                ]
         if not all_shots:
             raise ValueError("Kho shot hiện đang trống; hãy nạp và phân tích footage trước")
-        wanted = set(preferred_shot_ids or [])
         described = [
             r for r in all_shots if str(r.get("description") or "").strip() or int(r["id"]) in wanted
         ]

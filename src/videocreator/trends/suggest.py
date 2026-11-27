@@ -81,7 +81,7 @@ class SuggestionsBatchSchema(BaseModel):
 
 
 def _workspace_shot_ids(db_file: Path, workspace_id: int) -> set[int]:
-    """Returns all non-backdrop shot IDs belonging to `workspace_id`."""
+    """Returns all non-backdrop, non-text-card shot IDs belonging to `workspace_id`."""
     rows = query_all(
         db_file,
         """
@@ -91,6 +91,7 @@ def _workspace_shot_ids(db_file: Path, workspace_id: int) -> set[int]:
         LEFT JOIN assets a ON s.asset_id = a.id
         WHERE COALESCE(f.workspace_id, a.workspace_id, 1) = ?
           AND COALESCE(json_extract(a.meta_json, '$.studio_backdrop'), 0) != 1
+          AND COALESCE(json_extract(a.meta_json, '$.text_card'), 0) != 1
         """,
         (int(workspace_id),),
     )
@@ -99,7 +100,10 @@ def _workspace_shot_ids(db_file: Path, workspace_id: int) -> set[int]:
 
 def summarize_shot_library(db_file: Path, workspace_id: int | None = None) -> dict[str, Any]:
     """Summarizes available shots (of one workspace when `workspace_id` is set) by tag, product presence, and IDs."""
-    clauses = ["COALESCE(json_extract(a.meta_json, '$.studio_backdrop'), 0) != 1"]
+    clauses = [
+        "COALESCE(json_extract(a.meta_json, '$.studio_backdrop'), 0) != 1",
+        "COALESCE(json_extract(a.meta_json, '$.text_card'), 0) != 1",
+    ]
     params: list[Any] = []
     if workspace_id is not None and int(workspace_id) > 0:
         clauses.append("COALESCE(f.workspace_id, a.workspace_id, 1) = ?")

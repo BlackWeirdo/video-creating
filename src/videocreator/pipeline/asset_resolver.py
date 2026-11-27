@@ -81,6 +81,7 @@ def _existing_usable_shot_ids(paths: AppPaths, workspace_id: int) -> set[int]:
         LEFT JOIN assets a ON s.asset_id = a.id
         WHERE s.id IN ({placeholders})
           AND COALESCE(json_extract(a.meta_json, '$.studio_backdrop'), 0) != 1
+          AND COALESCE(json_extract(a.meta_json, '$.text_card'), 0) != 1
           AND COALESCE(json_extract(a.meta_json, '$.fidelity_rejected'), 0) != 1
           AND s.id NOT IN (
               SELECT shot_id FROM asset_requests

@@ -61,6 +61,7 @@ def _has_usable_shots(paths: AppPaths, workspace_id: int | None = None) -> bool:
             LEFT JOIN assets a ON s.asset_id = a.id
             WHERE (f.path IS NOT NULL OR a.path IS NOT NULL)
               AND COALESCE(json_extract(a.meta_json, '$.studio_backdrop'), 0) != 1
+              AND COALESCE(json_extract(a.meta_json, '$.text_card'), 0) != 1
               AND COALESCE(f.workspace_id, a.workspace_id, 1) = ?
             LIMIT 20
             """,
@@ -76,6 +77,7 @@ def _has_usable_shots(paths: AppPaths, workspace_id: int | None = None) -> bool:
         LEFT JOIN assets a ON s.asset_id = a.id
         WHERE (f.path IS NOT NULL OR a.path IS NOT NULL)
           AND COALESCE(json_extract(a.meta_json, '$.studio_backdrop'), 0) != 1
+          AND COALESCE(json_extract(a.meta_json, '$.text_card'), 0) != 1
         LIMIT 20
         """,
     )
