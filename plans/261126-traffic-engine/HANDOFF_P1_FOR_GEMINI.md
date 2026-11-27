@@ -53,7 +53,7 @@ Mỗi migration viết ở đợt có WP tương ứng, không viết trước.
 | B — Nhập liệu | B0 (sửa sau review đợt A) → WP-1.3 → WP-1.4 | Nhập offer từ trang mẫu, áp dụng nháp bootstrap |
 | C — Nội dung | C0 (sửa sau review đợt B) → WP-1.5 → WP-1.6 → WP-1.7 | Đề xuất growth/promo, brief theo nhịp, Format |
 | D — Điều phối | D0 (sửa sau review đợt C) → WP-1.9 → WP-1.10 | Conductor chạy 2 tick không tạo trùng; digest |
-| E — Giao diện | E0 (sửa sau review đợt D) → WP-1.11 | `npm run lint`, `npm test`, `npm run build` xanh |
+| E — Giao diện | E0 (sửa sau review đợt D) → WP-1.11 → E1 (sửa sau review đợt E) | `npm run lint`, `npm test`, `npm run build` xanh |
 | F — Tùy chọn | WP-1.8 | Chỉ khi người dùng đồng ý |
 
 Mỗi WP một commit. Scope commit gợi ý: `trends`, `channels`, `offers`, `campaigns`, `qa`, `assets`, `tg`, `ui`.
@@ -307,6 +307,32 @@ Mọi đường dẫn Python bên dưới nằm dưới `src/videocreator/`.
   - Sidebar (`web-next/src/config/navigation.ts` + `components/shell/Sidebar.tsx`): nhóm "Chiến dịch" lên đầu (`/campaigns`, `/offers`); các Studio chuyển thể và sản xuất chuyên biệt gom vào nhóm "Nâng cao". **Không đổi đường dẫn** trang nào.
 - Poll kanban: dùng `useApiQuery` với chu kỳ như `/trends` đang poll; không poll khi tab ẩn nếu hook đã hỗ trợ.
 - `npm run lint`, `npm test`, `npm run build`.
+
+### E1 — Sửa sau review đợt E (làm trước khi đóng P1)
+
+> Đợt E đạt (commit `65ade0a`, `bdb74b4`, `0773435`, `737047f`, `a60fd69`). Full suite 380 pass, 1 skip; `npm run lint`, `npm test` (26/26), `npm run build` xanh. Làm 3 việc dưới đây, mỗi việc một commit, rồi chạy lại full suite (không `-x`) và cả 3 lệnh npm, dán dòng tổng kết vào báo cáo.
+
+1. **Ngân sách quá nhỏ làm campaign đứng hẳn** (commit `fix(campaigns): ...`):
+   - Hiện tại: `campaigns/crud.py::_validate_budgets` nhận mọi số nguyên 0–500, wizard cũng cho nhập 0. Mỗi ý tưởng giữ chỗ `MAX_GENERATED_SCENES_PER_SUGGESTION` (4) cảnh Muse và 1 lượt dựng trước khi accept, nên `muse_tasks_per_day` từ 0 đến 3, hoặc `renders_per_day = 0`, làm mọi item bị giữ ở `idea` mãi mãi. Bước bổ sung vẫn tạo `daily_target` ý tưởng mới mỗi ngày, tốn trend item và lượt gọi writer, trong khi kanban đứng yên.
+   - Sửa backend: trong `_validate_budgets`, `muse_tasks_per_day` (nếu có) phải `>= MAX_GENERATED_SCENES_PER_SUGGESTION` (import từ `pipeline/asset_resolver.py`, `crud.py` đã import module này), lỗi: `"Giới hạn cảnh Muse/ngày phải từ 4 trở lên (mỗi ý tưởng giữ chỗ tối đa 4 cảnh); để trống nếu không giới hạn."`. `renders_per_day` (nếu có) phải `>= 1`, lỗi: `"Giới hạn lượt dựng/ngày phải từ 1 trở lên; để trống nếu không giới hạn."`. Giữ trần 500.
+   - Sửa wizard (`web-next/src/app/campaigns/_components/CampaignWizardModal.tsx`): `min={4}` cho ô `cw-muse-cap`, `min={1}` cho ô `cw-render-cap`; kiểm trong `handleSubmit` theo cùng ngưỡng (thay cho "số nguyên không âm"); thêm một dòng ghi chú dưới hai ô: "Mỗi ý tưởng giữ chỗ tối đa 4 cảnh Muse và 1 lượt dựng."
+   - Test (thêm vào `tests/test_p1_conductor.py`): `POST /api/v1/campaigns` với `budgets={"muse_tasks_per_day": 3}` → 400; `{"renders_per_day": 0}` → 400; `{"muse_tasks_per_day": 4, "renders_per_day": 1}` → 201; `PATCH` campaign với `{"budgets": {"muse_tasks_per_day": 0}}` → 400 và `budgets` cũ giữ nguyên. Test ngân sách hiện có (dùng mức 6, 12 và `renders_per_day: 3`) không cần sửa và phải vẫn xanh.
+
+2. **Nút "Kết thúc" không có hộp xác nhận** (commit `fix(ui): ...`):
+   - Hiện tại: sau E0, `ended` là trạng thái cuối, nhưng `web-next/src/app/campaigns/page.tsx::endCampaign` và `web-next/src/app/campaigns/[id]/page.tsx::handleEnd` gọi `POST /end` ngay khi bấm. Ở trang danh sách nút này nằm sát nút "Tạm dừng".
+   - Sửa: ở cả hai trang, bấm "Kết thúc" chỉ mở `ModalDialog` xác nhận, theo đúng mẫu xóa offer trong `web-next/src/app/offers/page.tsx` (state mục tiêu, nút "Hủy" `secondary`, nút "Xác nhận kết thúc" `danger`). Nội dung: `Kết thúc chiến dịch "<tên>"? Chiến dịch đã kết thúc không thể mở lại; Conductor sẽ ngừng tạo ý tưởng mới cho chiến dịch này.` Chỉ gọi `POST /end` khi bấm xác nhận.
+   - Không thêm xác nhận cho "Tạm dừng" (đảo ngược được).
+
+3. **Code thừa** (commit `refactor(campaigns): ...`):
+   - `api/v1/routes_campaigns_v1.py`: bỏ `except ConductorBusy` ở 4 route tạo, sửa, tạm dừng, kết thúc (các hàm `crud` không ném lỗi này). Chỉ giữ ở route `POST /campaigns/{id}/tick`.
+
+**Không làm trong E1:** đổi cách Conductor giữ chỗ ngân sách theo `content_policy`, đưa `schedule.campaign_digest_at` lên UI, sửa chữ "20:00" viết cứng trong UI/guide.
+
+**Báo cáo cuối P1** (theo mục 7) phải kèm các bước người dùng tự kiểm trên máy thật dưới đây; Gemini không tự chạy các bước này:
+1. Trước lần chạy app đầu tiên sau P1: sao lưu DB thật (tab "Sao lưu & Khôi phục (.vcx)" trong `/settings`, hoặc chép `%LOCALAPPDATA%\VideoCreatorV2\app.db` khi app đang tắt). DB thật đang ở migration `035`; lần chạy đó tự áp `036`–`041`.
+2. Tạo một campaign "Chỉ kéo traffic" cho một kênh, và một campaign promo với offer nhập từ link (affiliate thì kèm link có mã).
+3. Sau 24 giờ: số item mỗi campaign đúng `daily_target` và đúng tỷ lệ growth/promo của giai đoạn kênh; item tự đi qua các cột kanban tới "Sẵn sàng" mà không cần bấm tay; không có đề xuất mới nào từ auto hunter/quét cho kênh đang chạy campaign.
+4. Digest Telegram đến đúng 20:00; bấm "✅ Duyệt tất cả đạt luật cứng" chỉ duyệt video không vi phạm luật cứng.
 
 ---
 
