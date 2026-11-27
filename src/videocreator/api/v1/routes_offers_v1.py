@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 
 from videocreator.ai.base import AIError
 from videocreator.api.v1.deps import resolve_workspace_id
+from videocreator.config import load_settings
 from videocreator.jobs import QuotaWaitRequested
 from videocreator.offers import (
     create_offer,
@@ -30,8 +31,9 @@ def api_v1_list_offers(
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     ws_id = resolve_workspace_id(paths.db_file, workspace_id)
+    settings = load_settings(paths.config_file)
     items = list_offers(
-        paths.db_file, ws_id, include_inactive=include_inactive
+        paths.db_file, ws_id, include_inactive=include_inactive, settings=settings
     )
     return JSONResponse({"offers": items, "workspace_id": ws_id})
 
@@ -99,7 +101,8 @@ def api_v1_create_offer(
 @router.get("/offers/{offer_id}")
 def api_v1_get_offer(request: Request, offer_id: int) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
-    offer = get_offer(paths.db_file, offer_id)
+    settings = load_settings(paths.config_file)
+    offer = get_offer(paths.db_file, offer_id, settings=settings)
     if offer is None:
         raise HTTPException(status_code=404, detail=f"Không tìm thấy Offer #{offer_id}")
     return JSONResponse({"offer": offer})

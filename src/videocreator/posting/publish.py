@@ -8,7 +8,7 @@ from typing import Any, Callable
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.paths import AppPaths
 from videocreator.posting.base import Poster, TransientPostError
-from videocreator.posting.captions import format_platform_caption
+from videocreator.posting.captions import build_publish_caption
 from videocreator.posting.facebook import FINISH_SENT_MARK, FacebookPagePoster
 from videocreator.posting.instagram import InstagramReelsPoster
 from videocreator.posting.oauth_refresh import refresh_token_if_needed
@@ -27,6 +27,7 @@ from videocreator.posting.youtube import YouTubePoster
 from videocreator.secrets_store import SecretsStore
 from videocreator.state_posts import transition_post
 from videocreator.timeutil import parse_iso_utc, utc_now
+from videocreator.tracking.links import ensure_tracked_link
 
 logger = logging.getLogger("videocreator.posting.publish")
 
@@ -138,6 +139,22 @@ def _publish_one_post(
             except Exception as ref_exc:
                 logger.warning("Token refresh check failed for account %s: %s", post_row.get("account_id"), ref_exc)
 
+        tracked_link = ensure_tracked_link(paths, post_row, video_row)
+        ws_id = int(video_row.get("workspace_id") or 1)
+        cp_row = query_one(
+            paths.db_file,
+            "SELECT bio_url FROM channel_profiles WHERE workspace_id = ?",
+            (ws_id,),
+        )
+        bio_url = str(cp_row.get("bio_url") or "") if cp_row is not None else ""
+        caption = build_publish_caption(
+            paths,
+            video_row,
+            platform,
+            tracked_link=tracked_link,
+            bio_url=bio_url,
+        )
+
         if platform in PUBLIC_URL_PLATFORMS:
             _staged_video_url(paths, video_row, video_path, staged_urls, r2_uploader)
         video_url = staged_urls.get(video_id, "")
@@ -145,7 +162,7 @@ def _publish_one_post(
             account=post_row,
             video_url=video_url,
             video_path=video_path,
-            caption=format_platform_caption(video_row, platform),
+            caption=caption,
             post=post_row,
         )
         transition_post(

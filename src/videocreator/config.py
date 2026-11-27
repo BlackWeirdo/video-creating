@@ -152,6 +152,20 @@ class ModelsConfig(BaseModel):
     mirror_base_url: str = ""
 
 
+class TrackingConfig(BaseModel):
+    clickable_link_platforms: list[str] = Field(
+        default_factory=lambda: ["facebook", "threads"]
+    )
+
+
+class AffiliateNetworkConfig(BaseModel):
+    sub_id_param: str = ""
+
+
+class AffiliateConfig(BaseModel):
+    networks: dict[str, AffiliateNetworkConfig] = Field(default_factory=dict)
+
+
 class Settings(BaseModel):
     role: Literal["server", "client"] = "server"
     host: str = "127.0.0.1"
@@ -180,6 +194,8 @@ class Settings(BaseModel):
     worker: WorkerConfig = Field(default_factory=WorkerConfig)
     web_ui: WebUIConfig = Field(default_factory=WebUIConfig)
     models: ModelsConfig = Field(default_factory=ModelsConfig)
+    tracking: TrackingConfig = Field(default_factory=TrackingConfig)
+    affiliate: AffiliateConfig = Field(default_factory=AffiliateConfig)
 
 
 # Parsed settings per config file, valid while the file's (mtime, size) signature is unchanged.

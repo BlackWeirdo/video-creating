@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from videocreator.config import Settings
 from videocreator.db import get_write_conn, query_all, query_one, record_audit
 from videocreator.jsonutil import loads_or
 from videocreator.products import (
@@ -52,6 +54,42 @@ def is_http_url(url: str) -> bool:
         return False
     parsed = urlparse(clean)
     return parsed.scheme in ("http", "https") and bool(parsed.netloc)
+
+
+SUB_ID_PLACEHOLDER_RE = re.compile(r"\{sub_id\}|%7[bB]sub_id%7[dD]")
+
+
+def has_sub_id_placeholder(url: str) -> bool:
+    return bool(SUB_ID_PLACEHOLDER_RE.search(str(url or "")))
+
+
+def resolve_network_sub_id_param(network: str, settings: Settings | None) -> str:
+    if settings is None:
+        return ""
+    net_key = str(network or "").strip().lower()
+    if not net_key:
+        return ""
+    for cfg_key, net_cfg in settings.affiliate.networks.items():
+        if str(cfg_key).strip().lower() == net_key:
+            return str(net_cfg.sub_id_param or "").strip()
+    return ""
+
+
+def compute_offer_attributable(
+    *,
+    kind: str,
+    source_url: str,
+    affiliate_url: str,
+    network: str,
+    settings: Settings | None = None,
+) -> bool:
+    if kind == "own":
+        return bool(str(source_url or "").strip())
+    if kind == "affiliate":
+        if has_sub_id_placeholder(affiliate_url):
+            return True
+        return bool(resolve_network_sub_id_param(network, settings))
+    return False
 
 
 def _default_offer_profile() -> dict[str, Any]:
@@ -164,6 +202,7 @@ def _hydrate_offer_row(
     row: dict[str, Any],
     *,
     products_by_id: dict[int, dict[str, Any]] | None = None,
+    settings: Settings | None = None,
 ) -> dict[str, Any]:
     pid = int(row["product_id"])
     if products_by_id is not None and pid in products_by_id:
@@ -171,15 +210,19 @@ def _hydrate_offer_row(
     else:
         product = get_product(db_file, pid)
     profile = _parse_stored_profile(row.get("profile_json"))
+    kind = str(row["kind"])
+    source_url = str(row.get("source_url") or "")
+    affiliate_url = str(row.get("affiliate_url") or "")
+    network = str(row.get("network") or "")
     return {
         "id": int(row["id"]),
         "workspace_id": int(row["workspace_id"]),
         "product_id": pid,
         "name": str(product["name"]) if product else "",
-        "kind": str(row["kind"]),
-        "source_url": str(row.get("source_url") or ""),
-        "affiliate_url": str(row.get("affiliate_url") or ""),
-        "network": str(row.get("network") or ""),
+        "kind": kind,
+        "source_url": source_url,
+        "affiliate_url": affiliate_url,
+        "network": network,
         "price": float(row["price"]) if row.get("price") is not None else None,
         "currency": str(row.get("currency") or "VND"),
         "commission_pct": (
@@ -190,15 +233,27 @@ def _hydrate_offer_row(
         "profile": profile,
         "profile_json": json.dumps(profile, ensure_ascii=False),
         "status": str(row.get("status") or "active"),
+        "attributable": compute_offer_attributable(
+            kind=kind,
+            source_url=source_url,
+            affiliate_url=affiliate_url,
+            network=network,
+            settings=settings,
+        ),
         "last_checked_at": row.get("last_checked_at"),
         "created_at": str(row.get("created_at") or ""),
         "product": product,
     }
 
 
-def get_offer(db_file: Path, offer_id: int) -> dict[str, Any] | None:
+def get_offer(
+    db_file: Path,
+    offer_id: int,
+    *,
+    settings: Settings | None = None,
+) -> dict[str, Any] | None:
     row = query_one(db_file, "SELECT * FROM offers WHERE id = ?", (int(offer_id),))
-    return _hydrate_offer_row(db_file, row) if row is not None else None
+    return _hydrate_offer_row(db_file, row, settings=settings) if row is not None else None
 
 
 def list_offers(
@@ -206,6 +261,7 @@ def list_offers(
     workspace_id: int,
     *,
     include_inactive: bool = False,
+    settings: Settings | None = None,
 ) -> list[dict[str, Any]]:
     ws_id = int(workspace_id)
     if include_inactive:
@@ -229,7 +285,10 @@ def list_offers(
             prod = get_product(db_file, pid)
             if prod is not None:
                 products_by_id[pid] = prod
-    return [_hydrate_offer_row(db_file, r, products_by_id=products_by_id) for r in rows]
+    return [
+        _hydrate_offer_row(db_file, r, products_by_id=products_by_id, settings=settings)
+        for r in rows
+    ]
 
 
 def create_offer(

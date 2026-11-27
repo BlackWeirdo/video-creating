@@ -513,6 +513,9 @@ export default function OffersPage() {
                       onChange={(e) => setImportAffiliateUrl(e.target.value)}
                       placeholder="https://shope.ee/..."
                     />
+                    <p className="text-[11.5px] text-[var(--text-muted)] mt-1">
+                      Thêm {"{sub_id}"} vào link (vd ...?sub_id={"{sub_id}"}) để đo hoa hồng theo từng video.
+                    </p>
                   </div>
                   <div>
                     <FieldLabel htmlFor="imp-net">Sàn / Mạng lưới</FieldLabel>
@@ -687,6 +690,9 @@ export default function OffersPage() {
                   onChange={(e) => setAffiliateUrl(e.target.value)}
                   placeholder="https://shope.ee/..."
                 />
+                <p className="text-[11.5px] text-[var(--text-muted)] mt-1">
+                  Thêm {"{sub_id}"} vào link (vd ...?sub_id={"{sub_id}"}) để đo hoa hồng theo từng video.
+                </p>
               </div>
               <div>
                 <FieldLabel htmlFor="of-src-url">Link trang sản phẩm gốc</FieldLabel>
@@ -832,6 +838,9 @@ export default function OffersPage() {
                       <Badge tone={statusTone}>{STATUS_LABELS[offer.status]}</Badge>
                       {offer.network && (
                         <Badge tone="neutral">{offer.network}</Badge>
+                      )}
+                      {offer.kind === "affiliate" && offer.attributable === false && (
+                        <Badge tone="amber">Chưa đo được theo video</Badge>
                       )}
                     </div>
                   </div>

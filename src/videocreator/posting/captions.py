@@ -6,12 +6,12 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+from videocreator.config import load_settings
 from videocreator.db import query_one
 from videocreator.paths import AppPaths
 
 
-def format_platform_caption(video_row: dict[str, Any], platform: str) -> str:
-    """Extracts the platform-specific caption text + hashtags from `videos.captions_json` merged over `plan_json`."""
+def _extract_caption_parts(video_row: dict[str, Any], platform: str) -> tuple[str, list[str]]:
     plan_caps: dict[str, Any] = {}
     if video_row.get("plan_json"):
         try:
@@ -38,9 +38,84 @@ def format_platform_caption(video_row: dict[str, Any], platform: str) -> str:
         plat_obj = {}
     text = str(plat_obj.get("text") or "").strip()
     tags = [str(t).strip() for t in (plat_obj.get("hashtags") or []) if str(t).strip()]
+    return text, tags
+
+
+def format_platform_caption(video_row: dict[str, Any], platform: str) -> str:
+    """Extracts the platform-specific caption text + hashtags from `videos.captions_json` merged over `plan_json`."""
+    text, tags = _extract_caption_parts(video_row, platform)
     if tags:
         return f"{text}\n\n{' '.join(tags)}".strip()
     return text
+
+
+def build_publish_caption(
+    paths: AppPaths,
+    video_row: dict[str, Any],
+    platform: str,
+    *,
+    tracked_link: dict[str, Any] | None = None,
+    bio_url: str = "",
+) -> str:
+    """Builds the live publish caption (body -> link/bio line -> [disclosure slot] -> hashtags) within `max_caption_chars` (D6, D7)."""
+    plat = str(platform or "").strip().lower()
+    settings = load_settings(paths.config_file)
+    clickable_platforms = {
+        str(p).strip().lower()
+        for p in settings.tracking.clickable_link_platforms
+        if str(p).strip()
+    }
+
+    text, tags = _extract_caption_parts(video_row, plat)
+
+    link_line = ""
+    if tracked_link:
+        if plat in clickable_platforms:
+            tracked_url = str(tracked_link.get("tracked_url") or "").strip()
+            if tracked_url:
+                link_line = f"🔗 {tracked_url}"
+        elif str(bio_url or "").strip():
+            sub_id = str(tracked_link.get("sub_id") or "").strip()
+            if sub_id:
+                link_line = f"🔗 Link ở bio — mã {sub_id}"
+
+    # Reserved slot between link line and hashtags for public disclosure labels (WP-2.7).
+    disclosure_line = ""
+
+    tail_blocks: list[str] = []
+    if link_line:
+        tail_blocks.append(link_line)
+    if disclosure_line:
+        tail_blocks.append(disclosure_line)
+    hashtags_line = " ".join(tags)
+    if hashtags_line:
+        tail_blocks.append(hashtags_line)
+
+    tail_str = "\n\n".join(tail_blocks)
+    if text and tail_str:
+        full_caption = f"{text}\n\n{tail_str}"
+    elif text:
+        full_caption = text
+    else:
+        full_caption = tail_str
+
+    limit_cfg = settings.platform_limits.get(plat)
+    max_chars = int(limit_cfg.max_caption_chars) if limit_cfg is not None else 2200
+    if len(full_caption) <= max_chars:
+        return full_caption
+
+    if not tail_str:
+        if max_chars <= 0:
+            return ""
+        budget = max(0, max_chars - 1)
+        return f"{text[:budget].rstrip()}…" if budget > 0 else "…"
+
+    avail_body = max_chars - len(tail_str) - 3  # 2 for "\n\n" + 1 for "…"
+    if avail_body >= 1:
+        trimmed_body = f"{text[:avail_body].rstrip()}…"
+        return f"{trimmed_body}\n\n{tail_str}"
+
+    return tail_str[:max_chars]
 
 
 def build_manual_bundle_zip(paths: AppPaths, video_id: int) -> Path:

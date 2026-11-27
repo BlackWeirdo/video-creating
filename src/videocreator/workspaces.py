@@ -34,6 +34,11 @@ def _slugify(text: str) -> str:
     return slug[:48].strip("-") or "workspace"
 
 
+def slugify(text: str) -> str:
+    """Public ASCII slug helper delegating to `_slugify`."""
+    return _slugify(text)
+
+
 def _parse_workspace_row(row: dict[str, Any]) -> dict[str, Any]:
     raw_settings = loads_or(row.get("settings_json"), {})
     if not isinstance(raw_settings, dict):

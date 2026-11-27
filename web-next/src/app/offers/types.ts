@@ -26,6 +26,7 @@ export interface Offer {
   commission_pct: number | null;
   profile: OfferProfile;
   status: OfferStatus;
+  attributable?: boolean;
   last_checked_at: string | null;
   created_at: string;
   product: Product | null;
