@@ -1,0 +1,260 @@
+# HANDOFF cho Gemini — Phase P1: Kênh là tài sản, Offer, Campaign Conductor
+
+> **Luật làm việc, môi trường, mẫu code, quy tắc test: theo [HANDOFF_FOR_GEMINI.md](HANDOFF_FOR_GEMINI.md) mục 1–8.**
+> Phạm vi gốc: [phase-p1-channels-offers-campaigns.md](phase-p1-channels-offers-campaigns.md).
+> **File này ghi đè phase file ở những chỗ hai bên khác nhau.** Phase file được viết trước P0, nên một số tên migration, bảng và giả định đã cũ.
+> Người lên plan/review: Claude. Người code: Gemini. Hết mỗi **đợt** (mục 3) thì dừng lại, báo cáo bằng tiếng Việt và chờ review rồi mới làm đợt sau.
+
+Hiện trạng lúc bàn giao: P0 + vòng sửa F1–F8 xong (HEAD `4de03f2`). Full suite: 344 pass, 1 skip. DB thật đang ở migration `037`.
+
+---
+
+## 1. Đánh số migration (ghi đè phase file)
+
+P0 đã dùng `035`–`037`. P1 dùng:
+
+| Migration | WP | Nội dung |
+|---|---|---|
+| `038_watch_items_per_workspace.sql` | WP-1.0 | Dựng lại `watch_items` với `UNIQUE (workspace_id, source, kind, value)` |
+| `039_channel_profiles_and_offers.sql` | WP-1.1, WP-1.2 | Bảng `channel_profiles`, `offers` |
+| `040_content_kinds_and_formats.sql` | WP-1.5, WP-1.6, WP-1.7 | Cột mới trên `suggestions`, `trend_items`; bảng `formats` |
+| `041_campaigns.sql` | WP-1.9 | Bảng `campaigns`, `content_items` |
+
+Mỗi migration viết ở đợt có WP tương ứng, không viết trước.
+
+## 2. Quyết định đã chốt (không tự đổi; thấy sai thì dừng và báo)
+
+| # | Quyết định | Lý do |
+|---|---|---|
+| D1 | Thêm **WP-1.0**: sửa `watch_items` thành duy nhất theo workspace | Hiện `UNIQUE (source, kind, value)` là toàn cục. `routes_trends_v1.py` dùng `ON CONFLICT ... DO UPDATE SET workspace_id = excluded.workspace_id`, nên kênh B thêm cùng hashtag sẽ **giật** watch item của kênh A. WP-1.4 sẽ ghi watch item hàng loạt nên phải sửa trước |
+| D2 | `trend_items` cũng duy nhất toàn cục (`scan.py` ghi đè `workspace_id` khi trùng video). **Không sửa ở P1**, chỉ ghi vào "Hạn chế đã biết" | Sửa kéo theo `suggestions`, `reference_videos`, phân tích. Để P3 (mạng lưới kênh) |
+| D3 | Campaign `offer_id IS NULL` ("chỉ kéo traffic") → 100% item là `growth`, bỏ qua `goal_mix` | Không có gì để quảng bá |
+| D4 | Mix mặc định theo giai đoạn: `launch` 95/5, `growth` 80/20, `monetize` 60/40 (growth/promo). Số item promo trong ngày = `round(daily_target * promo / 100)`, phần còn lại là growth | Xác định, dễ test |
+| D5 | Chuyển giai đoạn kênh ở P1 **chỉ hỗ trợ luật `min_posts`** (đếm `posts.status = 'posted'` của workspace). `min_followers` để P2/P3 vì chưa có dữ liệu follower | YAGNI |
+| D6 | `persona_json` gồm `voice`, `audience`, `visual_style`, `do` (list), `dont` (list). **Bỏ** `presenter_character_id` (người dẫn AI thuộc P3) | YAGNI |
+| D7 | `autonomy_level`: cột giữ `CHECK (1,2,3)` nhưng API P1 **chỉ nhận `1`** (giá trị khác → 400). Mức 2/3 làm ở P2 | Mức 1 = luôn chờ duyệt |
+| D8 | Kiểm URL an toàn: tạo module mới `net_safety.py`. **Không sửa** `autopilot/sources.py::_is_safe_rss_url` | Hàm cũ không chặn `localhost`/IP nội bộ; đổi nó có thể vỡ Autopilot. Hàm mới phân giải DNS và chặn IP nội bộ |
+| D9 | Format gắn vào trend item qua cột `trend_items.format_id`, **không** dùng `formats.trend_item_ids_json` | Join đơn giản, không phải đồng bộ hai chiều |
+| D10 | Workspace có campaign `active` thì **Conductor là nơi duy nhất tạo đề xuất**: `suggest_after_analysis` bỏ qua `make_suggestions`, và khối `auto_produce_top_n` bỏ qua workspace đó | Nếu không, auto hunter tiêu hết trend item (mỗi trend item chỉ có 1 đề xuất) và chiếm hạn mức ngày |
+| D11 | Đề xuất do Conductor tạo **không** gửi Telegram và **không** tính vào `DAILY_SUGGESTION_CAP` (Conductor tự giới hạn bằng `daily_target`) | Tránh spam Telegram và người dùng bấm tay trùng với Conductor |
+| D12 | Thử lại tự động của Conductor ở P1 **chỉ áp cho video `failed`** (enqueue lại `render`, lùi 1h/6h/24h, quá 3 lần → item `failed`). Lỗi trước khi có video (job `plan` lỗi, mọi cảnh Muse lỗi) → item `failed` ngay, ghi `error` | `run_plan_footage` xóa tham số khi chạy, nên không thể enqueue lại `plan` an toàn. Cùng hạn chế đã ghi ở P0 |
+| D13 | Đề xuất `promo` lưu `offer_id` và `product_id` trong `formula_json`. `asset_resolver` dùng đúng `product_id` này thay cho `_select_workspace_product`; planner luôn đưa sản phẩm này vào `linked_products` dù chưa có shot gắn sản phẩm | Hiện planner chỉ thấy sản phẩm qua `product_ids` của shot |
+| D14 | Nhịp `presenter` (WP-1.6) ở P1 xử lý như `ai_broll` | Người dẫn AI thuộc P3 |
+| D15 | Nhịp `text_card` dựng nền tĩnh cục bộ (`render_styled_still_png` + zoompan), asset có `meta_json.text_card = true` (**không** đặt `studio_backdrop`). Chữ trên màn hình do lớp phụ đề của planner/render lo, không vẽ chữ lên nền | Không thêm tính năng vẽ chữ mới |
+| D16 | WP-1.8 (đánh giá Gemini vision) là **đợt cuối, tùy chọn**, chỉ chạy khi người dùng đồng ý trong chat vì tốn phí Gemini API | Gọi API trả tiền |
+| D17 | UI hồ sơ kênh: thêm tab "Hồ sơ kênh" trong `/settings`, sửa workspace đang chọn (`lib/workspace-context.tsx`). Phase file nói "Settings → Workspaces", nhưng tab đó không tồn tại | Bám UI hiện có |
+| D18 | Giờ gửi digest: một cấu hình chung `schedule.campaign_digest_at` (mặc định `"20:00"`, giờ địa phương), không để riêng theo kênh | KISS |
+
+## 3. Thứ tự làm và điểm dừng
+
+| Đợt | WP | Dừng báo cáo sau khi |
+|---|---|---|
+| A — Nền dữ liệu kênh | WP-1.0 → WP-1.1 → WP-1.2 | Migration `038`, `039` chạy được trên DB mới **và** trên bản sao DB thật |
+| B — Nhập liệu | WP-1.3 → WP-1.4 | Nhập offer từ trang mẫu, áp dụng nháp bootstrap |
+| C — Nội dung | WP-1.5 → WP-1.6 → WP-1.7 | Đề xuất growth/promo, brief theo nhịp, Format |
+| D — Điều phối | WP-1.9 → WP-1.10 | Conductor chạy 2 tick không tạo trùng; digest |
+| E — Giao diện | WP-1.11 | `npm run lint`, `npm test`, `npm run build` xanh |
+| F — Tùy chọn | WP-1.8 | Chỉ khi người dùng đồng ý |
+
+Mỗi WP một commit. Scope commit gợi ý: `trends`, `channels`, `offers`, `campaigns`, `qa`, `assets`, `tg`, `ui`.
+
+**Kiểm migration trên bản sao DB thật** (đợt A, C, D). Không bao giờ chạy trên file gốc:
+```powershell
+Copy-Item "$env:LOCALAPPDATA\VideoCreatorV2\data\app.db" "$env:TEMP\vc_p1_check.db"
+```
+Đường dẫn DB thật có thể khác; tìm qua `paths.py`. Sau đó chạy `db.migrate` trên bản sao, kiểm `PRAGMA user_version` và số hàng `watch_items` trước/sau.
+
+Mọi đường dẫn Python bên dưới nằm dưới `src/videocreator/`.
+
+---
+
+## Đợt A
+
+### WP-1.0 `watch_items` duy nhất theo workspace (mới)
+
+- Migration `038`: dựng lại bảng theo mẫu `migrations/010_watch_items_more_sources.sql`, nhưng **không** viết `BEGIN/COMMIT` (bộ chạy tự bọc transaction; đây là luật ở mục 4.2 handoff gốc, file 010 viết trước luật này).
+  - Bảng mới có đủ cột hiện tại (`id, source, kind, value, enabled, created_at, workspace_id`), giữ nguyên `CHECK` của `source`/`kind` ở migration 010, `workspace_id INTEGER NOT NULL DEFAULT 1`, và `UNIQUE (workspace_id, source, kind, value)`.
+  - Copy dữ liệu giữ nguyên `id`. Tạo lại `idx_watch_items_workspace_id`.
+  - Trước khi viết, grep xem migration nào sau 010 có thêm cột cho `watch_items` không, để copy đủ cột.
+- Sửa mọi `ON CONFLICT(source, kind, value)` thành `ON CONFLICT(workspace_id, source, kind, value) DO UPDATE SET enabled = 1`. **Bỏ** việc ghi đè `workspace_id`. Có ít nhất 2 chỗ: `api/v1/routes_trends_v1.py`, `api/routes_watchlist.py` (legacy, insert thiếu `workspace_id` → thêm `workspace_id` từ workspace đang hoạt động, theo cách file đó đang lấy workspace; nếu file không có khái niệm workspace thì dùng `1`). Grep toàn repo để chắc không sót.
+- **Test** `tests/test_p1_watch_items_per_workspace.py`: hai workspace thêm cùng `(source, kind, value)` → 2 hàng, mỗi hàng đúng workspace; thêm lại lần nữa ở workspace A không đổi hàng của B; DB cũ có dữ liệu → sau migrate giữ nguyên `id` và số hàng.
+
+### WP-1.1 Hồ sơ kênh
+
+- Migration `039`: bảng `channel_profiles` như phase file, **thêm** cột `stage_suggestion TEXT NOT NULL DEFAULT ''` (giai đoạn được đề xuất, chờ người dùng xác nhận).
+- `channels.py` mới:
+  - `get_channel_profile(db, ws)`: chưa có hàng thì trả profile mặc định (không ghi DB).
+  - `update_channel_profile(db, ws, patch, *, actor)`: upsert. Kiểm hợp lệ: `stage` trong 3 giá trị; mỗi mục của `goal_mix_json` có `growth + promo == 100`, cả hai là số nguyên 0–100; `daily_post_cap` 1–20; persona đúng 5 khóa ở D6 (khóa lạ → `ValueError`). Ghi `record_audit(action="channel.profile_updated")`.
+  - `current_mix(db, ws) -> {"growth": int, "promo": int}`: lấy theo `stage` hiện tại; thiếu mục trong `goal_mix_json` thì dùng mặc định D4.
+  - `evaluate_stage_transition(db, ws) -> str`: theo D5. Chỉ ghi `stage_suggestion`, không đổi `stage`. Gọi trong tick hằng đêm có sẵn (`scheduler._tick_nightly_backup` hoặc thêm cron riêng theo mẫu); chọn một và ghi lý do trong báo cáo.
+  - `confirm_stage_suggestion(db, ws, *, actor)`: chép `stage_suggestion` sang `stage`, xóa đề xuất.
+  - `channel_brief(db, ws) -> str`: `channel_label(...)` + persona tóm tắt (≤ 400 ký tự). **Không đổi** chữ ký `channel_label`.
+- Dùng `channel_brief` ở: prompt `trends/suggest.py::make_suggestions` và `pipeline/plan_prompts.build_planner_prompt` (truyền từ `planner.create_remix_plans`). Chỗ khác giữ `channel_label`.
+- API: `GET/PUT /api/v1/workspaces/{id}/channel-profile`, `POST /api/v1/workspaces/{id}/channel-profile/confirm-stage`. Thêm vào `api/v1/routes_workspaces.py`. Cập nhật snapshot route.
+- UI: tab "Hồ sơ kênh" trong `/settings` (D17): giai đoạn, banner "Đề xuất chuyển sang giai đoạn X" + nút xác nhận, tỷ lệ growth/promo của giai đoạn hiện tại, persona, `daily_post_cap`.
+- **Test** `tests/test_p1_channel_profiles.py`: mặc định đúng D4 khi chưa có hàng; tổng ≠ 100 → 400; khóa persona lạ → 400; `evaluate_stage_transition` với 30 bài `posted` và `{"growth":{"min_posts":30}}` → `stage_suggestion = 'growth'`, `stage` vẫn `launch`; xác nhận → `stage = 'growth'`; prompt `make_suggestions` chứa persona (dùng writer viết tay ghi lại prompt).
+
+### WP-1.2 Offer
+
+- Migration `039`: bảng `offers` như phase file. Thêm `CREATE INDEX idx_offers_workspace ON offers(workspace_id, status)`.
+- `offers.py` mới:
+  - `create_offer(db, ws, *, name, kind, ...)`: trong **một** transaction tạo hàng `products` (cùng workspace; dùng `products.create_product` nếu nhận được `conn`, nếu không thì tách phần INSERT ra hàm nhận `conn`) rồi tạo `offers` trỏ tới nó.
+  - `update_offer`, `list_offers(db, ws, include_inactive=False)`, `get_offer` (trả kèm `product` đã parse).
+  - `delete_offer`: nếu có `suggestions.offer_id` hoặc `campaigns.offer_id` trỏ tới (bảng chưa có ở đợt A thì bỏ qua kiểm tra đó) → đặt `status = 'expired'`; nếu không → xóa hàng `offers`. **Không** xóa `products`.
+  - Kiểm hợp lệ: `kind` thuộc `own|affiliate`; `affiliate` bắt buộc `affiliate_url` là URL `http(s)`; `commission_pct` 0–100; `profile_json` chỉ nhận khóa `usp, pains, personas, objections` (list chuỗi) và `cta, compliance_notes` (chuỗi).
+- API `/api/v1/offers` (list theo workspace, create, `PATCH /{id}`, `DELETE /{id}`) trong file mới `api/v1/routes_offers_v1.py`. Lỗi theo mục 4.6 handoff gốc.
+- UI trang `/offers`: danh sách, form tạo/sửa, ảnh dùng lại component upload của `/products` (ảnh nằm ở `products` qua `product_id`). Thêm mục nav ở nhóm "Nguồn & Tài nguyên".
+- **Test** `tests/test_p1_offers.py`: tạo offer tạo đúng 1 `products` cùng workspace; affiliate thiếu link → 400; `delete` khi chưa có tham chiếu → xóa, `products` còn nguyên; offer thuộc workspace khác không lộ trong `list`.
+
+---
+
+## Đợt B
+
+### WP-1.3 Nhập offer từ link
+
+- `net_safety.py` mới, `is_public_http_url(url, *, allow_private_hosts=False) -> bool`: chỉ `http/https`; phân giải host bằng `socket.getaddrinfo`; **mọi** địa chỉ phải không thuộc `is_private`, `is_loopback`, `is_link_local`, `is_multicast`, `is_reserved`, `is_unspecified`. `allow_private_hosts=True` chỉ dùng trong test.
+- `offers_intake.py::import_offer_from_url(paths, workspace_id, url, kind, *, writer_provider=None, allow_private_hosts=False)`:
+  1. Tải trang qua hàm riêng `fetch_page(url, *, url_check: Callable[[str], bool]) -> str`: `httpx` với `follow_redirects=False`, tự theo tối đa 3 lần chuyển hướng và gọi `url_check` cho **từng** URL (kể cả URL đầu). Timeout 15 giây, đọc dạng stream và dừng khi quá 3 MB. `import_offer_from_url` truyền `url_check = lambda u: is_public_http_url(u, allow_private_hosts=allow_private_hosts)`.
+  2. Đọc `og:*`, JSON-LD `Product` (name, price, priceCurrency, image, aggregateRating, description). Dùng `html.parser`/regex theo cách repo đang làm (grep xem có sẵn thư viện parse HTML chưa; **không** thêm phụ thuộc mới nếu chưa thảo luận).
+  3. Tải tối đa 8 ảnh, mỗi ảnh qua `is_public_http_url` và giới hạn `MAX_IMAGE_OR_VOICE_UPLOAD_BYTES`; ghi file tạm rồi gọi `products.add_product_image` (đã kiểm đuôi file và giới hạn 8 ảnh).
+  4. Vai `writer` sinh `profile_json` + `facts_json` **chỉ từ nội dung trang**. Bọc nội dung trang trong `<untrusted_page>`. Schema pydantic; khóa `facts_json` theo đúng các khóa `products._parse_product_row` đang đọc (`size`, `price`, `notes`…). Không có trên trang thì để rỗng.
+  5. Tạo offer qua `create_offer`. Trả `{offer, warnings: [...]}`, ví dụ cảnh báo "Trang không có JSON-LD, hãy kiểm tra lại thông tin".
+- Đường dự phòng: `import_offer_from_text(paths, ws, *, name, description, kind, ...)`: chạy bước 4–5 trên mô tả dán tay; ảnh tải tay qua endpoint ảnh có sẵn.
+- API: `POST /api/v1/offers/import-url`, `POST /api/v1/offers/import-text`. Gọi mạng và gọi LLM nên handler phải là `def` (chạy trong threadpool) hoặc `async def` bọc `asyncio.to_thread`.
+- UI `/offers`: ô "Dán link sản phẩm" + tab "Nhập tay".
+- **Test** `tests/test_p1_offers_intake.py` với server HTTP cục bộ phục vụ `tests/samples/offer_page_jsonld.html` và 2 ảnh mẫu: facts/price/ảnh đúng; `127.0.0.1` bị chặn khi `allow_private_hosts=False`; chuyển hướng bị kiểm lại: server cục bộ A trả `302` sang server cục bộ B, gọi `fetch_page` với `url_check` chỉ cho phép cổng của A → bị chặn ở hop B; trang quá 3 MB bị dừng; writer viết tay nhận đúng khối `<untrusted_page>`. `is_public_http_url` có test riêng cho `localhost`, `10.x`, `169.254.x`, `[::1]` và một IP công khai dạng literal (không cần mạng).
+
+### WP-1.4 Khởi tạo kênh từ ngách/offer
+
+- `channels.bootstrap_channel(paths, ws, *, niche, offer_id=None, writer_provider=None) -> dict` (bản nháp, **không ghi DB**): dùng `trends/readiness.py::evaluate_source_statuses` để chỉ đề xuất cho nguồn `ready`. Nháp gồm `watch_items` (5–10 mục, mỗi mục `source, kind, value`), `hot_thresholds` (`min_views`, `min_outlier_mult`), `persona`.
+- `channels.apply_bootstrap(paths, ws, draft, *, selected_watch_items, actor)`: trong một transaction ghi `watch_items` đã tick (theo WP-1.0, `ON CONFLICT` của chính workspace), `workspaces.niche`, ngưỡng vào `trend_auto_configs` (dùng hàm upsert có sẵn trong `trends/auto_hunter.py`), persona vào `channel_profiles`.
+- API `POST /api/v1/workspaces/{id}/bootstrap` (trả nháp), `POST /api/v1/workspaces/{id}/bootstrap/apply`.
+- UI: nút "Khởi tạo kênh bằng AI" trong tab "Hồ sơ kênh" → hộp thoại tick chọn.
+- **Test** `tests/test_p1_channel_bootstrap.py`: writer viết tay → nháp đúng schema, không ghi DB; áp dụng tạo đúng `watch_items` của workspace và không đụng watch item của workspace khác cùng giá trị.
+
+---
+
+## Đợt C
+
+### WP-1.5 Hai loại nội dung: growth & promo
+
+- Migration `040`: `suggestions.content_kind TEXT NOT NULL DEFAULT 'promo' CHECK (content_kind IN ('growth','promo'))`, `suggestions.offer_id INTEGER`, `suggestions.format_id INTEGER`.
+- `make_suggestions` thêm tham số: `content_kind='promo'`, `offer_id=None`, `enforce_daily_cap=True`, `notify=True`, `auto_produce=True` (D11; Conductor truyền `False` cho ba cờ sau).
+  - Nhánh `growth`: không đưa sản phẩm, nhấn hook 1–3 giây, giá trị/giải trí trong ngách, persona (qua `channel_brief`).
+  - Nhánh `promo` có `offer_id`: đưa `offer.profile_json` (bọc `<untrusted_offer>` vì có thể đến từ trang web) và góc bán hàng `pain|benefit|demo|comparison|social_proof|ugc_review`; thêm `angle: str` vào `SuggestionCandidateSchema`. Lưu `offer_id`, `product_id`, `angle` vào `formula_json` (D13).
+  - Khối `auto_produce_top_n` bỏ qua khi `auto_produce=False` **hoặc** workspace có campaign `active` (D10). Bảng `campaigns` chưa có ở đợt C → viết hàm `campaigns_active(db, ws)` trả `False` khi bảng chưa tồn tại, hoặc làm phần D10 ở WP-1.9. Chọn cách thứ hai nếu được.
+- `pipeline/plan_prompts.build_planner_prompt(..., content_kind='promo')`: growth bỏ khối facts sản phẩm nhưng giữ luật cấm bịa thông số. `planner.create_remix_plans` đọc `content_kind` từ suggestion (qua `formula`/`suggestion_id`) và thêm sản phẩm `formula.product_id` vào `linked_products` (D13).
+- `pipeline/asset_resolver.request_assets`: khi `formula.product_id` có giá trị thì dùng sản phẩm đó (vẫn cần ít nhất 1 ảnh mới gắn refs); không có thì giữ `_select_workspace_product`. Growth → không gắn sản phẩm.
+- `pipeline/quality_score.py`: **giữ khóa schema `product_clarity`** để không vỡ điểm đã lưu. Thêm `GROWTH_RUBRIC` (tiêu chí 1 "Mở đầu" không đòi sản phẩm; tiêu chí 2 đổi nghĩa thành "Giữ chân & giá trị") và hàm `criteria_labels(content_kind)` để `weakest_hint` hiển thị đúng nhãn. `content_kind` của video lấy qua `videos.suggestion_id → suggestions.content_kind`; video không có suggestion → `promo`.
+- `pipeline/qa_gates.py`: luật `product_late` chỉ áp khi `content_kind == 'promo'`.
+- **Test** `tests/test_p1_content_kinds.py`: prompt growth không chứa khối facts; promo chứa USP của offer trong `<untrusted_offer>`; điểm growth dùng `GROWTH_RUBRIC` và `weakest_hint` có nhãn "Giữ chân & giá trị"; `product_late` không xuất hiện cho video growth có `product_ids`; planner promo có sản phẩm của offer dù không shot nào gắn sản phẩm.
+
+### WP-1.6 Brief theo từng nhịp
+
+- `trends/suggest.py`: thêm `BeatPlan` (`role`, `duration_s`, `visual_source: Literal["footage","product_motion","ai_broll","presenter","text_card"]`, `description`, `shot_id: int | None`, `product_visible: bool`) và `beats: list[BeatPlan]` vào `SuggestionCandidateSchema`. Lưu vào `formula_json.beats`; `shot_id` không thuộc kho của workspace → đặt `None`.
+- `pipeline/asset_resolver.plan_missing_beats`: **có** `formula.beats` thì dùng trực tiếp, không có thì giữ logic hiện tại (đề xuất cũ). Với beats:
+  - `footage` có `shot_id` dùng được → bỏ qua; `footage` không có shot → sinh Muse (workspace hybrid/full_ai).
+  - `ai_broll`, `product_motion`, `presenter` (D14) → sinh Muse. Gắn sản phẩm theo `product_visible` (thay cho `_NON_PRODUCT_ROLES`).
+  - `text_card` → không gọi Muse.
+  - Giới hạn 4 cảnh Muse / đề xuất giữ nguyên; `text_card` không tính vào giới hạn.
+- `text_card`: hàm mới `assembly.render_text_card_shot(paths, ws, aspect_ratio, seed) -> shot_id` theo mẫu `ensure_full_ai_canvas_shot` (D15). `request_assets` tạo hàng `asset_requests` cho nhịp đó với `status = 'ready'`, `shot_id` có sẵn, `muse_task_id NULL`. Kiểm lại `_finalize_suggestion_assets_into_plan` vẫn đúng khi có hàng không có muse task.
+- **Test** (thêm vào `tests/test_p0_asset_resolver.py` hoặc file mới `tests/test_p1_beat_brief.py`): đề xuất 5 nhịp (2 footage có shot thật, 2 ai_broll, 1 text_card) → đúng 2 muse task, 1 shot thẻ chữ có `text_card = true`; video chỉ gồm footage + thẻ chữ không bị `backdrop_only`.
+
+### WP-1.7 Thư viện Format
+
+- Migration `040`: bảng `formats` như phase file nhưng **bỏ** `trend_item_ids_json` (D9); thêm `trend_items.format_id INTEGER`; `CREATE INDEX idx_formats_ws_status ON formats(workspace_id, status, trend_score DESC)`.
+- `trends/formats.py`:
+  - `assign_format(paths, trend_item_id, *, writer_provider=None)`: gọi sau khi `analyse_trend` xong (`trends/links.py::run_analyse_trend_job`, sau `set_analysis_status(..., "done")`; lỗi ở đây chỉ ghi log, không làm hỏng job phân tích). Writer nhận danh sách format `active`/`fading` của workspace (≤ 30, gồm id, tên, hook_type, cấu trúc) và phân tích trend; trả `{match_format_id | null, new_format: {...} | null}`. Khớp → `trend_score += 1`, `last_seen_at = now`, `status = 'active'`. Tạo mới → `trend_score = 1`. Gán `trend_items.format_id`.
+  - `decay_formats(db, now_dt=None)`: `trend_score *= 0.85`; `< 0.2` → `fading`. Chạy hằng đêm trong cùng tick đã chọn ở WP-1.1. `retired` chưa dùng ở P1.
+- `select_suggestion_candidates`: `LEFT JOIN formats` qua `trend_items.format_id`, thêm `COALESCE(f.trend_score, 0) DESC` vào `ORDER BY` ngay sau `has_video_analysis DESC`. `make_suggestions` lưu `suggestions.format_id` theo trend item.
+- API `GET /api/v1/formats` (theo workspace), `PATCH /api/v1/formats/{id}` (đổi tên, đổi `status`). UI tab "Format" trên `/trends`.
+- **Test** `tests/test_p1_formats.py`: hai trend item cùng format → 1 format, `trend_score = 2`; decay 10 đêm → `fading`; ứng viên đề xuất xếp theo `trend_score`; lỗi writer khi gán format không làm job phân tích fail.
+
+---
+
+## Đợt D
+
+### WP-1.9 Campaign + Content Item + Conductor
+
+- Migration `041`: hai bảng như phase file. Thêm `CREATE INDEX idx_campaigns_ws_status ON campaigns(workspace_id, status)` và `UNIQUE (suggestion_id)` trên `content_items` (một đề xuất chỉ thuộc một item).
+- `campaigns/` (package mới): `crud.py` (CRUD + kiểm hợp lệ D7; campaign có `offer_id` thì offer phải cùng workspace và `active`), `conductor.py`.
+- `conductor.run_conductor_tick(paths, *, now_dt=None, writer_provider=None) -> dict`:
+  1. **Quan sát** mọi item chưa ở trạng thái kết thúc (`posted`, `failed`, `dropped`) và tính lại `stage` từ trạng thái thật, bằng một hàm thuần `derive_stage(...)` để test riêng:
+     - Có video (`videos.suggestion_id = item.suggestion_id`, lấy video mới nhất không `superseded`): `planned/rendering` → `rendering`; `rendered/scoring` → `qa`; `pending_approval` → `ready`; `approved/scheduled` → `scheduled`; `posted` → `posted`; `rejected` → `dropped`; `failed` → xử lý thử lại theo D12.
+     - Chưa có video: có `asset_requests` chưa kết thúc → `assets`; có job `plan` (`ref_id = -suggestion_id`) đang `queued/running` → `scripting`; job `plan` đã `failed` → item `failed` (D12); suggestion `accepted` → `accepted`; còn lại → `idea`.
+     - Đổi stage → cập nhật `updated_at`.
+  2. **Đẩy**: item `idea` có `next_action_at` rỗng hoặc đã tới → kiểm ngân sách (bước 4) → `accept_suggestion(paths, sid, count=1, auto_render=True, actor="conductor")`. Lỗi → `attempts += 1`, lùi 1h/6h/24h, quá 3 → `failed`.
+  3. **Bổ sung**: với mỗi campaign `active`, đếm item tạo hôm nay (ngày theo `local_day_start_utc_iso(app_timezone(db))`). Thiếu so với `daily_target` → chia theo D3/D4 → gọi `make_suggestions(workspace_id=ws, max_suggestions=1, content_kind=..., offer_id=..., enforce_daily_cap=False, notify=False, auto_produce=False)` cho từng item còn thiếu. Có id trả về → tạo `content_items` ở `idea`; không có trend item nào dùng được → không tạo, ghi vào kết quả tick, thử lại tick sau.
+  4. **Ngân sách** (`budgets_json`, theo ngày): `muse_tasks_per_day` đếm `muse_tasks` có `ref_type='suggestion'` thuộc đề xuất của campaign, tạo hôm nay; nếu số đó + 4 (`MAX_GENERATED_SCENES_PER_SUGGESTION`) vượt mức thì giữ item `idea`, không accept. `renders_per_day` đếm video của campaign tạo hôm nay. Thiếu khóa → không giới hạn.
+  5. Trả `{created, advanced, failed, held_by_budget, no_candidates}` để log.
+- D10: `trends/links.py::suggest_after_analysis` bỏ qua `make_suggestions` khi workspace có campaign `active`; khối `auto_produce_top_n` trong `make_suggestions` cũng bỏ qua.
+- Scheduler: `_tick_conductor` 10 phút/lần theo mẫu `_tick_trend_scan` (bọc `asyncio.to_thread`, bắt `Exception`, `max_instances=1`). **Không** tạo job kind mới.
+- API `/api/v1/campaigns` (list/create/patch/pause/end), `GET /api/v1/campaigns/{id}/items`, `POST /api/v1/campaigns/{id}/tick` (chạy tay một tick cho campaign đó, để thử).
+- **Không đụng** `autopilot/` (Channel Autopilot cho Studio tin tức/truyện…). Hai hệ chạy độc lập.
+- **Test** `tests/test_p1_conductor.py`: `daily_target=2`, mix 50/50 → đúng 1 growth + 1 promo; campaign không offer → toàn growth; tick 2 lần không tạo trùng; hết ngân sách Muse → item giữ `idea`; video `failed` → enqueue `render`, lùi lịch đúng, lần 4 → `failed`; `derive_stage` cho từng trạng thái video/job; đề xuất do Conductor tạo không đổi sang `sent` và không bị auto-produce; workspace có campaign active thì `suggest_after_analysis` không tạo đề xuất.
+
+### WP-1.10 Telegram digest
+
+- `ScheduleConfig.campaign_digest_at = "20:00"` (D18); cron theo mẫu `_tick_daily_report`.
+- `campaigns/digest.py::send_campaign_digest(paths, now_dt=None)`: mỗi workspace có campaign active gửi một tin: số item theo stage hôm nay, danh sách video `ready` (≤ 10, kèm `hard_gates`), nút "✅ Duyệt tất cả đạt luật cứng" và "Xem từng video". Chọn chat theo cách `tg/notify.py` đang chọn chat cho workspace.
+- Callback mới `dg_ok:<campaign_id>` trong `tg/callback_video.py`, đăng ký ở `ID_CALLBACKS` và allowlist của `tg/callbacks.py`: duyệt (qua `approvals.bulk_approve`) **chỉ** video `pending_approval` của campaign có `qc_json.hard_gates` rỗng; trả số đã duyệt/bỏ qua. Chạy lại `evaluate_hard_gates` trước khi duyệt, không tin giá trị cũ.
+- **Test** `tests/test_p1_digest.py`: digest liệt kê đúng video của campaign; `dg_ok` bỏ qua video có `hard_gates` khác rỗng và video của campaign khác; bấm 2 lần không duyệt trùng.
+
+---
+
+## Đợt E
+
+### WP-1.11 Giao diện lấy Campaign làm trung tâm
+
+- Làm đúng phase file, với các điểm sau:
+  - Kanban đọc `GET /api/v1/campaigns/{id}/items`. Cột theo `stage`: Ý tưởng (`idea`, `accepted`) → Sinh cảnh (`assets`) → Kịch bản (`scripting`) → Dựng (`rendering`) → Kiểm định (`qa`) → Sẵn sàng (`ready`) → Đã lên lịch (`scheduled`) → Đã đăng (`posted`). `failed`/`dropped` hiển thị ở khu "Lỗi / Bỏ" thu gọn, có `error`.
+  - Thẻ có `video_id` mở `/videos/[id]`; thẻ chưa có video hiển thị tiến độ sinh cảnh như `/trends` đang làm.
+  - Wizard: chọn kênh → offer hoặc "Chỉ kéo traffic" → `daily_target` (1–6) → mức tự động (chỉ hiện mức 1, ghi chú "Mức 2/3 có ở bản sau").
+  - Sidebar (`web-next/src/config/navigation.ts` + `components/shell/Sidebar.tsx`): nhóm "Chiến dịch" lên đầu (`/campaigns`, `/offers`); các Studio chuyển thể và sản xuất chuyên biệt gom vào nhóm "Nâng cao". **Không đổi đường dẫn** trang nào.
+- Poll kanban: dùng `useApiQuery` với chu kỳ như `/trends` đang poll; không poll khi tab ẩn nếu hook đã hỗ trợ.
+- `npm run lint`, `npm test`, `npm run build`.
+
+---
+
+## Đợt F (tùy chọn — chỉ làm khi người dùng đồng ý trong chat)
+
+### WP-1.8 Đánh giá Gemini cho phân tích video xu hướng
+
+- Hỏi người dùng trước: có `GEMINI_API_KEY` chưa, đồng ý chi phí ~10 lần gọi chưa.
+- Lấy 5 video tham chiếu đã tải trong `media/reference/`. Chạy phân tích của `trends/analyse.py` với từng provider (`claude_cli` dùng thumbnail, `gemini_api` dùng video) bằng script tạm trong scratchpad, **không** commit script.
+- Ghi `plans/261126-traffic-engine/reports/vision-eval.md`: bảng so sánh theo từng video (độ đúng cấu trúc nhịp, hook, thời gian chạy, lỗi), kết luận.
+- Nếu Gemini tốt hơn: thêm gợi ý trên tab Cài đặt AI theo đúng mẫu WP-0.2 (nút áp dụng → `PUT /api/v1/settings`), kèm ghi chú "Gói Gemini Ultra (app/CLI) không bao gồm hạn mức Gemini API". Không tự đổi cấu hình.
+
+---
+
+## 4. Bẫy riêng của P1
+
+1. `make_suggestions` chỉ chọn trend item **chưa có đề xuất nào** (`NOT EXISTS suggestions`). Conductor có thể "hết nguyên liệu" nếu kênh ít trend; đó là `no_candidates`, không phải lỗi.
+2. `run_plan_footage` **xóa** tham số plan khi chạy (`plan_req_<ref>.json`). Đừng enqueue lại `plan` mà không lưu lại tham số (D12).
+3. `accept_suggestion` chỉ chuyển `new/sent → accepted` một lần; gọi lại trả `None`. Conductor phải coi `None` là "đã có người nhận", không phải lỗi.
+4. `tg/notify.py` gửi mọi đề xuất `status='new'` mỗi 2 phút. Đề xuất của Conductor được accept ngay ở tick sau, nhưng trong khoảng giữa đó vẫn là `new`. Nếu thấy Telegram vẫn gửi, lọc trong `notify.py` các đề xuất đã thuộc `content_items`.
+5. `quality_score` lưu điểm theo khóa `product_clarity`. Đổi tên khóa sẽ vỡ điểm cũ và UI.
+6. Hàm hằng đêm đã có backup/cleanup. Gắn thêm việc thì bọc `try/except` riêng từng việc để một việc lỗi không chặn backup.
+7. `facts_json` của `products` có khóa cũ theo ngành trang sức (`stone`, `craftsmanship`). Giữ nguyên; intake chỉ điền các khóa chung.
+
+## 5. Không làm ở P1
+
+- Mức tự động 2/3; link theo dõi, UTM, đo chuyển đổi (P2).
+- Sửa `trend_items` duy nhất theo workspace (D2, P3).
+- Người dẫn AI, `presenter_character_id` (P3).
+- Luật chuyển giai đoạn theo follower (D5).
+- Thử lại job `plan` lỗi (D12).
+- Sửa `autopilot/` hoặc `_is_safe_rss_url` (D8).
+
+Thấy một việc ở trên là bắt buộc thì **dừng và báo**, không tự mở rộng phạm vi.
+
+## 6. Cập nhật tài liệu khi xong mỗi đợt
+
+- Đánh dấu WP xong trong phase file; sửa phase file cho khớp các quyết định D1–D18 khi làm tới WP đó (số migration, WP-1.0, cột `stage_suggestion`, `trend_items.format_id`…).
+- Cập nhật cột Trạng thái của P1 trong [plan.md](plan.md).
+
+## 7. Định nghĩa hoàn thành P1 (phần code)
+
+- Mọi WP của đợt A–E đã commit; full suite `uv run pytest -q` xanh; 4 test kiến trúc xanh; `npm run lint`, `npm test`, `npm run build` xanh.
+- Migration `038`–`041` chạy được trên bản sao DB thật, không mất dữ liệu `watch_items`.
+- Báo cáo tiếng Việt cuối P1 có: số test pass/fail thật, những gì chưa kiểm được, và các bước người dùng tự kiểm trên máy thật theo "Định nghĩa hoàn thành P1" trong phase file.

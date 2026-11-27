@@ -1,6 +1,6 @@
 # Phase P3 — Mạng lưới kênh & mở rộng
 
-Phụ thuộc: P2 | Migration: `041_channel_network.sql` | Ước lượng: 3–4 tuần
+Phụ thuộc: P2 | Migration: `044_channel_network.sql` | Ước lượng: 3–4 tuần
 Mục tiêu: quản lý nhiều kênh như một mạng lưới tài sản traffic; đẩy bất kỳ yêu cầu quảng bá nào tới đúng kênh; giữ khán giả ở nơi người dùng sở hữu.
 
 ---

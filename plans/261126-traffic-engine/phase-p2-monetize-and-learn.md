@@ -1,13 +1,13 @@
 # Phase P2 — Khai thác traffic: link theo dõi, đo lường, vòng học
 
-Phụ thuộc: P1 | Migration: `039`–`040` | Ước lượng: 3 tuần
+Phụ thuộc: P1 | Migration: `042`–`043` | Ước lượng: 3 tuần
 Mục tiêu: mỗi video quảng bá có link theo dõi riêng, biết video nào ra click/đơn/hoa hồng, và Conductor tự dồn sản lượng vào công thức đang thắng. Bật dần tự động hóa có kiểm soát.
 
 ---
 
 ## WP-2.1 Link theo dõi (UTM / sub_id)
 
-Migration `039_tracking_and_conversions.sql`:
+Migration `042_tracking_and_conversions.sql`:
 ```sql
 CREATE TABLE tracked_links (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -38,7 +38,7 @@ CREATE TABLE tracked_links (
 
 ## WP-2.3 Nhập báo cáo chuyển đổi / hoa hồng
 
-Cùng migration `039`:
+Cùng migration `042`:
 ```sql
 CREATE TABLE conversions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -62,14 +62,14 @@ CREATE TABLE conversions (
 
 ## WP-2.4 Trang link-in-bio (tĩnh, trên R2)
 
-- `src/videocreator/tracking/bio_page.py::publish_bio_page(paths, workspace_id)`: sinh 1 file HTML tĩnh (persona kênh, offer đang chạy, video mới, mã ngắn → tracked link) và tải lên R2 bằng `posting/storage_r2.upload_to_r2` (đã có). URL công khai lưu vào `channel_profiles.persona_json.bio_url`.
+- `src/videocreator/tracking/bio_page.py::publish_bio_page(paths, workspace_id)`: sinh 1 file HTML tĩnh (persona kênh, offer đang chạy, video mới, mã ngắn → tracked link) và tải lên R2 bằng `posting/storage_r2.upload_to_r2` (đã có). URL công khai lưu vào `channel_profiles.persona_json.bio_url` (P1 kiểm persona theo danh sách khóa cố định, quyết định D6 trong `HANDOFF_P1_FOR_GEMINI.md`, nên phải thêm `bio_url` vào danh sách đó).
 - Không cần server công khai; cập nhật lại khi offer/video thay đổi (Conductor gọi tối đa 1 lần/giờ).
 - Nút CTA tùy chọn tới Zalo OA / Telegram / form email (URL do người dùng nhập — P3 mở rộng).
 - Test: HTML sinh ra hợp lệ, escape nội dung người dùng; khi R2 chưa cấu hình → báo lỗi rõ, không crash.
 
 ## WP-2.5 Vòng học theo Format × Góc × Hook
 
-Migration `040_format_stats.sql`:
+Migration `043_format_stats.sql`:
 ```sql
 CREATE TABLE format_stats (
     workspace_id INTEGER NOT NULL,

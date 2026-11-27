@@ -1,13 +1,14 @@
 # Phase P1 — Kênh là tài sản, Offer, Campaign Conductor
 
-Phụ thuộc: P0 | Migration: `036`–`038` | Ước lượng: 3–4 tuần
+Phụ thuộc: P0 | Migration: `038`–`041` | Ước lượng: 3–4 tuần
+Cách làm & quyết định ghi đè file này: [HANDOFF_P1_FOR_GEMINI.md](HANDOFF_P1_FOR_GEMINI.md) (có thêm WP-1.0 `watch_items` theo workspace, migration `038`).
 Mục tiêu: người dùng tạo **một Campaign** (chọn kênh + offer, hoặc "chỉ kéo traffic") và hệ thống tự chạy từ ý tưởng đến video chờ duyệt mỗi ngày, đúng tỷ lệ nội dung theo giai đoạn kênh.
 
 ---
 
 ## WP-1.1 Hồ sơ kênh (`channel_profiles`)
 
-Migration `036_channel_profiles_and_offers.sql`:
+Migration `039_channel_profiles_and_offers.sql`:
 ```sql
 CREATE TABLE channel_profiles (
     workspace_id INTEGER PRIMARY KEY,
@@ -26,7 +27,7 @@ CREATE TABLE channel_profiles (
 
 ## WP-1.2 Offer (sản phẩm của tôi / affiliate)
 
-Cùng migration `036`:
+Cùng migration `039`:
 ```sql
 CREATE TABLE offers (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -65,7 +66,7 @@ CREATE TABLE offers (
 
 ## WP-1.5 Hai loại nội dung: tăng trưởng & quảng bá
 
-Migration `037_content_kinds_and_formats.sql`:
+Migration `040_content_kinds_and_formats.sql`:
 - `suggestions.content_kind TEXT NOT NULL DEFAULT 'promo' CHECK (content_kind IN ('growth','promo'))`, `suggestions.offer_id INTEGER`, `suggestions.format_id INTEGER`.
 
 Thay đổi:
@@ -82,7 +83,7 @@ Thay đổi:
 
 ## WP-1.7 Thư viện Format
 
-Cùng migration `037`:
+Cùng migration `040`:
 ```sql
 CREATE TABLE formats (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -110,7 +111,7 @@ CREATE TABLE formats (
 
 ## WP-1.9 Campaign & Content Item + Conductor
 
-Migration `038_campaigns.sql`:
+Migration `041_campaigns.sql`:
 ```sql
 CREATE TABLE campaigns (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
