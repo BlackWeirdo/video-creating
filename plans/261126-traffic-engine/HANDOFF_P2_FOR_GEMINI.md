@@ -37,7 +37,7 @@ Ký hiệu `P1-Dn` là quyết định trong handoff P1.
 | D10 | So giá trang với **`offers.price`** (giá mà facts của video dựa vào), lệch > 5% → bài `failed`, lý do `"Offer thay đổi: giá trang <x> khác giá đã lưu <y>"`, offer **không** bị `paused`. Khác `currency` hoặc một bên không có giá → bỏ qua so giá. Bỏ cột `price_snapshot` của phase file | Snapshot lấy lúc đăng gần như luôn bằng giá hiện tại nên không có ý nghĩa |
 | D11 | Hết hàng (`availability` chứa `OutOfStock`, `SoldOut` hoặc `Discontinued`, không phân biệt hoa thường) → bài `failed`, offer **không** bị `paused` | Hết hàng thường tạm thời |
 | D12 | Kết quả kiểm lưu 6 giờ trên `offers.checked_at` + `offers.check_json`. `update_offer` (mọi PATCH) xoá cache này | Người dùng sửa offer rồi bấm "Thử lại" phải được kiểm lại ngay |
-| D13 | `conversions` duy nhất theo `(workspace_id, source, sub_id, period_start, period_end)`; nhập lại cùng kỳ **ghi đè** số liệu, không cộng dồn. `period_start`, `period_end` là `NOT NULL` (ngày `YYYY-MM-DD`) | SQLite cho phép trùng khi cột `UNIQUE` là `NULL`; `source` tách các file khác nhau của cùng kỳ (vd file click và file đơn) |
+| D13 | `conversions` duy nhất theo `(workspace_id, source, sub_id, period_start, period_end)`; nhập lại cùng kỳ **ghi đè** số liệu, không cộng dồn. `period_start`, `period_end` là `NOT NULL` (ngày `YYYY-MM-DD`). Cùng `(workspace_id, source)`, kỳ mới **chồng lên** một kỳ đã có mà không trùng khít → từ chối, trừ khi người dùng chọn thay thế (B1) | SQLite cho phép trùng khi cột `UNIQUE` là `NULL`; `source` tách các file khác nhau của cùng kỳ (vd file click và file đơn); kỳ chồng nhau cùng nguồn sẽ bị cộng hai lần ở tab "Kết quả" |
 | D14 | Nhập CSV tìm `sub_id` trong ô bằng regex `vc\d+p\d+` (lấy kết quả đầu tiên), không đòi ô chỉ chứa đúng `sub_id` | Network hay gộp nhiều sub_id vào một cột |
 | D15 | Trang bio là một file HTML tĩnh trên R2, key cố định `bio/<workspaces.slug>-<12 ký tự hex ngẫu nhiên>.html` tạo một lần và lưu lại, `ContentType: text/html; charset=utf-8`, `CacheControl: max-age=300`. Lưu `bio_key`, `bio_url`, `bio_hash`, `bio_published_at` thành **cột** của `channel_profiles`, không đưa vào `persona_json` | Giữ nguyên danh sách khóa persona ở P1-D6; người dùng không sửa được `bio_url` qua PUT persona |
 | D16 | Trang bio không có JavaScript, không có nút CTA Zalo/Telegram/email (P3) | YAGNI |
@@ -59,7 +59,7 @@ Ký hiệu `P1-Dn` là quyết định trong handoff P1.
 |---|---|---|
 | A — Link & kiểm trước khi đăng | WP-2.1 → WP-2.2 | Bài promo đăng qua poster chạy trong tiến trình có đúng link/mã theo nền tảng; kiểm offer đúng D8–D12; migration `042` (đủ cả `conversions` và cột bio) chạy được trên DB mới **và** bản sao DB thật |
 | B — Kết quả | A1 (sửa sau review đợt A) → WP-2.3 → WP-2.4 | Nhập 2 định dạng CSV mẫu; tab "Kết quả"; trang bio sinh đúng và tải lên qua uploader chạy trong tiến trình |
-| C — Vòng học | WP-2.5 | `format_stats` tính đúng; bộ chọn epsilon-greedy ≈ 70/30; Conductor truyền format/góc ưu tiên; migration `043` trên bản sao DB thật |
+| C — Vòng học | B1 (sửa sau review đợt B) → WP-2.5 | `format_stats` tính đúng; bộ chọn epsilon-greedy ≈ 70/30; Conductor truyền format/góc ưu tiên; migration `043` trên bản sao DB thật |
 | D — Tự động có kiểm soát | WP-2.6 → WP-2.7 | Mức 2 đúng D20–D23; nhãn công khai đúng D24–D25; báo cáo `reports/platform-ai-labels.md` |
 
 Mỗi WP một commit (đợt nào có UI thì UI đi cùng commit của WP đó). Scope commit gợi ý: `tracking`, `offers`, `conversions`, `learning`, `campaigns`, `posting`, `ui`.
@@ -239,6 +239,43 @@ Mọi đường dẫn Python bên dưới nằm dưới `src/videocreator/`.
 ---
 
 ## Đợt C
+
+### B1 — Sửa sau review đợt B (làm trước WP-2.5)
+
+> A1 (`386de7f`, `4c0d814`, `1f53292`) và Đợt B (`9fb73c6`, `abe94a3`) đạt. Full suite 393 pass, 1 skip; `npm run lint`, `npm test`, `npm run build` xanh. Làm 2 việc dưới đây, mỗi việc một commit, rồi chạy full suite (không `-x`) và dán dòng tổng kết vào báo cáo.
+
+1. **Từ chối kỳ chồng nhau trong cùng nguồn** (commit `fix(conversions): ...`, theo D13 đã cập nhật):
+   - Hiện tại: `tracking/conversions.py::import_conversions_csv` chỉ chống trùng khi kỳ **trùng khít**. Nhập báo cáo tuần `2026-11-01 → 2026-11-07` rồi báo cáo tháng `2026-11-01 → 2026-11-30` với cùng `source` thì cả hai đều được lưu, và `campaign_results` cộng cả hai. Lỗi tương tự xảy ra khi nhập file theo ngày (có cột `date`) rồi file theo kỳ cố định.
+   - Sửa:
+     - Thêm `class ConversionPeriodOverlapError(ValueError)` trong `tracking/conversions.py`.
+     - Thêm tham số `replace_overlapping: bool = False` cho `import_conversions_csv`.
+     - Trong `with get_write_conn(...)`, **trước mọi lệnh INSERT**, với mỗi kỳ riêng biệt `(p_start, p_end)` trong `grouped`, tìm các kỳ đã có:
+       ```sql
+       SELECT DISTINCT period_start, period_end FROM conversions
+       WHERE workspace_id = ? AND source = ?
+         AND period_start <= ? AND period_end >= ?          -- p_end, p_start
+         AND NOT (period_start = ? AND period_end = ?)      -- p_start, p_end
+       ```
+     - Có kết quả và `replace_overlapping=False` → ném `ConversionPeriodOverlapError`. Thông điệp nêu nguồn, kỳ mới và tối đa 5 kỳ cũ bị chồng, ví dụ: `Nguồn 'shopee_don' đã có số liệu kỳ 2026-11-01 → 2026-11-07, chồng lên kỳ mới 2026-11-01 → 2026-11-30. Nhập đúng kỳ cũ để ghi đè, hoặc chọn "Thay thế kỳ cũ".` Vì lỗi ném ra trong transaction trước khi ghi, không có hàng nào được ghi.
+     - `replace_overlapping=True` → `DELETE` các hàng của nguồn đó khớp cùng điều kiện, trong cùng transaction, rồi upsert như hiện tại.
+     - Kết quả trả thêm `"replaced": <số hàng đã xoá>` (luôn có, mặc định `0`).
+     - Kỳ trùng khít vẫn ghi đè như cũ. Khác `source` thì không kiểm (file click và file đơn của cùng kỳ là hợp lệ). `grouped` rỗng thì không kiểm.
+   - API `POST /conversions/import`: thêm trường form `replace_overlapping: bool = Form(default=False)` và truyền xuống. Bắt `ConversionPeriodOverlapError` **trước** `ValueError` → `409` với `detail=str(exc)`.
+   - UI `CampaignResultsTab.tsx`: khi `err instanceof ApiError && err.status === 409`, hiện thông điệp lỗi kèm nút "Thay thế kỳ cũ". Bấm nút thì gửi lại đúng form đó với `replace_overlapping=true`. Thêm `replaced` vào kiểu `CsvImportResponse` và hiện "Đã thay thế N hàng cũ" khi `replaced > 0`.
+   - Test (thêm vào `tests/test_p2_conversions.py`, SQLite thật):
+     - Nhập kỳ `01 → 07` rồi `01 → 30` cùng `source` → `ConversionPeriodOverlapError`; số hàng và số liệu `conversions` không đổi.
+     - Lặp lại với `replace_overlapping=True` → hàng kỳ `01 → 07` không còn, hàng kỳ `01 → 30` có đúng số liệu, `replaced` bằng số hàng đã xoá.
+     - File có cột ngày (ngày `03`, `04`) rồi file kỳ cố định `01 → 07` cùng `source` → bị từ chối.
+     - Cùng kỳ chồng nhau nhưng khác `source` → nhập được.
+     - Nhập lại đúng kỳ cũ → vẫn ghi đè, `replaced = 0` (test hiện có vẫn pass).
+     - API: kỳ chồng nhau → `409`; gửi lại với `replace_overlapping=true` → `200`.
+
+2. **Thêm số dòng vào lỗi đọc số** (commit `fix(conversions): ...`):
+   - Hiện tại: `parse_number` báo `Giá trị số không hợp lệ: '<raw>'` mà không có số dòng, trong khi `parse_day` có.
+   - Sửa: trong vòng lặp của `import_conversions_csv`, bọc các lệnh gọi `parse_number` (clicks, orders, revenue, commission) và ném lại `ValueError(f"Dòng {line_no}, cột '{clean_map[field]}': {exc}")`. Không đổi chữ ký hay hành vi của `parse_number`.
+   - Test: CSV có ô hoa hồng `abc` ở dòng 3 → `ValueError` có `Dòng 3` và tên cột; không có hàng nào được ghi.
+
+**Không làm trong B1:** API hoặc nút xoá số liệu đã nhập, kiểm chồng kỳ giữa các `source` khác nhau.
 
 ### WP-2.5 Vòng học theo Format × Góc
 
