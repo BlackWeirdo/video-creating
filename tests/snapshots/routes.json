@@ -2642,6 +2642,22 @@
   {
     "kind": "http",
     "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/offers/import-url",
+    "module": "videocreator.api.v1.routes_offers_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/offers/import-text",
+    "module": "videocreator.api.v1.routes_offers_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
       "GET"
     ],
     "path": "/freecut/{subpath:path}",
