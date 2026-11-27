@@ -405,3 +405,76 @@ def test_formats_v1_api_list_and_patch(tmp_path: Path) -> None:
 
         res_404 = client.patch("/api/v1/formats/99999", json={"name": "Không tồn tại"})
         assert res_404.status_code == 404
+
+
+def test_cross_workspace_format_id_is_ignored_in_ranking_and_suggestion(
+    tmp_path: Path,
+) -> None:
+    app = create_app(data_dir=tmp_path / "data_cross_ws", start_worker=False)
+    paths = app.state.paths
+    ws_a = create_workspace(paths.db_file, name="Kênh A", niche="Trà")
+    ws_b = create_workspace(paths.db_file, name="Kênh B", niche="Cà phê")
+
+    analysis_json = json.dumps({"hook": "Mẹo pha ngon", "analysis_mode": "video"})
+    with get_conn(paths.db_file) as conn:
+        fmt_a = int(
+            conn.execute(
+                "INSERT INTO formats (workspace_id, name, trend_score, status) VALUES (?, 'Format Kênh A', 9.5, 'active')",
+                (ws_a,),
+            ).lastrowid
+            or 0
+        )
+        fmt_b = int(
+            conn.execute(
+                "INSERT INTO formats (workspace_id, name, trend_score, status) VALUES (?, 'Format Kênh B', 1.0, 'active')",
+                (ws_b,),
+            ).lastrowid
+            or 0
+        )
+        # Trend item moved to ws_b (per D2) but still carrying ws_a's `format_id` -> must score 0 in ws_b!
+        t_foreign_fmt = int(
+            conn.execute(
+                """
+                INSERT INTO trend_items (workspace_id, source, external_id, url, published_at, score, analysis_status, analysis_json, format_id)
+                VALUES (?, 'tiktok', 'tt_foreign_f', 'https://tiktok.com/@x/video/1', '2026-11-26T00:00:00Z', 95.0, 'done', ?, ?)
+                """,
+                (ws_b, analysis_json, fmt_a),
+            ).lastrowid
+            or 0
+        )
+        t_own_fmt = int(
+            conn.execute(
+                """
+                INSERT INTO trend_items (workspace_id, source, external_id, url, published_at, score, analysis_status, analysis_json, format_id)
+                VALUES (?, 'tiktok', 'tt_own_f', 'https://tiktok.com/@x/video/2', '2026-11-26T00:00:00Z', 70.0, 'done', ?, ?)
+                """,
+                (ws_b, analysis_json, fmt_b),
+            ).lastrowid
+            or 0
+        )
+
+    candidates = select_suggestion_candidates(paths.db_file, workspace_id=ws_b)
+    by_id = {int(c["id"]): c for c in candidates}
+    assert float(by_id[t_foreign_fmt]["format_trend_score"]) == 0.0
+    assert by_id[t_foreign_fmt]["ws_format_id"] is None
+    assert [int(c["id"]) for c in candidates[:2]] == [t_own_fmt, t_foreign_fmt]
+
+    writer = SimpleSuggestWriter(expected_first_tid=t_foreign_fmt)
+    sids = make_suggestions(
+        paths,
+        writer_provider=writer,
+        max_suggestions=1,
+        trend_item_ids=[t_foreign_fmt],
+        workspace_id=ws_b,
+        notify=False,
+        auto_produce=False,
+    )
+    assert len(sids) == 1
+    sug_row = query_one(
+        paths.db_file,
+        "SELECT trend_item_id, format_id FROM suggestions WHERE id = ?",
+        (sids[0],),
+    )
+    assert sug_row is not None
+    assert int(sug_row["trend_item_id"]) == t_foreign_fmt
+    assert sug_row["format_id"] is None

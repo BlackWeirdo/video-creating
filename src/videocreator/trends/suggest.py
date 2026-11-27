@@ -224,13 +224,14 @@ def select_suggestion_candidates(
             SELECT t.*,
                    COALESCE(json_extract(t.metrics_json, '$.pinned'), 0) AS is_pinned,
                    CASE WHEN COALESCE(json_extract(t.analysis_json, '$.analysis_mode'), 'video') = 'metadata_only' THEN 0 ELSE 1 END AS has_video_analysis,
+                   f.id AS ws_format_id,
                    COALESCE(f.trend_score, 0) AS format_trend_score,
                    ROW_NUMBER() OVER (
                        PARTITION BY t.source
                        ORDER BY t.score DESC, t.id ASC
                    ) AS src_rank
             FROM trend_items t
-            LEFT JOIN formats f ON f.id = t.format_id
+            LEFT JOIN formats f ON f.id = t.format_id AND f.workspace_id = t.workspace_id
             WHERE t.analysis_json IS NOT NULL AND t.analysis_json != ''
               AND NOT EXISTS (
                   SELECT 1 FROM suggestions s WHERE s.trend_item_id = t.id
@@ -339,7 +340,7 @@ def make_suggestions(
         tid = int(it["id"])
         parsed_analysis = json.loads(str(it["analysis_json"]))
         analysis_by_tid[tid] = parsed_analysis if isinstance(parsed_analysis, dict) else {}
-        format_by_tid[tid] = int(it["format_id"]) if it.get("format_id") is not None else None
+        format_by_tid[tid] = int(it["ws_format_id"]) if it.get("ws_format_id") is not None else None
         trend_blocks.append(
             {
                 "trend_item_id": tid,
