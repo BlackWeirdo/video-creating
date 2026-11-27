@@ -842,6 +842,17 @@ export default function OffersPage() {
                       {offer.kind === "affiliate" && offer.attributable === false && (
                         <Badge tone="amber">Chưa đo được theo video</Badge>
                       )}
+                      {offer.checked_at && offer.check?.status === "ok" && (
+                        <Badge tone="emerald">Đã kiểm</Badge>
+                      )}
+                      {offer.checked_at && offer.check?.status === "unverified" && (
+                        <Badge tone="neutral">Chưa kiểm được</Badge>
+                      )}
+                      {offer.checked_at && offer.check?.status === "blocked" && (
+                        <Badge tone="rose">
+                          Bị giữ: {offer.check.reason || "không đạt kiểm tra"}
+                        </Badge>
+                      )}
                     </div>
                   </div>
                   <div className="flex items-center gap-1">
@@ -904,6 +915,15 @@ export default function OffersPage() {
                       </div>
                     )}
                 </div>
+
+                {offer.checked_at && (
+                  <div className="text-[11.5px] text-[var(--text-muted)]">
+                    Kiểm trước đăng:{" "}
+                    <span className="tabular-nums">
+                      {new Date(offer.checked_at).toLocaleString("vi-VN")}
+                    </span>
+                  </div>
+                )}
 
                 {(offer.affiliate_url || offer.source_url) && (
                   <div className="flex flex-wrap gap-3 text-[12px]">

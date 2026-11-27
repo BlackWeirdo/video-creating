@@ -6,9 +6,11 @@ from videocreator.tracking.links import (
     ensure_tracked_link,
     video_offer_id,
 )
+from videocreator.tracking.precheck import check_offer_before_publish
 
 __all__ = [
     "build_tracked_url",
+    "check_offer_before_publish",
     "ensure_tracked_link",
     "video_offer_id",
 ]

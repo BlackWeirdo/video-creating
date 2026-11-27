@@ -197,6 +197,10 @@ def _format_price_fact(price: float | None, currency: str) -> str:
     return f"{price:g} {currency}"
 
 
+def format_price_fact(price: float | None, currency: str) -> str:
+    return _format_price_fact(price, currency)
+
+
 def _hydrate_offer_row(
     db_file: Path,
     row: dict[str, Any],
@@ -210,6 +214,8 @@ def _hydrate_offer_row(
     else:
         product = get_product(db_file, pid)
     profile = _parse_stored_profile(row.get("profile_json"))
+    raw_check = loads_or(row.get("check_json"), {})
+    check_obj = raw_check if isinstance(raw_check, dict) else {}
     kind = str(row["kind"])
     source_url = str(row.get("source_url") or "")
     affiliate_url = str(row.get("affiliate_url") or "")
@@ -240,6 +246,9 @@ def _hydrate_offer_row(
             network=network,
             settings=settings,
         ),
+        "checked_at": row.get("checked_at"),
+        "check": check_obj,
+        "check_json": json.dumps(check_obj, ensure_ascii=False),
         "last_checked_at": row.get("last_checked_at"),
         "created_at": str(row.get("created_at") or ""),
         "product": product,
@@ -538,7 +547,7 @@ def update_offer(
             UPDATE offers
             SET kind = ?, source_url = ?, affiliate_url = ?, network = ?,
                 price = ?, currency = ?, commission_pct = ?, profile_json = ?,
-                status = ?, last_checked_at = ?
+                status = ?, last_checked_at = ?, checked_at = NULL, check_json = '{}'
             WHERE id = ?
             """,
             (

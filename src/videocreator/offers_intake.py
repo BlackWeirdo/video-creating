@@ -177,6 +177,14 @@ class _OfferHTMLParser(HTMLParser):
         return collapsed[:MAX_VISIBLE_TEXT_CHARS]
 
 
+class PageFetchError(ValueError):
+    """Raised when fetching an offer page fails with HTTP >= 400 or an httpx transport error."""
+
+    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
 def fetch_page(
     url: str,
     *,
@@ -219,8 +227,9 @@ def fetch_page(
                         continue
 
                     if resp.status_code >= 400:
-                        raise ValueError(
-                            f"Không tải được trang sản phẩm (HTTP {resp.status_code})."
+                        raise PageFetchError(
+                            f"Không tải được trang sản phẩm (HTTP {resp.status_code}).",
+                            status_code=int(resp.status_code),
                         )
 
                     buf = bytearray()
@@ -238,7 +247,10 @@ def fetch_page(
                     except LookupError:
                         return bytes(buf).decode("utf-8", errors="replace")
             except httpx.HTTPError as exc:
-                raise ValueError(f"Lỗi kết nối khi tải trang sản phẩm: {exc}") from exc
+                raise PageFetchError(
+                    f"Lỗi kết nối khi tải trang sản phẩm: {exc}",
+                    status_code=None,
+                ) from exc
 
     raise ValueError("Không thể tải trang sản phẩm.")
 
@@ -340,6 +352,7 @@ def parse_offer_page_html(html_text: str, *, base_url: str = "") -> dict[str, An
     ld_brand = ""
     ld_price: float | None = None
     ld_currency = ""
+    ld_availability = ""
     ld_rating = ""
     ld_images: list[str] = []
 
@@ -361,6 +374,9 @@ def parse_offer_page_html(html_text: str, *, base_url: str = "") -> dict[str, An
             offer_objs.append(offers_raw)
         elif isinstance(offers_raw, list):
             offer_objs.extend(x for x in offers_raw if isinstance(x, dict))
+
+        if offer_objs:
+            ld_availability = str(offer_objs[0].get("availability") or "").strip()
 
         for off in offer_objs:
             p = _parse_float_price(off.get("price"))
@@ -400,6 +416,11 @@ def parse_offer_page_html(html_text: str, *, base_url: str = "") -> dict[str, An
         or parser.meta.get("og:price:currency")
         or ""
     ).strip().upper()
+    og_availability = (
+        parser.meta.get("product:availability")
+        or parser.meta.get("og:availability")
+        or ""
+    ).strip()
 
     dedup_images: list[str] = []
     seen_imgs: set[str] = set()
@@ -422,6 +443,7 @@ def parse_offer_page_html(html_text: str, *, base_url: str = "") -> dict[str, An
         "brand": ld_brand,
         "price": ld_price if ld_price is not None else og_price,
         "currency": ld_currency or og_currency or "VND",
+        "availability": ld_availability or og_availability,
         "aggregate_rating": ld_rating,
         "images": dedup_images,
         "og_title": og_title,

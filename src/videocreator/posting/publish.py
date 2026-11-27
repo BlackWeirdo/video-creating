@@ -5,9 +5,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
-from videocreator.db import get_conn, query_all, query_one
+from videocreator.db import get_conn, query_all, query_one, record_audit
 from videocreator.paths import AppPaths
-from videocreator.posting.base import Poster, TransientPostError
+from videocreator.posting.base import PermanentPostError, Poster, TransientPostError
 from videocreator.posting.captions import build_publish_caption
 from videocreator.posting.facebook import FINISH_SENT_MARK, FacebookPagePoster
 from videocreator.posting.instagram import InstagramReelsPoster
@@ -27,7 +27,8 @@ from videocreator.posting.youtube import YouTubePoster
 from videocreator.secrets_store import SecretsStore
 from videocreator.state_posts import transition_post
 from videocreator.timeutil import parse_iso_utc, utc_now
-from videocreator.tracking.links import ensure_tracked_link
+from videocreator.tracking.links import ensure_tracked_link, video_offer_id
+from videocreator.tracking.precheck import check_offer_before_publish
 
 logger = logging.getLogger("videocreator.posting.publish")
 
@@ -36,6 +37,7 @@ MISSED_THRESHOLD_HOURS = 6
 PUBLIC_URL_PLATFORMS = frozenset({"instagram", "threads"})
 
 R2Uploader = Callable[[Path], tuple[str, str]]
+OfferChecker = Callable[[AppPaths, int], dict[str, Any]]
 
 
 def build_default_posters(
@@ -103,6 +105,7 @@ def _publish_one_post(
     staged_urls: dict[int, str],
     refreshed_account_ids: set[int],
     r2_uploader: R2Uploader | None,
+    offer_checker: OfferChecker | None,
     now_utc: datetime,
 ) -> bool:
     """Handles one due post. Returns False only when another worker already took it."""
@@ -138,6 +141,43 @@ def _publish_one_post(
                 refresh_token_if_needed(paths, post_row, now_dt=now_utc)
             except Exception as ref_exc:
                 logger.warning("Token refresh check failed for account %s: %s", post_row.get("account_id"), ref_exc)
+
+        offer_id = video_offer_id(paths.db_file, video_id)
+        if offer_id is not None:
+            effective_checker = offer_checker or (
+                lambda p, oid: check_offer_before_publish(p, oid, now_dt=now_utc)
+            )
+            check_res = effective_checker(paths, offer_id)
+            chk_status = str(check_res.get("status") or "ok")
+            chk_reason = str(check_res.get("reason") or "").strip()
+            if chk_status == "blocked":
+                if bool(check_res.get("dead_link")):
+                    with get_conn(paths.db_file) as conn:
+                        conn.execute(
+                            "UPDATE offers SET status = 'paused' WHERE id = ?",
+                            (offer_id,),
+                        )
+                        record_audit(
+                            conn,
+                            actor="publish_precheck",
+                            action="offer.auto_paused",
+                            object_type="offer",
+                            object_id=offer_id,
+                            detail=chk_reason or "dead_link",
+                        )
+                err_text = (
+                    chk_reason
+                    if chk_reason.startswith("Offer thay đổi:")
+                    else f"Offer thay đổi: {chk_reason or 'không đạt kiểm tra trước khi đăng'}"
+                )
+                raise PermanentPostError(err_text)
+            if chk_status == "unverified":
+                logger.warning(
+                    "Offer #%s unverified before publishing post #%s: %s",
+                    offer_id,
+                    post_id,
+                    chk_reason,
+                )
 
         tracked_link = ensure_tracked_link(paths, post_row, video_row)
         ws_id = int(video_row.get("workspace_id") or 1)
@@ -188,6 +228,7 @@ def publish_due_posts(
     *,
     poster_overrides: dict[str, Poster] | None = None,
     r2_uploader: R2Uploader | None = None,
+    offer_checker: OfferChecker | None = None,
     now_dt: datetime | None = None,
 ) -> int:
     """Publishes all due `scheduled` posts (`scheduled_at <= now` and `next_attempt_at <= now`)."""
@@ -211,6 +252,7 @@ def publish_due_posts(
             staged_urls=staged_urls,
             refreshed_account_ids=refreshed_account_ids,
             r2_uploader=r2_uploader,
+            offer_checker=offer_checker,
             now_utc=now_utc,
         ):
             processed_count += 1

@@ -1,59 +1,70 @@
 # Phase P2 — Khai thác traffic: link theo dõi, đo lường, vòng học
 
 Phụ thuộc: P1 | Migration: `042`–`043` | Ước lượng: 3 tuần
+Cách làm & quyết định ghi đè file này: [HANDOFF_P2_FOR_GEMINI.md](HANDOFF_P2_FOR_GEMINI.md) (D1–D27).
 Mục tiêu: mỗi video quảng bá có link theo dõi riêng, biết video nào ra click/đơn/hoa hồng, và Conductor tự dồn sản lượng vào công thức đang thắng. Bật dần tự động hóa có kiểm soát.
 
 ---
 
-## WP-2.1 Link theo dõi (UTM / sub_id)
+## WP-2.1 Link theo dõi (UTM / sub_id) ✅
 
 Migration `042_tracking_and_conversions.sql`:
 ```sql
-CREATE TABLE tracked_links (
+CREATE TABLE IF NOT EXISTS tracked_links (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     workspace_id INTEGER NOT NULL,
     offer_id INTEGER NOT NULL,
+    post_id INTEGER NOT NULL UNIQUE,
     video_id INTEGER NOT NULL,
     platform TEXT NOT NULL,
     kind TEXT NOT NULL CHECK (kind IN ('utm', 'affiliate')),
     target_url TEXT NOT NULL,
     tracked_url TEXT NOT NULL,
-    sub_id TEXT NOT NULL,                      -- vc<ws>v<video>p<platform-code>, duy nhất
-    price_snapshot REAL,
-    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-    UNIQUE (video_id, platform)
+    sub_id TEXT NOT NULL UNIQUE,               -- vc<ws>p<post_id>, duy nhất theo từng bài đăng (D1)
+    attributable INTEGER NOT NULL DEFAULT 1 CHECK (attributable IN (0, 1)),
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
+CREATE INDEX IF NOT EXISTS idx_tracked_links_video ON tracked_links(video_id);
 ```
-- `src/videocreator/tracking/links.py::build_tracked_link(paths, offer, video_id, platform)`:
-  - `own`: thêm `utm_source=<platform>&utm_medium=social&utm_campaign=<campaign-slug>&utm_content=<sub_id>`.
-  - `affiliate`: thay `{sub_id}` trong `offers.affiliate_url`; nếu không có placeholder thì nối tham số theo **mẫu cấu hình của từng network** (`config.toml` → `[affiliate.networks.<name>] sub_id_param = "..."`) — không hard-code định dạng của network nào.
-- Chèn link vào caption qua `posting/captions.format_platform_caption` chỉ với nền tảng cho phép link bấm được; nền tảng không cho (vd TikTok caption) → dẫn về link-in-bio (WP-2.4) kèm mã ngắn.
-- Test: sub_id duy nhất theo (video, platform); UTM đúng; placeholder được thay; caption TikTok không chứa URL thô.
+- `src/videocreator/tracking/links.py`: `video_offer_id`, `build_tracked_url`, `ensure_tracked_link` (tạo lúc đăng trong `_publish_one_post` theo D2; chỉ áp cho video promo có offer theo D3):
+  - `own` (D4): thêm/ghi đè `utm_source=<platform>&utm_medium=social&utm_campaign=<campaign-slug>&utm_content=<sub_id>` trên `offers.source_url` (`source_url` rỗng → bỏ qua tạo link, bài vẫn đăng).
+  - `affiliate` (D5): thay `{sub_id}` (kể cả `%7Bsub_id%7D`) trong `offers.affiliate_url`; không có placeholder thì nối tham số theo `[affiliate.networks.<name>] sub_id_param` trong `config.toml`; thiếu cả hai → vẫn đăng với `attributable = 0`.
+- `posting/captions.py::build_publish_caption` (giữ nguyên `format_platform_caption` cho gói đăng tay & Telegram): nền tảng bấm được (`tracking.clickable_link_platforms`, mặc định Facebook & Threads) ghi `🔗 <tracked_url>`; nền tảng khác ghi `🔗 Link ở bio — mã <sub_id>` khi kênh đã có `channel_profiles.bio_url` (D6); tự cắt phần lời kèm `…` trong `max_caption_chars` mà giữ nguyên dòng link & hashtag (D7).
+- UI `/offers` + API `list_offers` (`attributable: bool`): hướng dẫn thêm `{sub_id}` và badge cảnh báo `"Chưa đo được theo video"`.
+- Test: `tests/test_p2_tracked_links.py`.
 
-## WP-2.2 Kiểm tra link & giá ngay trước khi đăng
+## WP-2.2 Kiểm tra link & giá ngay trước khi đăng ✅
 
-- Trong `posting/publish.py::_publish_one_post`, trước `poster.publish`: nếu video gắn offer → `tracking/precheck.py::check_offer_before_publish(paths, offer_id)` (cache 6 giờ): link còn trả 2xx/3xx, giá hiện tại lệch ≤ 5% so với `price_snapshot`, không có dấu hiệu hết hàng (JSON-LD `availability`).
-- Không đạt → `fail_post(..., "Offer thay đổi: <lý do>")` + cảnh báo Telegram có nút thử lại (luồng `retry_failed_post` đã có); offer chuyển `paused` nếu link chết.
-- Test: server HTTP cục bộ trả giá khác 20% → bài bị giữ với lý do đúng; trả 404 → offer `paused`.
+Cùng migration `042` (`ALTER TABLE offers ADD COLUMN checked_at TEXT`, `check_json TEXT NOT NULL DEFAULT '{}'`):
+- `src/videocreator/tracking/precheck.py::check_offer_before_publish(paths, offer_id)` (chỉ tải `offers.source_url`, không bao giờ tải `affiliate_url` theo D8; cache 6 giờ và tự xóa cache mỗi khi `offers.update_offer` PATCH theo D12):
+  - Link trả `404`/`410` (D9) → `blocked` (`dead_link = True`), bài `failed` + offer tự chuyển `paused` kèm audit `offer.auto_paused`.
+  - Lệch giá > 5% so với `offers.price` cùng `currency` (D10) hoặc JSON-LD/meta hết hàng `OutOfStock|SoldOut|Discontinued` (D11) → `blocked` (`dead_link = False`), bài `failed` với thông điệp `"Offer thay đổi: <lý do>"` (luồng Telegram có nút `"🔄 Thử lại"`), offer giữ `active`.
+  - `403`/`429`, thiếu giá/availability hoặc lỗi phân tích → `unverified`, bài vẫn đăng; lỗi kết nối/timeout/`5xx` → `TransientPostError` (thử lại theo lịch lùi, không ghi cache).
+- UI `/offers`: hiển thị kết quả kiểm gần nhất (`Đã kiểm` / `Chưa kiểm được` / `Bị giữ: <lý do>`) và thời điểm `checked_at`.
+- Test: `tests/test_p2_offer_precheck.py`.
 
 ## WP-2.3 Nhập báo cáo chuyển đổi / hoa hồng
 
 Cùng migration `042`:
 ```sql
-CREATE TABLE conversions (
+CREATE TABLE IF NOT EXISTS conversions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     workspace_id INTEGER NOT NULL,
+    source TEXT NOT NULL,
     sub_id TEXT NOT NULL,
+    post_id INTEGER,
     video_id INTEGER,
     offer_id INTEGER,
     clicks INTEGER NOT NULL DEFAULT 0,
     orders INTEGER NOT NULL DEFAULT 0,
     revenue REAL NOT NULL DEFAULT 0,
     commission REAL NOT NULL DEFAULT 0,
-    period_start TEXT, period_end TEXT,
-    source TEXT NOT NULL DEFAULT 'csv',
-    imported_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    period_start TEXT NOT NULL,
+    period_end TEXT NOT NULL,
+    imported_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    UNIQUE (workspace_id, source, sub_id, period_start, period_end)
 );
+CREATE INDEX IF NOT EXISTS idx_conversions_post ON conversions(post_id);
 ```
 - `POST /api/v1/conversions/import` (CSV + ánh xạ cột do người dùng chọn trên UI: cột sub_id, clicks, orders, revenue, commission, ngày). Ghép `sub_id` → `tracked_links` → `video_id`/`offer_id`.
 - Adapter API của network để sau, chỉ làm khi người dùng xác nhận network cụ thể (YAGNI).

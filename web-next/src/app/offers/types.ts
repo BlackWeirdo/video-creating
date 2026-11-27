@@ -12,6 +12,12 @@ export interface OfferProfile {
   compliance_notes: string;
 }
 
+export interface OfferCheckInfo {
+  status?: "ok" | "unverified" | "blocked";
+  reason?: string;
+  dead_link?: boolean;
+}
+
 export interface Offer {
   id: number;
   workspace_id: number;
@@ -27,6 +33,8 @@ export interface Offer {
   profile: OfferProfile;
   status: OfferStatus;
   attributable?: boolean;
+  checked_at?: string | null;
+  check?: OfferCheckInfo;
   last_checked_at: string | null;
   created_at: string;
   product: Product | null;
