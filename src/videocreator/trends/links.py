@@ -154,8 +154,9 @@ def run_analyse_trend_job(
     trend_item_id: int,
     *,
     now_dt: datetime | None = None,
+    writer_provider: Any = None,
 ) -> str:
-    """Job handler for `analyse_trend`: analyse one trend video, then make suggestions (see above)."""
+    """Job handler for `analyse_trend`: analyse one trend video, then assign format & make suggestions."""
     from videocreator.trends.analyse import analyse_trend_item
 
     row = query_one(
@@ -172,7 +173,12 @@ def run_analyse_trend_job(
     set_analysis_status(paths, trend_item_id, "running", now_dt=now_dt)
     try:
         # Hand-picked (pinned) videos have their own daily cap, so they skip the scan's download cap.
-        analyse_trend_item(paths, trend_item_id, ignore_download_cap=pinned)
+        analyse_trend_item(
+            paths,
+            trend_item_id,
+            writer_provider=writer_provider,
+            ignore_download_cap=pinned,
+        )
     except QuotaWaitRequested:
         # The job stays alive as 'waiting_quota' and resumes itself, so the item is just queued again.
         set_analysis_status(paths, trend_item_id, "queued", now_dt=now_dt)
@@ -182,16 +188,22 @@ def run_analyse_trend_job(
         set_analysis_status(paths, trend_item_id, "failed", reason, now_dt=now_dt)
         # The last job of a scan batch makes the suggestions even when its own item failed.
         try:
-            suggest_after_analysis(paths, trend_item_id, pinned=pinned)
+            suggest_after_analysis(paths, trend_item_id, pinned=pinned, writer_provider=writer_provider)
         except Exception as sug_exc:
             logger.warning("Suggestions after failed analysis of #%d skipped: %s", trend_item_id, sug_exc)
         raise
     set_analysis_status(paths, trend_item_id, "done", now_dt=now_dt)
+    try:
+        from videocreator.trends.formats import assign_format
+
+        assign_format(paths, trend_item_id, writer_provider=writer_provider, now_dt=now_dt)
+    except Exception as fmt_exc:
+        logger.warning("Format assignment for trend item #%d skipped: %s", trend_item_id, fmt_exc)
     ref = query_one(
         paths.db_file,
         "SELECT path FROM reference_videos WHERE trend_item_id = ? AND deleted_at IS NULL",
         (trend_item_id,),
     )
-    made = suggest_after_analysis(paths, trend_item_id, pinned=pinned)
+    made = suggest_after_analysis(paths, trend_item_id, pinned=pinned, writer_provider=writer_provider)
     how = "with the downloaded video (rea-video)" if ref else "from metrics and caption only (video could not be downloaded)"
     return f"Analysed trend item #{trend_item_id} {how}; suggestions created: {len(made)}"

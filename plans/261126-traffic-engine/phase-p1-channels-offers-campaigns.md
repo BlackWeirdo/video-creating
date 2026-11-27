@@ -75,27 +75,28 @@ CREATE INDEX idx_offers_workspace ON offers(workspace_id, status);
 - API `POST /api/v1/workspaces/{id}/bootstrap`, `POST /api/v1/workspaces/{id}/bootstrap/apply`; UI nút "Khởi tạo kênh bằng AI" + hộp thoại tick chọn trong tab "Hồ sơ kênh" (`/settings`).
 - Test: `tests/test_p1_channel_bootstrap.py`.
 
-## WP-1.5 Hai loại nội dung: tăng trưởng & quảng bá
+## WP-1.5 Hai loại nội dung: tăng trưởng & quảng bá ✅
 
 Migration `040_content_kinds_and_formats.sql`:
 - `suggestions.content_kind TEXT NOT NULL DEFAULT 'promo' CHECK (content_kind IN ('growth','promo'))`, `suggestions.offer_id INTEGER`, `suggestions.format_id INTEGER`.
 
 Thay đổi:
-- `trends/suggest.py::make_suggestions(..., content_kind='promo', offer_id=None)`: prompt nhánh `growth` không có sản phẩm, nhấn mạnh hook 1–3 giây, giá trị/giải trí trong ngách, persona; nhánh `promo` đưa `offer.profile_json` (USP, nỗi đau, phản đối) + góc bán hàng (`pain`, `benefit`, `demo`, `comparison`, `social_proof`, `ugc_review`).
-- `pipeline/plan_prompts.py::build_planner_prompt(..., content_kind)`: growth bỏ khối facts sản phẩm, giữ luật cấm bịa thông số.
-- `pipeline/quality_score.py::build_score_prompt(..., content_kind)`: growth thay tiêu chí "Độ rõ sản phẩm" bằng "Giữ chân & giá trị"; `qa_gates.product_late` chỉ áp cho promo.
-- Test: prompt growth không chứa khối facts; điểm chấm growth dùng đúng bộ tiêu chí; luật `product_late` bỏ qua growth.
+- `trends/suggest.py::make_suggestions(..., content_kind='promo', offer_id=None, enforce_daily_cap=True, notify=True, auto_produce=True)`: prompt nhánh `growth` không có sản phẩm, nhấn mạnh hook 1–3 giây, giá trị/giải trí trong ngách, persona; nhánh `promo` đưa `offer.profile_json` (bọc `<untrusted_offer>`) + góc bán hàng (`pain`, `benefit`, `demo`, `comparison`, `social_proof`, `ugc_review`), lưu `offer_id`, `product_id`, `angle` vào `formula_json`.
+- `pipeline/plan_prompts.py::build_planner_prompt(..., content_kind)` & `planner.py`: growth bỏ khối facts sản phẩm nhưng giữ luật cấm bịa thông số; promo gắn sản phẩm `formula.product_id` vào `linked_products` và `product_ids` (D13).
+- `pipeline/quality_score.py`: giữ khóa `product_clarity`, thêm `GROWTH_RUBRIC` + `criteria_labels(content_kind)` (tiêu chí 2 hiển thị "Giữ chân & giá trị"); `qa_gates.product_late` chỉ áp cho promo.
+- Test: `tests/test_p1_content_kinds.py`.
 
-## WP-1.6 Brief theo từng nhịp
+## WP-1.6 Brief theo từng nhịp ✅
 
-- Mở rộng `SuggestionCandidateSchema` (trends/suggest.py) với `beats: list[BeatPlan]`; `BeatPlan = {role, duration_s, visual_source: footage|product_motion|ai_broll|presenter|text_card, description, shot_id|None, product_visible: bool}`. Lưu trong `formula_json.beats`.
-- `asset_resolver.plan_missing_beats` (P0) đọc `beats` trực tiếp thay cho suy luận từ `missing_shots`; `text_card` dựng bằng `render_styled_still_png` + zoompan (mẫu `assembly.ensure_full_ai_canvas_shot`), không gọi Muse.
-- Test: đề xuất có 5 nhịp (2 footage có sẵn, 2 ai_broll, 1 text_card) → đúng 2 muse task + 1 shot thẻ chữ.
+- Mở rộng `SuggestionCandidateSchema` (`trends/suggest.py`) với `beats: list[BeatPlan]`; `BeatPlan = {role, duration_s, visual_source: footage|product_motion|ai_broll|presenter|text_card, description, shot_id|None, product_visible: bool}`. Lưu trong `formula_json.beats` (`shot_id` ngoài kho của workspace được đặt về `None`).
+- `asset_resolver.plan_missing_beats` ưu tiên đọc `formula.beats` trực tiếp (gắn sản phẩm theo `product_visible`, giữ giới hạn 4 cảnh Muse/đề xuất và không tính `text_card` vào trần); `assembly.render_text_card_shot` dựng thẻ chữ cục bộ có `meta_json.text_card = true` (D15, không đánh dấu `studio_backdrop`), tạo hàng `asset_requests` `ready` với `muse_task_id = NULL`.
+- Test: `tests/test_p1_beat_brief.py`.
 
-## WP-1.7 Thư viện Format
+## WP-1.7 Thư viện Format ✅
 
-Cùng migration `040`:
+Cùng migration `040` (bỏ `trend_item_ids_json` theo D9, thay bằng `trend_items.format_id INTEGER` + `idx_formats_ws_status`):
 ```sql
+ALTER TABLE trend_items ADD COLUMN format_id INTEGER;
 CREATE TABLE formats (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     workspace_id INTEGER NOT NULL,
@@ -103,16 +104,17 @@ CREATE TABLE formats (
     hook_type TEXT NOT NULL DEFAULT '',
     structure_json TEXT NOT NULL DEFAULT '[]',
     cut_pace_s REAL, audio_mode TEXT NOT NULL DEFAULT '',
-    trend_item_ids_json TEXT NOT NULL DEFAULT '[]',
     trend_score REAL NOT NULL DEFAULT 0,      -- giảm dần theo thời gian (tuổi thọ trend)
     first_seen_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     last_seen_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'fading', 'retired'))
 );
+CREATE INDEX idx_formats_ws_status ON formats(workspace_id, status, trend_score DESC);
 ```
-- `src/videocreator/trends/formats.py::assign_format(paths, trend_item_id)`: gọi sau khi `analyse_trend` xong; vai `writer` quyết định khớp format có sẵn (theo id) hay tạo mới. `decay_formats` chạy hằng đêm: `trend_score *= 0.85`, `< 0.2` → `fading`.
-- `make_suggestions` chọn format theo `trend_score` (P2 thay bằng điểm hiệu quả thật).
-- UI: tab "Format" trên `/trends`.
+- `src/videocreator/trends/formats.py::assign_format(paths, trend_item_id)`: gọi sau khi `analyse_trend` xong trong `trends/links.py::run_analyse_trend_job` (bọc `try/except` để lỗi writer không làm hỏng job phân tích); vai `writer` khớp format có sẵn (`trend_score += 1`, `status = 'active'`) hoặc tạo mới (`trend_score = 1`). `decay_formats` chạy hằng đêm trong `scheduler._tick_nightly_backup`: `trend_score *= 0.85`, `< 0.2` → `fading`.
+- `select_suggestion_candidates` xếp hạng theo `COALESCE(f.trend_score, 0) DESC` ngay sau `has_video_analysis DESC`; `make_suggestions` lưu `suggestions.format_id`.
+- API `GET /api/v1/formats`, `PATCH /api/v1/formats/{id}` + UI tab "Format" trên `/trends`.
+- Test: `tests/test_p1_formats.py`.
 
 ## WP-1.8 Gemini cho phân tích video xu hướng
 

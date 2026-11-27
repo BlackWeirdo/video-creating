@@ -18,6 +18,7 @@ import { useApiQuery } from "@/hooks/useApiQuery";
 import type {
   AiReadiness,
   AutoHunterStatus,
+  FormatItem,
   LinkReadiness,
   RetryFailedTrendsResponse,
   ScanReadiness,
@@ -28,6 +29,7 @@ import type {
   WatchlistResponse,
 } from "@/app/trends/types";
 import { AutoTrendHunterPanel } from "@/app/trends/_components/AutoTrendHunterPanel";
+import { FormatsTabPanel } from "@/app/trends/_components/FormatsTabPanel";
 import { TrendSourcesGuide } from "@/app/trends/_components/TrendSourcesGuide";
 import { WatchlistAndLinkPanel } from "@/app/trends/_components/WatchlistAndLinkPanel";
 import { TrendItemsGrid } from "@/app/trends/_components/TrendItemsGrid";
@@ -51,10 +53,12 @@ interface TrendsPageBundle {
   autoHunter: AutoHunterStatus | null;
   trends: TrendItem[];
   suggestions: SuggestionItem[];
+  formats: FormatItem[];
 }
 
 export default function TrendsPage() {
   const { activeWorkspaceId } = useWorkspace();
+  const [activeTab, setActiveTab] = useState<"trends" | "formats">("trends");
   const [msg, setMsg] = useState("");
   const [activeScanJobId, setActiveScanJobId] = useState<number | null>(null);
   const [retryingFailed, setRetryingFailed] = useState(false);
@@ -73,7 +77,7 @@ export default function TrendsPage() {
           skipWatchlistRef.current &&
           lastWatchlistRef.current?.workspace_id === activeWorkspaceId;
         skipWatchlistRef.current = false;
-        const [wRes, tRes, sRes] = await Promise.all([
+        const [wRes, tRes, sRes, fRes] = await Promise.all([
           reuseWatchlist
             ? Promise.resolve(lastWatchlistRef.current as WatchlistResponse)
             : apiFetch<WatchlistResponse>(
@@ -91,6 +95,10 @@ export default function TrendsPage() {
             `/api/v1/suggestions?workspace_id=${activeWorkspaceId}`,
             { signal }
           ),
+          apiFetch<{ formats: FormatItem[] }>(
+            `/api/v1/formats?workspace_id=${activeWorkspaceId}`,
+            { signal }
+          ),
         ]);
         return {
           watchlist: wRes.watchlist || [],
@@ -101,6 +109,7 @@ export default function TrendsPage() {
           autoHunter: wRes.auto_hunter || null,
           trends: tRes.trends || [],
           suggestions: sRes.suggestions || [],
+          formats: fRes.formats || [],
         };
       },
       [activeWorkspaceId],
@@ -173,6 +182,7 @@ export default function TrendsPage() {
   const autoHunter = data?.autoHunter || null;
   const trends = data?.trends || [];
   const suggestions = data?.suggestions || [];
+  const formats = data?.formats || [];
 
   const scanBlocked = Boolean(scanReadiness && !scanReadiness.can_scan);
   const scanDisabled = scanBlocked || isScanRunning;
@@ -328,7 +338,8 @@ export default function TrendsPage() {
         title="Xu hướng & Phân tích Công thức Giữ Chân"
         badges={
           <Badge tone="cluster" className="tabular-nums">
-            {trends.length} xu hướng • {suggestions.length} đề xuất
+            {trends.length} xu hướng • {suggestions.length} đề xuất •{" "}
+            {formats.length} format
           </Badge>
         }
         description="Quét 6 nguồn xu hướng tự động theo điều kiện từng nền tảng hoặc dán liên kết Facebook / Instagram công khai để bóc tách cấu trúc giữ chân và sinh ý tưởng kịch bản."
@@ -453,43 +464,82 @@ export default function TrendsPage() {
         </div>
       )}
 
-      <AutoTrendHunterPanel
-        workspaceId={activeWorkspaceId}
-        autoHunter={autoHunter}
-        onReload={loadAll}
-      />
+      <div
+        role="tablist"
+        aria-label="Chế độ xem xu hướng"
+        className="inline-flex items-center gap-1 rounded-[11px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "trends"}
+          onClick={() => setActiveTab("trends")}
+          className={`px-3.5 py-1.5 rounded-[8px] text-[13px] font-medium transition-colors ${
+            activeTab === "trends"
+              ? "bg-[var(--c-solid)] text-[var(--c-on)]"
+              : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          }`}
+        >
+          Xu hướng &amp; Đề xuất ({trends.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "formats"}
+          onClick={() => setActiveTab("formats")}
+          className={`px-3.5 py-1.5 rounded-[8px] text-[13px] font-medium transition-colors ${
+            activeTab === "formats"
+              ? "bg-[var(--c-solid)] text-[var(--c-on)]"
+              : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          }`}
+        >
+          Format ({formats.length})
+        </button>
+      </div>
 
-      <TrendSourcesGuide
-        sources={sources}
-        scanReadiness={scanReadiness}
-        aiReadiness={aiReadiness}
-        onReload={loadAll}
-      />
+      {activeTab === "formats" ? (
+        <FormatsTabPanel formats={formats} onReload={loadAll} />
+      ) : (
+        <>
+          <AutoTrendHunterPanel
+            workspaceId={activeWorkspaceId}
+            autoHunter={autoHunter}
+            onReload={loadAll}
+          />
 
-      <WatchlistAndLinkPanel
-        workspaceId={activeWorkspaceId}
-        watchlist={watchlist}
-        sources={sources}
-        linkReadiness={linkReadiness}
-        suggestions={suggestions}
-        onReload={loadAll}
-        onMessage={setMsg}
-        onError={setErr}
-      />
+          <TrendSourcesGuide
+            sources={sources}
+            scanReadiness={scanReadiness}
+            aiReadiness={aiReadiness}
+            onReload={loadAll}
+          />
 
-      <TrendItemsGrid
-        trends={trends}
-        onAnalyse={analyseItem}
-        onRetryFailed={retryFailedAnalyses}
-        retryingFailed={retryingFailed}
-        onSendToLocalize={sendTrendToLocalize}
-        onSendToBatch={sendTrendToBatch}
-        onMuseRemix={(t) => {
-          setRemixTarget(t);
-          setRemixPrompt(t.title || "");
-          setRemixConsent(false);
-        }}
-      />
+          <WatchlistAndLinkPanel
+            workspaceId={activeWorkspaceId}
+            watchlist={watchlist}
+            sources={sources}
+            linkReadiness={linkReadiness}
+            suggestions={suggestions}
+            onReload={loadAll}
+            onMessage={setMsg}
+            onError={setErr}
+          />
+
+          <TrendItemsGrid
+            trends={trends}
+            onAnalyse={analyseItem}
+            onRetryFailed={retryFailedAnalyses}
+            retryingFailed={retryingFailed}
+            onSendToLocalize={sendTrendToLocalize}
+            onSendToBatch={sendTrendToBatch}
+            onMuseRemix={(t) => {
+              setRemixTarget(t);
+              setRemixPrompt(t.title || "");
+              setRemixConsent(false);
+            }}
+          />
+        </>
+      )}
 
       <ModalDialog
         open={Boolean(remixTarget)}

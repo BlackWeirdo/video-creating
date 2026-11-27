@@ -177,6 +177,13 @@ class AppScheduler:
         except Exception as exc:
             logger.error("Error in nightly evaluate_all_stage_transitions: %s", exc)
 
+        try:
+            from videocreator.trends.formats import decay_formats
+
+            await asyncio.to_thread(decay_formats, self.paths.db_file)
+        except Exception as exc:
+            logger.error("Error in nightly decay_formats: %s", exc)
+
     async def _tick_daily_report(self) -> None:
         try:
             text = await asyncio.to_thread(daily_summary, self.paths)

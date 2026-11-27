@@ -58,7 +58,7 @@ Phân vai AI:
 | Phase | Tên | Phụ thuộc | Migration | Ước lượng | Trạng thái |
 |---|---|---|---|---|---|
 | **P0** | [Nối chỗ đứt của dây chuyền](phase-p0-close-the-gaps.md) | — | `035`–`037` | 1–2 tuần | Hoàn thành (WP-0.1..WP-0.6 ✅) |
-| **P1** | [Kênh là tài sản, Offer, Campaign Conductor](phase-p1-channels-offers-campaigns.md) | P0 | `038`–`041` | 3–4 tuần | Đang triển khai (xong Đợt A–B: WP-1.0..WP-1.4 ✅) — handoff: [HANDOFF_P1_FOR_GEMINI.md](HANDOFF_P1_FOR_GEMINI.md) |
+| **P1** | [Kênh là tài sản, Offer, Campaign Conductor](phase-p1-channels-offers-campaigns.md) | P0 | `038`–`041` | 3–4 tuần | Đang triển khai (xong Đợt A–C: WP-1.0..WP-1.7 ✅) — handoff: [HANDOFF_P1_FOR_GEMINI.md](HANDOFF_P1_FOR_GEMINI.md) |
 | **P2** | [Khai thác traffic: link, đo lường, học](phase-p2-monetize-and-learn.md) | P1 | `042`–`043` | 3 tuần | Chưa bắt đầu |
 | **P3** | [Mạng lưới kênh & mở rộng](phase-p3-channel-network.md) | P2 | `044` | 3–4 tuần | Chưa bắt đầu |
 

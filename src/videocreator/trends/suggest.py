@@ -220,11 +220,13 @@ def select_suggestion_candidates(
             SELECT t.*,
                    COALESCE(json_extract(t.metrics_json, '$.pinned'), 0) AS is_pinned,
                    CASE WHEN COALESCE(json_extract(t.analysis_json, '$.analysis_mode'), 'video') = 'metadata_only' THEN 0 ELSE 1 END AS has_video_analysis,
+                   COALESCE(f.trend_score, 0) AS format_trend_score,
                    ROW_NUMBER() OVER (
                        PARTITION BY t.source
                        ORDER BY t.score DESC, t.id ASC
                    ) AS src_rank
             FROM trend_items t
+            LEFT JOIN formats f ON f.id = t.format_id
             WHERE t.analysis_json IS NOT NULL AND t.analysis_json != ''
               AND NOT EXISTS (
                   SELECT 1 FROM suggestions s WHERE s.trend_item_id = t.id
@@ -233,7 +235,7 @@ def select_suggestion_candidates(
         )
         SELECT *
         FROM eligible
-        ORDER BY is_pinned DESC, has_video_analysis DESC, src_rank ASC, score DESC, id ASC
+        ORDER BY is_pinned DESC, has_video_analysis DESC, format_trend_score DESC, src_rank ASC, score DESC, id ASC
         LIMIT {sql_limit}
         """,
         tuple(params_list),

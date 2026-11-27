@@ -1308,6 +1308,22 @@
     "methods": [
       "GET"
     ],
+    "path": "/api/v1/formats",
+    "module": "videocreator.api.v1.routes_trends_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "PATCH"
+    ],
+    "path": "/api/v1/formats/{format_id}",
+    "module": "videocreator.api.v1.routes_trends_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "GET"
+    ],
     "path": "/api/v1/approvals",
     "module": "videocreator.api.v1.routes_publishing"
   },

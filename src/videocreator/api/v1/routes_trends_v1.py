@@ -696,3 +696,49 @@ async def api_v1_trends_send_to_batch(
             workspace_id=ws_id,
         )
     return JSONResponse({"batch": batch, "job_id": job_id}, status_code=201)
+
+
+# ---------- Format Library ----------
+
+
+class FormatPatchBody(BaseModel):
+    name: str | None = None
+    status: str | None = None
+
+
+@router.get("/formats")
+async def api_v1_list_formats(
+    request: Request,
+    workspace_id: int | None = Query(default=None),
+) -> JSONResponse:
+    from videocreator.trends.formats import list_formats
+
+    paths: AppPaths = request.app.state.paths
+    ws_id = resolve_workspace_id(paths.db_file, workspace_id)
+    formats = await asyncio.to_thread(list_formats, paths.db_file, ws_id)
+    return JSONResponse({"formats": formats, "workspace_id": ws_id})
+
+
+@router.patch("/formats/{format_id}")
+async def api_v1_patch_format(
+    request: Request,
+    format_id: int,
+    body: FormatPatchBody,
+) -> JSONResponse:
+    from videocreator.trends.formats import update_format
+
+    paths: AppPaths = request.app.state.paths
+    patch = body.model_dump(exclude_unset=True)
+    try:
+        updated = await asyncio.to_thread(
+            update_format,
+            paths.db_file,
+            format_id,
+            patch,
+            actor="api",
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return JSONResponse({"format": updated})

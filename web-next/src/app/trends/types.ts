@@ -254,3 +254,20 @@ export interface SuggestionItem {
   formula: Record<string, unknown>;
   asset_summary?: SuggestionAssetSummary | null;
 }
+
+export type FormatStatus = "active" | "fading" | "retired";
+
+export interface FormatItem {
+  id: number;
+  workspace_id: number;
+  name: string;
+  hook_type: string;
+  structure: TrendBeat[];
+  cut_pace_s: number | null;
+  audio_mode: string;
+  trend_score: number;
+  first_seen_at: string;
+  last_seen_at: string;
+  status: FormatStatus;
+  trend_item_count: number;
+}
