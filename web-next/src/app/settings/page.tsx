@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Archive, Cpu, KeyRound, Palette, Settings, Sparkles } from "lucide-react";
+import { Archive, Cpu, KeyRound, Palette, Radio, Settings, Sparkles } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useApiQuery } from "@/hooks/useApiQuery";
 import { PageHeader } from "@/components/vc/PageHeader";
@@ -22,6 +22,7 @@ import {
   MuseGatewaySettingsShape,
   MuseGatewayTab,
 } from "@/app/settings/MuseGatewayTab";
+import { ChannelProfileTab } from "@/app/settings/ChannelProfileTab";
 
 export default function SettingsPage() {
   const [ioConc, setIoConc] = useState(4);
@@ -68,7 +69,7 @@ export default function SettingsPage() {
   useEffect(() => {
     try {
       const tab = new URLSearchParams(window.location.search).get("tab");
-      if (tab && ["appearance", "keys", "models", "muse", "backup"].includes(tab)) {
+      if (tab && ["appearance", "channel", "keys", "models", "muse", "backup"].includes(tab)) {
         setActiveTab(tab);
       }
     } catch {
@@ -241,6 +242,9 @@ export default function SettingsPage() {
           <TabTrigger value="appearance">
             <Palette className="w-4 h-4" /> Giao diện &amp; Hệ thống
           </TabTrigger>
+          <TabTrigger value="channel">
+            <Radio className="w-4 h-4" /> Hồ sơ kênh
+          </TabTrigger>
           <TabTrigger value="keys">
             <KeyRound className="w-4 h-4" /> Kho Khóa API ({poolKeys.length})
           </TabTrigger>
@@ -280,6 +284,10 @@ export default function SettingsPage() {
             onMessage={setMsg}
             onError={setErr}
           />
+        </TabPanel>
+
+        <TabPanel value="channel">
+          <ChannelProfileTab onMessage={setMsg} onError={setErr} />
         </TabPanel>
 
         <TabPanel value="keys">

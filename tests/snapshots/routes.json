@@ -764,6 +764,30 @@
     "methods": [
       "GET"
     ],
+    "path": "/api/v1/workspaces/{workspace_id}/channel-profile",
+    "module": "videocreator.api.v1.routes_workspaces"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "PUT"
+    ],
+    "path": "/api/v1/workspaces/{workspace_id}/channel-profile",
+    "module": "videocreator.api.v1.routes_workspaces"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/workspaces/{workspace_id}/channel-profile/confirm-stage",
+    "module": "videocreator.api.v1.routes_workspaces"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "GET"
+    ],
     "path": "/api/v1/jobs",
     "module": "videocreator.api.v1.routes_jobs"
   },

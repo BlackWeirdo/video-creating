@@ -3,10 +3,15 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Body, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from videocreator.channels import (
+    confirm_stage_suggestion,
+    get_channel_profile,
+    update_channel_profile,
+)
 from videocreator.paths import AppPaths
 from videocreator.workspaces import (
     archive_workspace,
@@ -152,3 +157,44 @@ def api_archive_workspace(request: Request, workspace_id: int) -> JSONResponse:
             "active_workspace_id": get_active_workspace_id(paths.db_file),
         }
     )
+
+
+@router.get("/workspaces/{workspace_id}/channel-profile")
+def api_get_channel_profile(request: Request, workspace_id: int) -> JSONResponse:
+    paths: AppPaths = request.app.state.paths
+    try:
+        profile = get_channel_profile(paths.db_file, workspace_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return JSONResponse({"profile": profile})
+
+
+@router.put("/workspaces/{workspace_id}/channel-profile")
+def api_put_channel_profile(
+    request: Request,
+    workspace_id: int,
+    body: dict[str, Any] = Body(...),
+) -> JSONResponse:
+    paths: AppPaths = request.app.state.paths
+    try:
+        profile = update_channel_profile(
+            paths.db_file, workspace_id, body, actor="api"
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return JSONResponse({"profile": profile})
+
+
+@router.post("/workspaces/{workspace_id}/channel-profile/confirm-stage")
+def api_confirm_channel_stage(request: Request, workspace_id: int) -> JSONResponse:
+    paths: AppPaths = request.app.state.paths
+    try:
+        profile = confirm_stage_suggestion(paths.db_file, workspace_id, actor="api")
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return JSONResponse({"profile": profile})
+

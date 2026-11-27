@@ -11,11 +11,11 @@ from pydantic import BaseModel, Field
 
 from videocreator.ai import AIProvider, get_provider
 from videocreator.ai.budget import app_timezone
+from videocreator.channels import channel_brief
 from videocreator.config import load_settings
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.paths import AppPaths
 from videocreator.timeutil import local_day_start_utc_iso
-from videocreator.workspaces import channel_label
 
 logger = logging.getLogger("videocreator.trends.suggest")
 
@@ -270,7 +270,7 @@ def make_suggestions(
     valid_shot_ids = {int(s["id"]) for s in lib_summary["shots"]}
 
     first_ws_id = next((int(it["workspace_id"]) for it in analysed_items if it.get("workspace_id")), None)
-    ws_label = channel_label(paths.db_file, scope_ws or first_ws_id)
+    ws_label = channel_brief(paths.db_file, scope_ws or first_ws_id)
 
     perf_block = (
         f"\nHIỆU SUẤT THỰC TẾ 72H TRÊN KÊNH (ưu tiên công thức đã chứng minh hiệu quả):\n{json.dumps(past_winners, ensure_ascii=False)}\n"

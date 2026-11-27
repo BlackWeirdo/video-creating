@@ -1,0 +1,483 @@
+"""Channel asset profiles, growth/promo goal mixes, persona briefs, and stage transitions (WP-1.1)."""
+from __future__ import annotations
+
+import json
+import logging
+from pathlib import Path
+from typing import Any
+
+from videocreator.db import get_write_conn, query_one, record_audit
+from videocreator.jsonutil import loads_or
+from videocreator.paths import AppPaths
+from videocreator.timeutil import utc_now_iso
+from videocreator.workspaces import (
+    DEFAULT_WORKSPACE_ID,
+    channel_label,
+    get_workspace,
+    list_workspaces,
+    require_workspace,
+)
+
+logger = logging.getLogger("videocreator.channels")
+
+VALID_STAGES: tuple[str, ...] = ("launch", "growth", "monetize")
+DEFAULT_DAILY_POST_CAP = 3
+
+DEFAULT_GOAL_MIX: dict[str, dict[str, int]] = {
+    "launch": {"growth": 95, "promo": 5},
+    "growth": {"growth": 80, "promo": 20},
+    "monetize": {"growth": 60, "promo": 40},
+}
+
+ALLOWED_PERSONA_KEYS: frozenset[str] = frozenset(
+    {"voice", "audience", "visual_style", "do", "dont"}
+)
+PERSONA_STR_KEYS: frozenset[str] = frozenset({"voice", "audience", "visual_style"})
+PERSONA_LIST_KEYS: frozenset[str] = frozenset({"do", "dont"})
+ALLOWED_PATCH_KEYS: frozenset[str] = frozenset(
+    {"stage", "persona", "goal_mix", "stage_rules", "daily_post_cap"}
+)
+ALLOWED_STAGE_RULE_KEYS: frozenset[str] = frozenset({"min_posts"})
+
+
+def _is_strict_int(val: Any) -> bool:
+    return isinstance(val, int) and not isinstance(val, bool)
+
+
+def _default_persona() -> dict[str, Any]:
+    return {
+        "voice": "",
+        "audience": "",
+        "visual_style": "",
+        "do": [],
+        "dont": [],
+    }
+
+
+def _default_goal_mix() -> dict[str, dict[str, int]]:
+    return {stage: dict(mix) for stage, mix in DEFAULT_GOAL_MIX.items()}
+
+
+def _parse_stored_persona(raw: Any) -> dict[str, Any]:
+    parsed = loads_or(raw, {}) if isinstance(raw, str) else raw
+    out = _default_persona()
+    if not isinstance(parsed, dict):
+        return out
+    for k in PERSONA_STR_KEYS:
+        if isinstance(parsed.get(k), str):
+            out[k] = parsed[k].strip()
+    for k in PERSONA_LIST_KEYS:
+        val = parsed.get(k)
+        if isinstance(val, list):
+            out[k] = [str(x).strip() for x in val if isinstance(x, str) and x.strip()]
+    return out
+
+
+def _parse_stored_goal_mix(raw: Any) -> dict[str, dict[str, int]]:
+    parsed = loads_or(raw, {}) if isinstance(raw, str) else raw
+    out = _default_goal_mix()
+    if not isinstance(parsed, dict):
+        return out
+    for stage in VALID_STAGES:
+        entry = parsed.get(stage)
+        if isinstance(entry, dict):
+            g = entry.get("growth")
+            p = entry.get("promo")
+            if _is_strict_int(g) and _is_strict_int(p) and 0 <= g <= 100 and 0 <= p <= 100 and g + p == 100:
+                out[stage] = {"growth": int(g), "promo": int(p)}
+    return out
+
+
+def _parse_stored_stage_rules(raw: Any) -> dict[str, dict[str, int]]:
+    parsed = loads_or(raw, {}) if isinstance(raw, str) else raw
+    if not isinstance(parsed, dict):
+        return {}
+    out: dict[str, dict[str, int]] = {}
+    for stage in VALID_STAGES:
+        entry = parsed.get(stage)
+        if isinstance(entry, dict):
+            mp = entry.get("min_posts")
+            if _is_strict_int(mp) and int(mp) >= 1:
+                out[stage] = {"min_posts": int(mp)}
+    return out
+
+
+def _hydrate_profile(workspace_id: int, row: dict[str, Any] | None) -> dict[str, Any]:
+    if row is None:
+        goal_mix = _default_goal_mix()
+        return {
+            "workspace_id": int(workspace_id),
+            "stage": "launch",
+            "stage_suggestion": "",
+            "persona": _default_persona(),
+            "goal_mix": goal_mix,
+            "current_mix": dict(goal_mix["launch"]),
+            "stage_rules": {},
+            "daily_post_cap": DEFAULT_DAILY_POST_CAP,
+            "updated_at": "",
+        }
+
+    stage_raw = str(row.get("stage") or "launch").strip()
+    stage = stage_raw if stage_raw in VALID_STAGES else "launch"
+    sug_raw = str(row.get("stage_suggestion") or "").strip()
+    stage_suggestion = sug_raw if sug_raw in VALID_STAGES else ""
+    persona = _parse_stored_persona(row.get("persona_json"))
+    goal_mix = _parse_stored_goal_mix(row.get("goal_mix_json"))
+    stage_rules = _parse_stored_stage_rules(row.get("stage_rules_json"))
+    cap_raw = row.get("daily_post_cap")
+    daily_post_cap = int(cap_raw) if _is_strict_int(cap_raw) and 1 <= int(cap_raw) <= 20 else DEFAULT_DAILY_POST_CAP
+    return {
+        "workspace_id": int(workspace_id),
+        "stage": stage,
+        "stage_suggestion": stage_suggestion,
+        "persona": persona,
+        "goal_mix": goal_mix,
+        "current_mix": dict(goal_mix[stage]),
+        "stage_rules": stage_rules,
+        "daily_post_cap": daily_post_cap,
+        "updated_at": str(row.get("updated_at") or ""),
+    }
+
+
+def get_channel_profile(db_file: Path, workspace_id: int) -> dict[str, Any]:
+    """Returns the channel profile for `workspace_id`, falling back to in-memory defaults without writing DB."""
+    ws_id = int(workspace_id)
+    if get_workspace(db_file, ws_id) is None:
+        raise LookupError(f"Không tìm thấy Workspace #{ws_id}")
+    row = query_one(
+        db_file,
+        "SELECT * FROM channel_profiles WHERE workspace_id = ?",
+        (ws_id,),
+    )
+    return _hydrate_profile(ws_id, row)
+
+
+def current_mix(db_file: Path, workspace_id: int) -> dict[str, int]:
+    """Returns `{"growth": int, "promo": int}` for the channel's active stage (defaulting per D4)."""
+    profile = get_channel_profile(db_file, int(workspace_id))
+    stage = str(profile["stage"])
+    mix = profile["goal_mix"].get(stage) or DEFAULT_GOAL_MIX[stage]
+    return {"growth": int(mix["growth"]), "promo": int(mix["promo"])}
+
+
+def _validate_and_merge_persona(current: dict[str, Any], incoming: Any) -> dict[str, Any]:
+    if not isinstance(incoming, dict):
+        raise ValueError("Trường 'persona' phải là object JSON.")
+    unknown = sorted(str(k) for k in incoming.keys() if k not in ALLOWED_PERSONA_KEYS)
+    if unknown:
+        raise ValueError(
+            f"Khóa persona không hợp lệ: {', '.join(unknown)}. Chỉ chấp nhận: voice, audience, visual_style, do, dont."
+        )
+    merged = {
+        "voice": str(current.get("voice") or ""),
+        "audience": str(current.get("audience") or ""),
+        "visual_style": str(current.get("visual_style") or ""),
+        "do": list(current.get("do") or []),
+        "dont": list(current.get("dont") or []),
+    }
+    for k in PERSONA_STR_KEYS:
+        if k in incoming:
+            val = incoming[k]
+            if not isinstance(val, str):
+                raise ValueError(f"Trường persona.{k} phải là chuỗi văn bản.")
+            merged[k] = val.strip()[:500]
+    for k in PERSONA_LIST_KEYS:
+        if k in incoming:
+            val = incoming[k]
+            if not isinstance(val, list) or any(not isinstance(item, str) for item in val):
+                raise ValueError(f"Trường persona.{k} phải là danh sách chuỗi văn bản.")
+            merged[k] = [item.strip()[:200] for item in val if item.strip()][:20]
+    return merged
+
+
+def _validate_and_merge_goal_mix(
+    current: dict[str, dict[str, int]], incoming: Any
+) -> dict[str, dict[str, int]]:
+    if not isinstance(incoming, dict):
+        raise ValueError("Trường 'goal_mix' phải là object JSON theo giai đoạn.")
+    merged = {st: dict(mx) for st, mx in current.items()}
+    for st_key, mix_val in incoming.items():
+        if st_key not in VALID_STAGES:
+            raise ValueError(f"Giai đoạn '{st_key}' trong goal_mix không hợp lệ.")
+        if not isinstance(mix_val, dict):
+            raise ValueError(f"goal_mix.{st_key} phải là object {{growth, promo}}.")
+        extra_keys = set(mix_val.keys()) - {"growth", "promo"}
+        if extra_keys or "growth" not in mix_val or "promo" not in mix_val:
+            raise ValueError(f"goal_mix.{st_key} phải có đúng 2 khóa 'growth' và 'promo'.")
+        g = mix_val.get("growth")
+        p = mix_val.get("promo")
+        if not _is_strict_int(g) or not _is_strict_int(p):
+            raise ValueError(f"goal_mix.{st_key} phải dùng số nguyên cho growth và promo.")
+        if g < 0 or g > 100 or p < 0 or p > 100 or g + p != 100:
+            raise ValueError(
+                f"Tỷ lệ growth + promo của giai đoạn '{st_key}' phải trong khoảng 0–100 và có tổng bằng 100."
+            )
+        merged[st_key] = {"growth": int(g), "promo": int(p)}
+    return merged
+
+
+def _validate_stage_rules(incoming: Any) -> dict[str, dict[str, int]]:
+    if not isinstance(incoming, dict):
+        raise ValueError("Trường 'stage_rules' phải là object JSON.")
+    cleaned: dict[str, dict[str, int]] = {}
+    for st_key, rule_val in incoming.items():
+        if st_key not in VALID_STAGES:
+            raise ValueError(f"Giai đoạn '{st_key}' trong stage_rules không hợp lệ.")
+        if rule_val is None or rule_val == {}:
+            continue
+        if not isinstance(rule_val, dict):
+            raise ValueError(f"stage_rules.{st_key} phải là object quy tắc.")
+        unknown = sorted(str(k) for k in rule_val.keys() if k not in ALLOWED_STAGE_RULE_KEYS)
+        if unknown:
+            raise ValueError(
+                f"Quy tắc chuyển giai đoạn '{', '.join(unknown)}' chưa được hỗ trợ ở P1 (chỉ hỗ trợ 'min_posts')."
+            )
+        mp = rule_val.get("min_posts")
+        if mp is None:
+            continue
+        if not _is_strict_int(mp) or int(mp) < 1:
+            raise ValueError(f"stage_rules.{st_key}.min_posts phải là số nguyên >= 1.")
+        cleaned[st_key] = {"min_posts": int(mp)}
+    return cleaned
+
+
+def update_channel_profile(
+    db_file: Path,
+    workspace_id: int,
+    patch: dict[str, Any],
+    *,
+    actor: str = "api",
+) -> dict[str, Any]:
+    """Validates and upserts `channel_profiles` for `workspace_id`."""
+    ws_id = int(workspace_id)
+    require_workspace(db_file, ws_id)
+    if not isinstance(patch, dict):
+        raise ValueError("Dữ liệu cập nhật hồ sơ kênh phải là object JSON.")
+    unknown_top = sorted(str(k) for k in patch.keys() if k not in ALLOWED_PATCH_KEYS)
+    if unknown_top:
+        raise ValueError(f"Trường không hợp lệ trong hồ sơ kênh: {', '.join(unknown_top)}")
+
+    current = get_channel_profile(db_file, ws_id)
+
+    stage = str(current["stage"])
+    if "stage" in patch and patch["stage"] is not None:
+        raw_stage = patch["stage"]
+        if not isinstance(raw_stage, str) or raw_stage.strip() not in VALID_STAGES:
+            raise ValueError("Giai đoạn kênh phải là một trong: launch, growth, monetize.")
+        stage = raw_stage.strip()
+
+    daily_post_cap = int(current["daily_post_cap"])
+    if "daily_post_cap" in patch and patch["daily_post_cap"] is not None:
+        raw_cap = patch["daily_post_cap"]
+        if not _is_strict_int(raw_cap) or not (1 <= int(raw_cap) <= 20):
+            raise ValueError("Giới hạn đăng mỗi ngày (daily_post_cap) phải là số nguyên từ 1 đến 20.")
+        daily_post_cap = int(raw_cap)
+
+    persona = current["persona"]
+    if "persona" in patch and patch["persona"] is not None:
+        persona = _validate_and_merge_persona(persona, patch["persona"])
+
+    goal_mix = current["goal_mix"]
+    if "goal_mix" in patch and patch["goal_mix"] is not None:
+        goal_mix = _validate_and_merge_goal_mix(goal_mix, patch["goal_mix"])
+
+    stage_rules = current["stage_rules"]
+    if "stage_rules" in patch and patch["stage_rules"] is not None:
+        stage_rules = _validate_stage_rules(patch["stage_rules"])
+
+    stage_suggestion = str(current["stage_suggestion"] or "")
+    if stage_suggestion and VALID_STAGES.index(stage) >= VALID_STAGES.index(stage_suggestion):
+        stage_suggestion = ""
+
+    now_iso = utc_now_iso()
+    persona_json = json.dumps(persona, ensure_ascii=False)
+    goal_mix_json = json.dumps(goal_mix, ensure_ascii=False)
+    stage_rules_json = json.dumps(stage_rules, ensure_ascii=False)
+
+    with get_write_conn(db_file) as conn:
+        conn.execute(
+            """
+            INSERT INTO channel_profiles (
+                workspace_id, stage, stage_suggestion, persona_json,
+                goal_mix_json, stage_rules_json, daily_post_cap, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(workspace_id) DO UPDATE SET
+                stage = excluded.stage,
+                stage_suggestion = excluded.stage_suggestion,
+                persona_json = excluded.persona_json,
+                goal_mix_json = excluded.goal_mix_json,
+                stage_rules_json = excluded.stage_rules_json,
+                daily_post_cap = excluded.daily_post_cap,
+                updated_at = excluded.updated_at
+            """,
+            (
+                ws_id,
+                stage,
+                stage_suggestion,
+                persona_json,
+                goal_mix_json,
+                stage_rules_json,
+                daily_post_cap,
+                now_iso,
+            ),
+        )
+        record_audit(
+            conn,
+            actor=actor,
+            action="channel.profile_updated",
+            object_type="workspace",
+            object_id=ws_id,
+            detail=f"stage={stage}, daily_post_cap={daily_post_cap}",
+        )
+
+    return get_channel_profile(db_file, ws_id)
+
+
+def count_workspace_posted_posts(db_file: Path, workspace_id: int) -> int:
+    row = query_one(
+        db_file,
+        """
+        SELECT COUNT(*) AS c
+        FROM posts p
+        JOIN videos v ON p.video_id = v.id
+        WHERE v.workspace_id = ? AND p.status = 'posted'
+        """,
+        (int(workspace_id),),
+    )
+    return int((row or {}).get("c") or 0)
+
+
+def evaluate_stage_transition(db_file: Path, workspace_id: int) -> str:
+    """Evaluates `min_posts` transition rules (D5) and updates `stage_suggestion` without changing `stage`."""
+    ws_id = int(workspace_id)
+    require_workspace(db_file, ws_id)
+    profile = get_channel_profile(db_file, ws_id)
+    cur_stage = str(profile["stage"])
+    cur_idx = VALID_STAGES.index(cur_stage)
+    posted_count = count_workspace_posted_posts(db_file, ws_id)
+
+    suggested = ""
+    for candidate_stage in VALID_STAGES[cur_idx + 1 :]:
+        rule = profile["stage_rules"].get(candidate_stage)
+        if not isinstance(rule, dict):
+            continue
+        min_posts = rule.get("min_posts")
+        if _is_strict_int(min_posts) and int(min_posts) >= 1 and posted_count >= int(min_posts):
+            suggested = candidate_stage
+
+    if suggested != str(profile["stage_suggestion"] or ""):
+        now_iso = utc_now_iso()
+        with get_write_conn(db_file) as conn:
+            conn.execute(
+                """
+                INSERT INTO channel_profiles (
+                    workspace_id, stage, stage_suggestion, persona_json,
+                    goal_mix_json, stage_rules_json, daily_post_cap, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(workspace_id) DO UPDATE SET
+                    stage_suggestion = excluded.stage_suggestion,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    ws_id,
+                    cur_stage,
+                    suggested,
+                    json.dumps(profile["persona"], ensure_ascii=False),
+                    json.dumps(profile["goal_mix"], ensure_ascii=False),
+                    json.dumps(profile["stage_rules"], ensure_ascii=False),
+                    int(profile["daily_post_cap"]),
+                    now_iso,
+                ),
+            )
+    return suggested
+
+
+def evaluate_all_stage_transitions(paths: AppPaths) -> dict[int, str]:
+    """Nightly helper evaluating stage transition suggestions across all active workspaces."""
+    results: dict[int, str] = {}
+    for ws in list_workspaces(paths.db_file, include_archived=False):
+        ws_id = int(ws["id"])
+        try:
+            results[ws_id] = evaluate_stage_transition(paths.db_file, ws_id)
+        except Exception as exc:
+            logger.warning("Failed evaluating stage transition for workspace %s: %s", ws_id, exc)
+    return results
+
+
+def confirm_stage_suggestion(
+    db_file: Path,
+    workspace_id: int,
+    *,
+    actor: str = "api",
+) -> dict[str, Any]:
+    """Copies `stage_suggestion` into `stage` and clears `stage_suggestion`."""
+    ws_id = int(workspace_id)
+    require_workspace(db_file, ws_id)
+    profile = get_channel_profile(db_file, ws_id)
+    suggested = str(profile["stage_suggestion"] or "").strip()
+    if not suggested or suggested not in VALID_STAGES:
+        raise ValueError("Hiện không có đề xuất chuyển giai đoạn nào để xác nhận.")
+
+    old_stage = str(profile["stage"])
+    now_iso = utc_now_iso()
+    with get_write_conn(db_file) as conn:
+        conn.execute(
+            """
+            UPDATE channel_profiles
+            SET stage = ?, stage_suggestion = '', updated_at = ?
+            WHERE workspace_id = ?
+            """,
+            (suggested, now_iso, ws_id),
+        )
+        record_audit(
+            conn,
+            actor=actor,
+            action="channel.stage_confirmed",
+            object_type="workspace",
+            object_id=ws_id,
+            detail=f"{old_stage}->{suggested}",
+        )
+    return get_channel_profile(db_file, ws_id)
+
+
+def _format_persona_summary(persona: dict[str, Any], max_chars: int = 400) -> str:
+    parts: list[str] = []
+    if persona.get("voice"):
+        parts.append(f"giọng điệu: {persona['voice']}")
+    if persona.get("audience"):
+        parts.append(f"khán giả: {persona['audience']}")
+    if persona.get("visual_style"):
+        parts.append(f"hình ảnh: {persona['visual_style']}")
+    if persona.get("do"):
+        parts.append(f"nên làm: {', '.join(persona['do'])}")
+    if persona.get("dont"):
+        parts.append(f"tránh: {', '.join(persona['dont'])}")
+    if not parts:
+        return ""
+    summary = "; ".join(parts)
+    if len(summary) > max_chars:
+        summary = summary[: max(1, max_chars - 3)].rstrip() + "..."
+    return summary
+
+
+def channel_brief(db_file: Path, workspace_id: int | None) -> str:
+    """`channel_label(...)` enriched with a concise persona summary (<= 400 chars)."""
+    base = channel_label(db_file, workspace_id)
+    eff_ws_id = int(workspace_id) if workspace_id else DEFAULT_WORKSPACE_ID
+    ws = get_workspace(db_file, eff_ws_id)
+    if ws is None:
+        return base
+    row = query_one(
+        db_file,
+        "SELECT persona_json FROM channel_profiles WHERE workspace_id = ?",
+        (eff_ws_id,),
+    )
+    if row is None:
+        return base
+    persona = _parse_stored_persona(row.get("persona_json"))
+    summary = _format_persona_summary(persona, max_chars=400)
+    if not summary:
+        return base
+    return f"{base} [Hồ sơ kênh: {summary}]"

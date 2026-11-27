@@ -170,6 +170,13 @@ class AppScheduler:
         except Exception as exc:
             logger.error("Error in nightly_backup_and_cleanup tick: %s", exc)
 
+        try:
+            from videocreator.channels import evaluate_all_stage_transitions
+
+            await asyncio.to_thread(evaluate_all_stage_transitions, self.paths)
+        except Exception as exc:
+            logger.error("Error in nightly evaluate_all_stage_transitions: %s", exc)
+
     async def _tick_daily_report(self) -> None:
         try:
             text = await asyncio.to_thread(daily_summary, self.paths)

@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 from videocreator.ai import AIProvider, get_provider
 from videocreator.approvals import recent_feedback_hint
+from videocreator.channels import channel_brief
 from videocreator.db import get_conn, query_one, record_audit
 from videocreator.paths import AppPaths
 from videocreator.pipeline.plan_prompts import build_planner_prompt, check_plan_facts
@@ -104,6 +105,7 @@ def create_remix_plans(
         existing_formulas.update(anc_formulas)
 
     channel = channel_label(paths.db_file, eff_ws_id)
+    planner_channel = channel_brief(paths.db_file, eff_ws_id)
     feedback_hint = recent_feedback_hint(paths.db_file, eff_ws_id)
     clean_fix_hint = fix_hint.strip() if fix_hint and fix_hint.strip() else None
 
@@ -119,7 +121,7 @@ def create_remix_plans(
         preset_body=preset_body,
         fix_hint=clean_fix_hint,
         feedback_hint=feedback_hint,
-        channel=channel,
+        channel=planner_channel,
     )
     batch = writer.generate_json(prompt, RemixPlansBatch)
 
