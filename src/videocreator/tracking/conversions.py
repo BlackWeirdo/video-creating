@@ -279,15 +279,21 @@ def import_conversions_csv(
             p_start = fixed_start
             p_end = fixed_end
 
-        clicks = int(round(parse_number(_cell("clicks")))) if "clicks" in clean_map else 0
+        def _num(field: str) -> float:
+            try:
+                return parse_number(_cell(field))
+            except ValueError as exc:
+                raise ValueError(f"Dòng {line_no}, cột '{clean_map[field]}': {exc}") from exc
+
+        clicks = int(round(_num("clicks"))) if "clicks" in clean_map else 0
         if "orders" in clean_map:
-            orders = int(round(parse_number(_cell("orders"))))
+            orders = int(round(_num("orders")))
         elif each_row_is_order:
             orders = 1
         else:
             orders = 0
-        revenue = parse_number(_cell("revenue")) if "revenue" in clean_map else 0.0
-        commission = parse_number(_cell("commission")) if "commission" in clean_map else 0.0
+        revenue = _num("revenue") if "revenue" in clean_map else 0.0
+        commission = _num("commission") if "commission" in clean_map else 0.0
 
         key = (sub_id, p_start, p_end)
         bucket = grouped.get(key)

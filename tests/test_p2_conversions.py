@@ -540,3 +540,35 @@ def test_overlapping_periods_rejected_unless_replace_overlapping_or_different_so
         )
         assert ok_replace_res.status_code == 200
         assert ok_replace_res.json()["replaced"] == 2
+
+
+def test_import_conversions_csv_invalid_number_reports_line_and_column_without_writing(
+    tmp_path: Path,
+) -> None:
+    app = create_app(data_dir=tmp_path / "data_bad_num", start_worker=False)
+    paths = app.state.paths
+    ws_id = create_workspace(paths.db_file, name="Kênh Lỗi Số CSV", niche="Phụ kiện")
+
+    bad_csv = "Mã Sub,Hoa hồng thực nhận\nvc2p1,25000\nvc2p2,abc\n".encode("utf-8")
+    with pytest.raises(ValueError) as exc_info:
+        import_conversions_csv(
+            paths,
+            ws_id,
+            bad_csv,
+            source="shopee_don",
+            mapping={"sub_id": "Mã Sub", "commission": "Hoa hồng thực nhận"},
+            period_start="2026-11-01",
+            period_end="2026-11-07",
+        )
+
+    msg = str(exc_info.value)
+    assert "Dòng 3" in msg
+    assert "Hoa hồng thực nhận" in msg
+
+    cnt = query_one(
+        paths.db_file,
+        "SELECT COUNT(*) AS c FROM conversions WHERE workspace_id = ?",
+        (ws_id,),
+    )
+    assert cnt is not None and int(cnt["c"]) == 0
+
