@@ -51,7 +51,7 @@ Mỗi migration viết ở đợt có WP tương ứng, không viết trước.
 |---|---|---|
 | A — Nền dữ liệu kênh | WP-1.0 → WP-1.1 → WP-1.2 | Migration `038`, `039` chạy được trên DB mới **và** trên bản sao DB thật |
 | B — Nhập liệu | B0 (sửa sau review đợt A) → WP-1.3 → WP-1.4 | Nhập offer từ trang mẫu, áp dụng nháp bootstrap |
-| C — Nội dung | WP-1.5 → WP-1.6 → WP-1.7 | Đề xuất growth/promo, brief theo nhịp, Format |
+| C — Nội dung | C0 (sửa sau review đợt B) → WP-1.5 → WP-1.6 → WP-1.7 | Đề xuất growth/promo, brief theo nhịp, Format |
 | D — Điều phối | WP-1.9 → WP-1.10 | Conductor chạy 2 tick không tạo trùng; digest |
 | E — Giao diện | WP-1.11 | `npm run lint`, `npm test`, `npm run build` xanh |
 | F — Tùy chọn | WP-1.8 | Chỉ khi người dùng đồng ý |
@@ -149,6 +149,24 @@ Mọi đường dẫn Python bên dưới nằm dưới `src/videocreator/`.
 ---
 
 ## Đợt C
+
+### C0 — Sửa sau review đợt B (làm trước WP-1.5, 1 commit `fix(offers): ...`)
+
+> Đợt B đạt (commit `89330d4`, `8beab2a`, `e3c7935`). Chỉ có 3 việc dưới đây.
+
+1. **Offer affiliate không được tự lấy link trang làm link affiliate** (`offers_intake.py::import_offer_from_url`):
+   - Hiện tại: `kind == "affiliate"` mà `affiliate_url` rỗng thì gán `eff_affiliate_url = clean_url`. Việc này vượt qua kiểm tra của WP-1.2, và sang P2 link theo dõi sẽ dựng từ một link không có mã affiliate, nên đơn không được tính hoa hồng.
+   - Sửa: bỏ đoạn tự gán. Ở **đầu** `import_offer_from_url` và `import_offer_from_text` (trước khi tải trang và trước khi gọi writer): `kind == "affiliate"` mà `affiliate_url` rỗng hoặc không phải `http(s)` → `ValueError("Offer affiliate cần link affiliate (link có mã của bạn); link trang sản phẩm không thay được.")`. Dùng lại `_is_http_url` của `offers.py` (đổi thành hàm public nếu cần, theo luật không import tên `_private`).
+   - UI `/offers`: khi chọn loại affiliate, ô link affiliate là bắt buộc ở cả tab "Dán link" và "Nhập tay".
+   - Test: import-url với affiliate thiếu link → 400, **và** server cục bộ không nhận request nào (đếm request ở handler test); import-text tương tự → 400, writer viết tay không được gọi.
+2. **AI hết hạn mức phải trả 503, không phải 500** (3 route gọi writer đồng bộ: `POST /offers/import-url`, `POST /offers/import-text`, `POST /workspaces/{id}/bootstrap`):
+   - Hiện tại: `ai/router.py` ném `videocreator.jobs.QuotaWaitRequested` khi các provider đang nghỉ quota. Lỗi này không phải `AIError`, nên lọt ra thành 500.
+   - Sửa: trong cả 3 route, bắt thêm `QuotaWaitRequested` → `HTTPException(503, "AI đang tạm hết hạn mức; hãy thử lại sau ít phút.")`. Chỉ sửa 3 route này, không sửa route khác.
+   - Test: writer viết tay ném `QuotaWaitRequested` → mỗi route trả 503 đúng thông báo, không tạo offer nào, bản nháp bootstrap không ghi gì.
+3. **Giá trong facts lấy từ trang khi trang có giá số** (`import_offer_from_url`):
+   - Hiện tại: `facts.price` lấy chuỗi giá do writer trích ra, kể cả khi JSON-LD/OG có giá số chính xác.
+   - Sửa: khi `parsed["price"] is not None`, bỏ khóa `price` khỏi `facts_dict` trước khi gọi `create_offer`, để `create_offer` tự định dạng từ giá số. Không có giá số thì giữ giá của writer như hiện tại.
+   - Test: trang mẫu có JSON-LD `price` và writer viết tay trả `facts.price` khác → `facts.price` của sản phẩm theo giá JSON-LD.
 
 ### WP-1.5 Hai loại nội dung: growth & promo
 
