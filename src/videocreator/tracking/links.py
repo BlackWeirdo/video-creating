@@ -19,8 +19,6 @@ from videocreator.workspaces import slugify
 
 logger = logging.getLogger("videocreator.tracking.links")
 
-_UTM_KEYS: tuple[str, ...] = ("utm_source", "utm_medium", "utm_campaign", "utm_content")
-
 
 def video_offer_id(db_file: Path, video_id: int) -> int | None:
     """Returns `suggestions.offer_id` when `video_id` comes from a promo suggestion with an offer (D3)."""
@@ -78,7 +76,6 @@ def build_tracked_url(
             ("utm_campaign", clean_camp),
             ("utm_content", clean_sub),
         ]
-        assert tuple(k for k, _ in utm_pairs) == _UTM_KEYS
         return ("utm", _append_or_replace_query_params(source_url, utm_pairs), True)
 
     if offer_kind == "affiliate":
