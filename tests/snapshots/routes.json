@@ -2746,10 +2746,34 @@
   {
     "kind": "http",
     "methods": [
+      "GET"
+    ],
+    "path": "/api/v1/campaigns/{campaign_id}/results",
+    "module": "videocreator.api.v1.routes_campaigns_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
       "POST"
     ],
     "path": "/api/v1/campaigns/{campaign_id}/tick",
     "module": "videocreator.api.v1.routes_campaigns_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/conversions/preview",
+    "module": "videocreator.api.v1.routes_conversions_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/conversions/import",
+    "module": "videocreator.api.v1.routes_conversions_v1"
   },
   {
     "kind": "http",

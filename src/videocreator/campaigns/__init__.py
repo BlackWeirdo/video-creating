@@ -1,4 +1,4 @@
-"""Campaigns, Content Items, Campaign Conductor, and Telegram Digest (Phase P1)."""
+"""Campaigns, Content Items, Campaign Conductor, Telegram Digest, and Results (Phase P1–P2)."""
 from __future__ import annotations
 
 from videocreator.campaigns.conductor import ConductorBusy, derive_stage, run_conductor_tick
@@ -17,6 +17,7 @@ from videocreator.campaigns.crud import (
     update_campaign,
 )
 from videocreator.campaigns.digest import build_workspace_campaign_digest, send_campaign_digest
+from videocreator.campaigns.results import campaign_results
 
 __all__ = [
     "ConductorBusy",
@@ -25,6 +26,7 @@ __all__ = [
     "VALID_CAMPAIGN_STATUSES",
     "VALID_CONTENT_STAGES",
     "build_workspace_campaign_digest",
+    "campaign_results",
     "create_campaign",
     "derive_stage",
     "end_campaign",

@@ -20,6 +20,7 @@ from videocreator.campaigns.crud import (
     pause_campaign,
     update_campaign,
 )
+from videocreator.campaigns.results import campaign_results
 from videocreator.jobs import QuotaWaitRequested
 from videocreator.paths import AppPaths
 
@@ -138,6 +139,16 @@ def api_v1_list_campaign_items(request: Request, campaign_id: int) -> JSONRespon
         raise HTTPException(status_code=404, detail=f"Không tìm thấy chiến dịch #{campaign_id}")
     items = list_campaign_items(paths.db_file, campaign_id)
     return JSONResponse({"campaign": camp, "items": items})
+
+
+@router.get("/campaigns/{campaign_id}/results")
+def api_v1_get_campaign_results(request: Request, campaign_id: int) -> JSONResponse:
+    paths: AppPaths = request.app.state.paths
+    try:
+        results = campaign_results(paths.db_file, campaign_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return JSONResponse({"campaign_id": campaign_id, "results": results})
 
 
 @router.post("/campaigns/{campaign_id}/tick")

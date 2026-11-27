@@ -84,6 +84,32 @@ export interface KanbanColumnSpec {
   stages: ContentStage[];
 }
 
+export interface CampaignVideoResult {
+  video_id: number;
+  title: string;
+  kind: ContentKind;
+  posts: number;
+  views: number;
+  clicks: number;
+  orders: number;
+  revenue: number;
+  commission: number;
+  commission_per_1k_views: number | null;
+}
+
+export interface CsvPreviewResponse {
+  columns: string[];
+  rows: string[][];
+  delimiter: string;
+}
+
+export interface CsvImportResponse {
+  imported: number;
+  matched: number;
+  unmatched: string[];
+  skipped_rows: number;
+}
+
 export const KANBAN_COLUMNS: KanbanColumnSpec[] = [
   { id: "idea", label: "Ý tưởng", stages: ["idea", "accepted"] },
   { id: "assets", label: "Sinh cảnh", stages: ["assets"] },

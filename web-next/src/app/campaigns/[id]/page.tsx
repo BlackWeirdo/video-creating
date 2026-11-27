@@ -5,7 +5,9 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
   ArrowLeft,
+  BarChart3,
   CheckCircle2,
+  Kanban,
   Loader2,
   Pause,
   Play,
@@ -25,11 +27,18 @@ import type {
   ContentItemRecord,
 } from "@/app/campaigns/types";
 import { CampaignKanbanBoard } from "@/app/campaigns/_components/CampaignKanbanBoard";
+import { CampaignResultsTab } from "@/app/campaigns/_components/CampaignResultsTab";
 import { PageHeader } from "@/components/vc/PageHeader";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ModalDialog } from "@/components/ui/overlays";
+import {
+  ModalDialog,
+  TabPanel,
+  TabsBar,
+  TabsRoot,
+  TabTrigger,
+} from "@/components/ui/overlays";
 
 const STATUS_BADGE: Record<
   CampaignStatus,
@@ -48,6 +57,7 @@ interface CampaignKanbanBundle {
 export default function CampaignDetailKanbanPage() {
   const params = useParams<{ id: string }>();
   const campaignId = Number(params?.id || 0);
+  const [activeTab, setActiveTab] = useState<string>("kanban");
   const [busyAction, setBusyAction] = useState(false);
   const [endTarget, setEndTarget] = useState<CampaignRecord | null>(null);
 
@@ -71,7 +81,9 @@ export default function CampaignDetailKanbanPage() {
       it.stage !== "posted" && it.stage !== "failed" && it.stage !== "dropped"
   );
   const shouldPoll = Boolean(
-    campaign && (campaign.status === "active" || hasInFlightItems)
+    activeTab === "kanban" &&
+      campaign &&
+      (campaign.status === "active" || hasInFlightItems)
   );
 
   // Poll on the same 3500ms cadence as `/trends`, skipping hidden tabs
@@ -289,13 +301,38 @@ export default function CampaignDetailKanbanPage() {
         </div>
       )}
 
-      {loading && !data ? (
-        <Card className="py-14 flex items-center justify-center gap-2 text-[13.5px] text-[var(--text-muted)]">
-          <Loader2 className="w-4 h-4 animate-spin" /> Đang tải bảng Kanban...
-        </Card>
-      ) : (
-        <CampaignKanbanBoard items={items} />
-      )}
+      <TabsRoot
+        value={activeTab}
+        onValueChange={setActiveTab}
+        className="space-y-4"
+      >
+        <TabsBar aria-label="Chế độ xem chiến dịch">
+          <TabTrigger value="kanban">
+            <Kanban className="w-4 h-4" /> Bảng Kanban
+          </TabTrigger>
+          <TabTrigger value="results">
+            <BarChart3 className="w-4 h-4" /> Kết quả
+          </TabTrigger>
+        </TabsBar>
+
+        <TabPanel value="kanban">
+          {loading && !data ? (
+            <Card className="py-14 flex items-center justify-center gap-2 text-[13.5px] text-[var(--text-muted)]">
+              <Loader2 className="w-4 h-4 animate-spin" /> Đang tải bảng
+              Kanban...
+            </Card>
+          ) : (
+            <CampaignKanbanBoard items={items} />
+          )}
+        </TabPanel>
+
+        <TabPanel value="results">
+          <CampaignResultsTab
+            campaignId={campaignId}
+            workspaceId={campaign?.workspace_id || 1}
+          />
+        </TabPanel>
+      </TabsRoot>
 
       <ModalDialog
         open={Boolean(endTarget)}
