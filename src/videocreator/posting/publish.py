@@ -142,7 +142,8 @@ def _publish_one_post(
             except Exception as ref_exc:
                 logger.warning("Token refresh check failed for account %s: %s", post_row.get("account_id"), ref_exc)
 
-        offer_id = video_offer_id(paths.db_file, video_id)
+        has_remote_container = bool(str(post_row.get("remote_container_id") or "").strip())
+        offer_id = video_offer_id(paths.db_file, video_id) if not has_remote_container else None
         if offer_id is not None:
             effective_checker = offer_checker or (
                 lambda p, oid: check_offer_before_publish(p, oid, now_dt=now_utc)

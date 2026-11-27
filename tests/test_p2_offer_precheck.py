@@ -446,3 +446,92 @@ def test_precheck_transient_connection_refused_empty_source_url_and_6h_cache_inv
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_precheck_skipped_when_post_already_has_remote_container_id(
+    tmp_path: Path,
+) -> None:
+    app = create_app(data_dir=tmp_path / "data_container_skip", start_worker=False)
+    paths = app.state.paths
+    ws_id = create_workspace(paths.db_file, name="Kênh Container Retry", niche="Mỹ phẩm")
+    acc_ig = upsert_account(
+        paths,
+        platform="instagram",
+        external_id="ig_acc_1",
+        name="IG Shop",
+        access_token="tok_ig_1",
+        workspace_id=ws_id,
+    )
+    offer = create_offer(
+        paths.db_file,
+        ws_id,
+        name="Kem Chống Nắng Phổ Rộng",
+        kind="own",
+        source_url="https://shop.example.com/kcn",
+        price=320000,
+    )
+
+    base_dt = datetime(2026, 11, 27, 14, 0, 0, tzinfo=timezone.utc)
+    sched_iso = base_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    # Post #1 already uploaded its container to the platform (`remote_container_id` non-empty)
+    pid_with_container = _seed_scheduled_promo_post(
+        paths,
+        ws_id=ws_id,
+        acc_id=acc_ig,
+        offer_id=offer["id"],
+        scheduled_iso=sched_iso,
+        tag="has_container",
+    )
+    with get_conn(paths.db_file) as conn:
+        conn.execute(
+            "UPDATE posts SET remote_container_id = 'ig_container_98765' WHERE id = ?",
+            (pid_with_container,),
+        )
+
+    checker_calls = 0
+
+    def _always_blocked_checker(_paths, _oid: int) -> dict[str, Any]:
+        nonlocal checker_calls
+        checker_calls += 1
+        return {
+            "status": "blocked",
+            "reason": "giá trang 450.000 VND khác giá đã lưu 320.000 VND",
+            "dead_link": False,
+        }
+
+    ig_poster = InProcessPoster("instagram")
+    publish_due_posts(
+        paths,
+        poster_overrides={"instagram": ig_poster},
+        r2_uploader=lambda _p: ("videos/ig.mp4", "https://cdn.example.com/videos/ig.mp4"),
+        offer_checker=_always_blocked_checker,
+        now_dt=base_dt + timedelta(seconds=10),
+    )
+    assert checker_calls == 0
+    assert len(ig_poster.published) == 1
+    p_ok = query_one(
+        paths.db_file, "SELECT status FROM posts WHERE id = ?", (pid_with_container,)
+    )
+    assert p_ok is not None and p_ok["status"] == "posted"
+
+    # Post #2 has NO `remote_container_id` -> same `offer_checker` is invoked and blocks the post!
+    pid_fresh = _seed_scheduled_promo_post(
+        paths,
+        ws_id=ws_id,
+        acc_id=acc_ig,
+        offer_id=offer["id"],
+        scheduled_iso=sched_iso,
+        tag="fresh_no_container",
+    )
+    publish_due_posts(
+        paths,
+        poster_overrides={"instagram": ig_poster},
+        r2_uploader=lambda _p: ("videos/ig2.mp4", "https://cdn.example.com/videos/ig2.mp4"),
+        offer_checker=_always_blocked_checker,
+        now_dt=base_dt + timedelta(seconds=20),
+    )
+    assert checker_calls == 1
+    p_fail = query_one(paths.db_file, "SELECT status, error FROM posts WHERE id = ?", (pid_fresh,))
+    assert p_fail is not None and p_fail["status"] == "failed"
+    assert "Offer thay đổi:" in str(p_fail["error"] or "")
