@@ -217,6 +217,12 @@ export default function OffersPage() {
       toast.error(m);
       return;
     }
+    if (kind === "affiliate" && !affiliateUrl.trim()) {
+      const m = "Offer affiliate cần link affiliate (link có mã của bạn); vui lòng điền ô Link Affiliate bên dưới.";
+      setErr(m);
+      toast.error(m);
+      return;
+    }
     setImportingText(true);
     try {
       const res = await apiFetch<{ offer: Offer; warnings: string[] }>(
@@ -497,10 +503,12 @@ export default function OffersPage() {
                 <div className="grid md:grid-cols-3 gap-3.5">
                   <div>
                     <FieldLabel htmlFor="imp-aff-url">
-                      Link Affiliate rút gọn (để trống nếu dùng chính link trên)
+                      Link Affiliate (có mã của bạn){" "}
+                      {importKind === "affiliate" ? "*" : "(tùy chọn)"}
                     </FieldLabel>
                     <TextInput
                       id="imp-aff-url"
+                      required={importKind === "affiliate"}
                       value={importAffiliateUrl}
                       onChange={(e) => setImportAffiliateUrl(e.target.value)}
                       placeholder="https://shope.ee/..."

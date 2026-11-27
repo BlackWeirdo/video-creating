@@ -1,4 +1,4 @@
-"""Real local HTTP server + SQLite + deterministic AIProvider tests for WP-1.3 Offer Intake & SSRF guards (no mocks)."""
+"""Real local HTTP server + SQLite + deterministic AIProvider tests for WP-1.3 & C0 Offer Intake & SSRF guards (no mocks)."""
 from __future__ import annotations
 
 import base64
@@ -13,7 +13,10 @@ from pydantic import BaseModel
 
 from videocreator.ai.base import AIProvider
 from videocreator.app import create_app
+from videocreator.db import query_one
+from videocreator.jobs import QuotaWaitRequested
 from videocreator.net_safety import is_public_http_url
+from videocreator.offers import list_offers
 from videocreator.offers_intake import (
     MAX_OFFER_PAGE_BYTES,
     OfferExtractedFactsSchema,
@@ -23,7 +26,8 @@ from videocreator.offers_intake import (
     import_offer_from_text,
     import_offer_from_url,
 )
-from videocreator.workspaces import create_workspace
+from videocreator.products import list_products
+from videocreator.workspaces import create_workspace, get_workspace
 
 pytestmark = pytest.mark.local
 
@@ -45,8 +49,9 @@ class RecordingIntakeWriter(AIProvider):
 
     name = "recording_intake_writer"
 
-    def __init__(self) -> None:
+    def __init__(self, *, price_fact: str = "999.000 VND (writer Hallucinated)") -> None:
         self.prompts: list[str] = []
+        self._price_fact = price_fact
 
     def is_available(self) -> tuple[bool, str | None]:
         return True, None
@@ -58,7 +63,7 @@ class RecordingIntakeWriter(AIProvider):
             material="Inox 316 nguyên khối & nhựa PP không BPA",
             facts=OfferExtractedFactsSchema(
                 size="500ml • 280g",
-                price="289.000 VND",
+                price=self._price_fact,
                 notes="Bảo hành chính hãng 12 tháng",
             ),
             profile=OfferExtractedProfileSchema(
@@ -74,6 +79,23 @@ class RecordingIntakeWriter(AIProvider):
             ),
         )
         return schema.model_validate(out.model_dump())
+
+    def describe_video(
+        self, video_path: Path, prompt: str, schema: Type[T], *, max_tokens: int = 4096
+    ) -> T:
+        raise NotImplementedError
+
+
+class QuotaExhaustedWriter(AIProvider):
+    """Deterministic writer raising `QuotaWaitRequested` to simulate resting subscription quota."""
+
+    name = "quota_exhausted_writer"
+
+    def is_available(self) -> tuple[bool, str | None]:
+        return True, None
+
+    def generate_json(self, prompt: str, schema: Type[T], *, max_tokens: int = 4096) -> T:
+        raise QuotaWaitRequested("claude_cli resting until 12:00Z", retry_after_s=300)
 
     def describe_video(
         self, video_path: Path, prompt: str, schema: Type[T], *, max_tokens: int = 4096
@@ -108,14 +130,25 @@ def test_import_offer_from_local_jsonld_page_downloads_images_and_fences_prompt(
     tmp_path: Path,
 ) -> None:
     html_bytes = SAMPLE_HTML_PATH.read_bytes()
+    no_price_html_bytes = (
+        "<!doctype html><html><head><title>Bình Trà Thủy Tinh</title></head>"
+        "<body><h1>Bình Trà Thủy Tinh</h1><p>Giá ưu đãi 195k</p></body></html>"
+    ).encode("utf-8")
+    request_hits: list[str] = []
 
     class OfferSampleHandler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802
+            request_hits.append(self.path)
             if self.path == "/product/elmich-500ml":
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.end_headers()
                 self.wfile.write(html_bytes)
+            elif self.path == "/product/no-jsonld-price":
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.end_headers()
+                self.wfile.write(no_price_html_bytes)
             elif self.path == "/images/binh-elmich-1.png":
                 self.send_response(200)
                 self.send_header("Content-Type", "image/png")
@@ -139,25 +172,66 @@ def test_import_offer_from_local_jsonld_page_downloads_images_and_fences_prompt(
         paths = app.state.paths
         ws_id = create_workspace(paths.db_file, name="Kênh Gia Dụng Tiện Ích", niche="Gia dụng")
         page_url = f"http://127.0.0.1:{port}/product/elmich-500ml"
+        aff_link = "https://shope.ee/elmich500_aff"
 
-        # 1. Blocked when allow_private_hosts=False (both direct Python call and HTTP API)
+        # C0.1: Affiliate missing affiliate_url -> 400 BEFORE fetching page (0 HTTP requests) and BEFORE calling writer
+        unused_writer = RecordingIntakeWriter()
+        app.state.writer_provider = unused_writer
+        with TestClient(app) as client:
+            bad_aff_url = client.post(
+                "/api/v1/offers/import-url",
+                json={"workspace_id": ws_id, "url": page_url, "kind": "affiliate"},
+            )
+            assert bad_aff_url.status_code == 400
+            assert "link affiliate" in bad_aff_url.json()["detail"].lower()
+            assert request_hits == []
+            assert unused_writer.prompts == []
+
+            bad_aff_text = client.post(
+                "/api/v1/offers/import-text",
+                json={
+                    "workspace_id": ws_id,
+                    "name": "Bình Giữ Nhiệt",
+                    "description": "Mô tả chi tiết sản phẩm",
+                    "kind": "affiliate",
+                },
+            )
+            assert bad_aff_text.status_code == 400
+            assert "link affiliate" in bad_aff_text.json()["detail"].lower()
+            assert unused_writer.prompts == []
+
+        # 1. Blocked when allow_private_hosts=False (even with valid affiliate_url)
         with pytest.raises(ValueError):
-            import_offer_from_url(paths, ws_id, page_url, "affiliate", allow_private_hosts=False)
+            import_offer_from_url(
+                paths,
+                ws_id,
+                page_url,
+                "affiliate",
+                affiliate_url=aff_link,
+                allow_private_hosts=False,
+            )
 
         with TestClient(app) as client:
             blocked_api = client.post(
                 "/api/v1/offers/import-url",
-                json={"workspace_id": ws_id, "url": page_url, "kind": "affiliate"},
+                json={
+                    "workspace_id": ws_id,
+                    "url": page_url,
+                    "kind": "affiliate",
+                    "affiliate_url": aff_link,
+                },
             )
             assert blocked_api.status_code == 400
+            assert request_hits == []
 
-        # 2. Succeeds in test mode with allow_private_hosts=True, parsing JSON-LD + 2 images + fenced writer prompt
-        writer = RecordingIntakeWriter()
+        # 2. Succeeds in test mode with allow_private_hosts=True; JSON-LD price (289000) overrides writer's facts.price (C0.3)
+        writer = RecordingIntakeWriter(price_fact="999.000 VND (khác JSON-LD)")
         res = import_offer_from_url(
             paths,
             ws_id,
             page_url,
             "affiliate",
+            affiliate_url=aff_link,
             network="shopee",
             commission_pct=10.5,
             writer_provider=writer,
@@ -171,11 +245,13 @@ def test_import_offer_from_local_jsonld_page_downloads_images_and_fences_prompt(
         assert offer["price"] == 289000.0
         assert offer["currency"] == "VND"
         assert offer["commission_pct"] == 10.5
-        assert offer["affiliate_url"] == page_url
+        assert offer["source_url"] == page_url
+        assert offer["affiliate_url"] == aff_link
 
         product = offer["product"]
         assert product is not None
         assert product["facts"]["size"] == "500ml • 280g"
+        # JSON-LD numeric price wins over writer's "999.000 VND (khác JSON-LD)"
         assert product["facts"]["price"] == "289.000 VND"
         assert "Đánh giá 4.9/5 (318 lượt)" in product["facts"]["notes"]
         assert len(product["images"]) == 2
@@ -187,6 +263,19 @@ def test_import_offer_from_local_jsonld_page_downloads_images_and_fences_prompt(
         assert "<untrusted_page>" in sent_prompt
         assert "</untrusted_page>" in sent_prompt
         assert "Bình Giữ Nhiệt Inox 316 Elmich 500ml" in sent_prompt
+
+        # When page has NO numeric JSON-LD/OG price, writer's extracted `facts.price` is kept
+        no_price_writer = RecordingIntakeWriter(price_fact="195k ưu đãi")
+        no_price_res = import_offer_from_url(
+            paths,
+            ws_id,
+            f"http://127.0.0.1:{port}/product/no-jsonld-price",
+            "own",
+            writer_provider=no_price_writer,
+            allow_private_hosts=True,
+        )
+        assert no_price_res["offer"]["price"] is None
+        assert no_price_res["offer"]["product"]["facts"]["price"] == "195k ưu đãi"
 
         # 3. Fallback `import_offer_from_text` also wraps untrusted text and creates offer
         text_res = import_offer_from_text(
@@ -202,6 +291,99 @@ def test_import_offer_from_local_jsonld_page_downloads_images_and_fences_prompt(
         assert len(writer.prompts) == 2
         # Injected closing tag inside description must be neutralized
         assert writer.prompts[1].count("</untrusted_page>") == 1
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_sync_writer_routes_return_503_on_quota_wait_without_writing_db(
+    tmp_path: Path,
+) -> None:
+    html_bytes = SAMPLE_HTML_PATH.read_bytes()
+
+    class PageHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(html_bytes)
+
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+            return
+
+    server, port = _start_local_server(PageHandler)
+    try:
+        app = create_app(data_dir=tmp_path / "data", start_worker=False)
+        paths = app.state.paths
+        ws_id = create_workspace(paths.db_file, name="Kênh Kiểm Quota", niche="general")
+        app.state.writer_provider = QuotaExhaustedWriter()
+        app.state.allow_private_offer_hosts = True
+
+        expected_msg = "AI đang tạm hết hạn mức; hãy thử lại sau ít phút."
+
+        with TestClient(app) as client:
+            r_url = client.post(
+                "/api/v1/offers/import-url",
+                json={
+                    "workspace_id": ws_id,
+                    "url": f"http://127.0.0.1:{port}/product/elmich-500ml",
+                    "kind": "own",
+                },
+            )
+            assert r_url.status_code == 503
+            assert r_url.json()["detail"] == expected_msg
+
+            r_text = client.post(
+                "/api/v1/offers/import-text",
+                json={
+                    "workspace_id": ws_id,
+                    "name": "Sản phẩm thử quota",
+                    "description": "Mô tả thử quota",
+                    "kind": "own",
+                },
+            )
+            assert r_text.status_code == 503
+            assert r_text.json()["detail"] == expected_msg
+
+            r_boot = client.post(
+                f"/api/v1/workspaces/{ws_id}/bootstrap",
+                json={"niche": "Cà phê đặc sản"},
+            )
+            assert r_boot.status_code == 503
+            assert r_boot.json()["detail"] == expected_msg
+
+        assert list_offers(paths.db_file, ws_id, include_inactive=True) == []
+        assert list_products(paths.db_file, workspace_id=ws_id, include_hidden=True) == []
+        ws_after = get_workspace(paths.db_file, ws_id)
+        assert ws_after is not None and ws_after["niche"] == "general"
+        assert (
+            int(
+                (
+                    query_one(
+                        paths.db_file,
+                        "SELECT COUNT(*) AS c FROM watch_items WHERE workspace_id = ?",
+                        (ws_id,),
+                    )
+                    or {}
+                ).get("c")
+                or 0
+            )
+            == 0
+        )
+        assert (
+            int(
+                (
+                    query_one(
+                        paths.db_file,
+                        "SELECT COUNT(*) AS c FROM channel_profiles WHERE workspace_id = ?",
+                        (ws_id,),
+                    )
+                    or {}
+                ).get("c")
+                or 0
+            )
+            == 0
+        )
     finally:
         server.shutdown()
         server.server_close()

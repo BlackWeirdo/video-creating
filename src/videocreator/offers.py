@@ -46,8 +46,8 @@ ALLOWED_PATCH_KEYS: frozenset[str] = frozenset(
 )
 
 
-def _is_http_url(url: str) -> bool:
-    clean = url.strip()
+def is_http_url(url: str) -> bool:
+    clean = str(url or "").strip()
     if not clean:
         return False
     parsed = urlparse(clean)
@@ -139,14 +139,14 @@ def _validate_number_or_none(
 def _validate_offer_urls(kind: str, source_url: str, affiliate_url: str) -> tuple[str, str]:
     clean_source = source_url.strip()
     clean_aff = affiliate_url.strip()
-    if clean_source and not _is_http_url(clean_source):
+    if clean_source and not is_http_url(clean_source):
         raise ValueError("source_url phải bắt đầu bằng http:// hoặc https://.")
     if kind == "affiliate":
-        if not clean_aff or not _is_http_url(clean_aff):
+        if not clean_aff or not is_http_url(clean_aff):
             raise ValueError(
                 "Offer affiliate bắt buộc phải có affiliate_url hợp lệ bắt đầu bằng http:// hoặc https://."
             )
-    elif clean_aff and not _is_http_url(clean_aff):
+    elif clean_aff and not is_http_url(clean_aff):
         raise ValueError("affiliate_url phải bắt đầu bằng http:// hoặc https://.")
     return clean_source, clean_aff
 

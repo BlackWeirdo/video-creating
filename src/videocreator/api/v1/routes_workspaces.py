@@ -15,6 +15,7 @@ from videocreator.channels import (
     get_channel_profile,
     update_channel_profile,
 )
+from videocreator.jobs import QuotaWaitRequested
 from videocreator.paths import AppPaths
 from videocreator.workspaces import (
     archive_workspace,
@@ -230,11 +231,17 @@ def api_bootstrap_channel(
             niche=str(body.get("niche") or ""),
             offer_id=raw_offer_id,
             secrets=request.app.state.secrets,
+            writer_provider=getattr(request.app.state, "writer_provider", None),
         )
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except QuotaWaitRequested as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="AI đang tạm hết hạn mức; hãy thử lại sau ít phút.",
+        ) from exc
     except AIError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     return JSONResponse({"draft": draft})

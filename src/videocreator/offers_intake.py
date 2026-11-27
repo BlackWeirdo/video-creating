@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 
 from videocreator.ai import AIProvider, get_provider
 from videocreator.net_safety import is_public_http_url
-from videocreator.offers import VALID_OFFER_KINDS, create_offer, get_offer
+from videocreator.offers import VALID_OFFER_KINDS, create_offer, get_offer, is_http_url
 from videocreator.paths import AppPaths
 from videocreator.products import (
     ALLOWED_PRODUCT_IMAGE_EXTENSIONS,
@@ -541,6 +541,11 @@ def import_offer_from_url(
     clean_kind = str(kind or "").strip()
     if clean_kind not in VALID_OFFER_KINDS:
         raise ValueError("Loại offer (kind) phải là 'own' hoặc 'affiliate'.")
+    clean_aff_url = str(affiliate_url or "").strip()
+    if clean_kind == "affiliate" and not is_http_url(clean_aff_url):
+        raise ValueError(
+            "Offer affiliate cần link affiliate (link có mã của bạn); link trang sản phẩm không thay được."
+        )
 
     clean_url = str(url or "").strip()
     url_check = lambda u: is_public_http_url(u, allow_private_hosts=allow_private_hosts)
@@ -588,6 +593,8 @@ def import_offer_from_url(
         val = str(getattr(extracted.facts, key, "") or "").strip()
         if val:
             facts_dict[key] = val
+    if final_price is not None:
+        facts_dict.pop("price", None)
 
     if parsed["aggregate_rating"] and parsed["aggregate_rating"] not in facts_dict.get("notes", ""):
         facts_dict["notes"] = (
@@ -599,10 +606,6 @@ def import_offer_from_url(
     if final_price is None:
         warnings.append("Không đọc được giá số tự động từ trang; hãy kiểm tra lại giá bán.")
 
-    eff_affiliate_url = affiliate_url.strip()
-    if clean_kind == "affiliate" and not eff_affiliate_url:
-        eff_affiliate_url = clean_url
-
     created = create_offer(
         paths.db_file,
         ws_id,
@@ -611,7 +614,7 @@ def import_offer_from_url(
         material=final_material,
         facts=facts_dict,
         source_url=clean_url,
-        affiliate_url=eff_affiliate_url,
+        affiliate_url=clean_aff_url,
         network=network,
         price=final_price,
         currency=final_currency,
@@ -679,6 +682,11 @@ def import_offer_from_text(
     clean_kind = str(kind or "").strip()
     if clean_kind not in VALID_OFFER_KINDS:
         raise ValueError("Loại offer (kind) phải là 'own' hoặc 'affiliate'.")
+    clean_aff_url = str(affiliate_url or "").strip()
+    if clean_kind == "affiliate" and not is_http_url(clean_aff_url):
+        raise ValueError(
+            "Offer affiliate cần link affiliate (link có mã của bạn); link trang sản phẩm không thay được."
+        )
 
     untrusted_payload = {
         "name": clean_name,
@@ -706,7 +714,7 @@ def import_offer_from_text(
         material=extracted.material.strip(),
         facts=facts_dict,
         source_url=source_url,
-        affiliate_url=affiliate_url,
+        affiliate_url=clean_aff_url,
         network=network,
         price=price,
         currency=currency,

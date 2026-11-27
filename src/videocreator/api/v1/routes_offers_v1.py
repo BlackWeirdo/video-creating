@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 
 from videocreator.ai.base import AIError
 from videocreator.api.v1.deps import resolve_workspace_id
+from videocreator.jobs import QuotaWaitRequested
 from videocreator.offers import (
     create_offer,
     delete_offer,
@@ -167,12 +168,21 @@ def api_v1_import_offer_url(
             affiliate_url=str(body.get("affiliate_url") or ""),
             network=str(body.get("network") or ""),
             commission_pct=body.get("commission_pct"),
+            writer_provider=getattr(request.app.state, "writer_provider", None),
+            allow_private_hosts=bool(
+                getattr(request.app.state, "allow_private_offer_hosts", False)
+            ),
             actor="api",
         )
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except QuotaWaitRequested as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="AI đang tạm hết hạn mức; hãy thử lại sau ít phút.",
+        ) from exc
     except AIError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     return JSONResponse(result, status_code=201)
@@ -223,12 +233,18 @@ def api_v1_import_offer_text(
             price=body.get("price"),
             currency=str(body.get("currency") or "VND"),
             commission_pct=body.get("commission_pct"),
+            writer_provider=getattr(request.app.state, "writer_provider", None),
             actor="api",
         )
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except QuotaWaitRequested as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="AI đang tạm hết hạn mức; hãy thử lại sau ít phút.",
+        ) from exc
     except AIError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     return JSONResponse(result, status_code=201)
