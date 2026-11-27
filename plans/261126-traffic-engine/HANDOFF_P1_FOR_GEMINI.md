@@ -53,7 +53,7 @@ Mỗi migration viết ở đợt có WP tương ứng, không viết trước.
 | B — Nhập liệu | B0 (sửa sau review đợt A) → WP-1.3 → WP-1.4 | Nhập offer từ trang mẫu, áp dụng nháp bootstrap |
 | C — Nội dung | C0 (sửa sau review đợt B) → WP-1.5 → WP-1.6 → WP-1.7 | Đề xuất growth/promo, brief theo nhịp, Format |
 | D — Điều phối | D0 (sửa sau review đợt C) → WP-1.9 → WP-1.10 | Conductor chạy 2 tick không tạo trùng; digest |
-| E — Giao diện | WP-1.11 | `npm run lint`, `npm test`, `npm run build` xanh |
+| E — Giao diện | E0 (sửa sau review đợt D) → WP-1.11 | `npm run lint`, `npm test`, `npm run build` xanh |
 | F — Tùy chọn | WP-1.8 | Chỉ khi người dùng đồng ý |
 
 Mỗi WP một commit. Scope commit gợi ý: `trends`, `channels`, `offers`, `campaigns`, `qa`, `assets`, `tg`, `ui`.
@@ -268,6 +268,35 @@ Mọi đường dẫn Python bên dưới nằm dưới `src/videocreator/`.
 ---
 
 ## Đợt E
+
+### E0 — Sửa sau review đợt D (làm trước WP-1.11)
+
+> Đợt D đạt (commit `72ca457`, `9b0cc5e`, `e3bed78`, `6ebfb04`, `e1b166e`, `46057ba`). Full suite 376 pass, 1 skip; migration `035` → `041` chạy được trên bản sao DB thật, không mất hàng. Làm 4 việc dưới đây, mỗi việc một commit, rồi chạy full suite (không `-x`) và dán dòng tổng kết vào báo cáo.
+
+1. **D10 còn lọt ở 2 đường quét** (commit `fix(trends): ...`):
+   - Hiện tại: `trends/auto_hunter.py::run_auto_scan_trends_job` (khối gọi `make_suggestions` khi `not queued`) và `trends/scan_job.py::_post_scan_for_workspace` (khối `if not queued`) vẫn tạo đề xuất cho workspace đang có campaign `active`. Mỗi trend item chỉ có một đề xuất (`NOT EXISTS suggestions`), nên hai đường này lấy hết nguyên liệu của Conductor, và đề xuất của chúng vẫn gửi Telegram.
+   - Sửa: ở cả hai chỗ, bỏ qua `make_suggestions` khi `campaigns.crud.has_active_campaign(paths.db_file, ws_id)` trả `True` (theo đúng cách `trends/links.py::suggest_after_analysis` đang làm). Ghi `ai_note = "kênh đang chạy chiến dịch → Conductor tự tạo đề xuất"` để phần tóm tắt job vẫn có nội dung. Phần quét và xếp hàng phân tích (`enqueue_top_trends`) giữ nguyên: Conductor vẫn cần trend item đã phân tích.
+   - Grep lại toàn repo `make_suggestions(` sau khi sửa; ngoài `campaigns/conductor.py`, mọi chỗ gọi phải có kiểm tra D10.
+   - Test (thêm vào `tests/test_p1_conductor.py`, theo mẫu `tests/test_trend_auto_hunter.py` và `tests/test_review_round2_fixes.py`): workspace có campaign `active` và trend item đã phân tích, chưa có đề xuất → chạy `run_auto_scan_trends_job` và `_post_scan_for_workspace` → không tạo hàng `suggestions` nào; cùng dữ liệu nhưng campaign `paused` → có đề xuất như cũ.
+
+2. **Tick chạy tay có thể chạy đè tick của scheduler** (commit `fix(campaigns): ...`):
+   - Hiện tại: `POST /api/v1/campaigns/{id}/tick` gọi `run_conductor_tick` trong threadpool. `max_instances=1` của scheduler chỉ chặn giữa các lần chạy của scheduler. Hai tick chạy song song cùng đếm item hôm nay trước khi insert, nên tạo thêm đề xuất khác nhau và vượt `daily_target` (`UNIQUE (suggestion_id)` không chặn được).
+   - Sửa trong `campaigns/conductor.py`: khóa mức module `_TICK_LOCK = threading.Lock()` và lỗi `class ConductorBusy(RuntimeError)`. `run_conductor_tick` gọi `_TICK_LOCK.acquire(blocking=False)`; không lấy được khóa → ném `ConductorBusy("Conductor đang chạy một lượt khác; hãy thử lại sau ít giây.")`; lấy được thì nhả khóa trong `finally`. Xuất `ConductorBusy` ở `campaigns/__init__.py`.
+   - Route tick: bắt `ConductorBusy` → `HTTPException(409, str(exc))`. `scheduler._tick_conductor`: bắt `ConductorBusy` riêng và ghi `logger.info` (không phải `error`).
+   - Test: giữ `_TICK_LOCK` trong test (lấy khóa trực tiếp), gọi route tick → 409 và không tạo `content_items`; nhả khóa, gọi lại → 200.
+
+3. **PATCH mở lại được campaign đã `ended`** (commit `fix(campaigns): ...`):
+   - Hiện tại: `campaigns/crud.py::pause_campaign` chặn campaign `ended`, nhưng `update_campaign` vẫn nhận `{"status": "active"}` hoặc `"paused"` cho campaign đã `ended`.
+   - Sửa: trong `update_campaign`, nếu `existing["status"] == "ended"` và `next_status != "ended"` → `ValueError("Chiến dịch đã kết thúc, không thể mở lại; hãy tạo chiến dịch mới.")`. Đổi tên, ngân sách… trên campaign đã kết thúc vẫn cho phép. `end_campaign` gọi lại trên campaign đã `ended` vẫn trả 200 như hiện tại.
+   - Test: tạo, `end`, rồi `PATCH {"status": "active"}` → 400 và `status` vẫn `ended`; `POST /pause` → 400; `PATCH {"name": "Tên mới"}` → 200.
+
+4. **Vẫn tạo promo cho offer hết hiệu lực** (commit `fix(campaigns): ...`):
+   - Hiện tại: `crud._validate_campaign_offer` chỉ kiểm offer `active` lúc tạo/sửa campaign. Sau đó offer có thể thành `expired` (do `delete_offer` khi đang được campaign trỏ tới) hoặc `paused`, nhưng bước bổ sung của `run_conductor_tick` vẫn gọi `make_suggestions(..., content_kind="promo", offer_id=...)`.
+   - Sửa trong bước 3 (bổ sung) của `run_conductor_tick`: trước khi chia mix, đọc `offers.get_offer(paths.db_file, camp_offer_id)`; offer không còn hoặc `status != "active"` → xử lý như campaign không có offer (100% growth, theo D3), cộng `stats["offer_inactive"] += 1` (thêm khóa này vào dict kết quả, mặc định `0`) và `logger.warning`. Không tự đổi `campaigns.offer_id`, không tự `pause` campaign.
+   - Item `promo` đã tạo trước đó giữ nguyên, không hủy.
+   - Test (thêm vào `tests/test_p1_conductor.py`): campaign có offer, `daily_target=2`, mix 50/50 → `PATCH` offer sang `paused` (hoặc `delete_offer` để thành `expired`) → tick tạo 2 item `growth`, không gọi writer với `<untrusted_offer>` (writer viết tay ghi lại prompt), `offer_inactive == 1`.
+
+**Không làm trong E0:** cho Conductor tự đổi/tạm dừng campaign khi offer hết hạn, khóa liên tiến trình (app chỉ chạy một server nhờ `instance.lock`), sửa luồng gửi Telegram trong khoảng giữa lúc tạo đề xuất và lúc tạo `content_items`.
 
 ### WP-1.11 Giao diện lấy Campaign làm trung tâm
 
