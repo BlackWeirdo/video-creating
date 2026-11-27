@@ -710,3 +710,52 @@ def test_conductor_tick_lock_returns_409_when_busy_and_200_after_release(
         ok_res = client.post(f"/api/v1/campaigns/{camp['id']}/tick")
         assert ok_res.status_code == 200
         assert ok_res.json()["campaign_id"] == camp["id"]
+
+
+def test_ended_campaign_cannot_be_reopened_or_paused_but_allows_metadata_patch(
+    tmp_path: Path,
+) -> None:
+    app = create_app(data_dir=tmp_path / "data_ended", start_worker=False)
+    paths = app.state.paths
+    ws_id = create_workspace(paths.db_file, name="Kênh Đã Kết Thúc", niche="Nến thơm")
+
+    with TestClient(app) as client:
+        created = client.post(
+            "/api/v1/campaigns",
+            json={"workspace_id": ws_id, "name": "Chiến dịch Nến Mùa Đông", "daily_target": 2},
+        )
+        assert created.status_code == 201
+        cid = created.json()["campaign"]["id"]
+
+        ended = client.post(f"/api/v1/campaigns/{cid}/end")
+        assert ended.status_code == 200
+        assert ended.json()["campaign"]["status"] == "ended"
+
+        # Calling /end again remains idempotent 200
+        ended_again = client.post(f"/api/v1/campaigns/{cid}/end")
+        assert ended_again.status_code == 200
+        assert ended_again.json()["campaign"]["status"] == "ended"
+
+        # PATCH status='active' or 'paused' -> 400, status remains 'ended'
+        reopen = client.patch(f"/api/v1/campaigns/{cid}", json={"status": "active"})
+        assert reopen.status_code == 400
+        assert "không thể mở lại" in reopen.json()["detail"].lower()
+
+        reopen_paused = client.patch(f"/api/v1/campaigns/{cid}", json={"status": "paused"})
+        assert reopen_paused.status_code == 400
+
+        still_ended = client.get(f"/api/v1/campaigns/{cid}").json()["campaign"]
+        assert still_ended["status"] == "ended"
+
+        # POST /pause -> 400
+        pause_ended = client.post(f"/api/v1/campaigns/{cid}/pause")
+        assert pause_ended.status_code == 400
+
+        # PATCH metadata (name, budgets) on ended campaign -> 200
+        renamed = client.patch(
+            f"/api/v1/campaigns/{cid}",
+            json={"name": "Tên mới lưu trữ", "budgets": {"renders_per_day": 3}},
+        )
+        assert renamed.status_code == 200
+        assert renamed.json()["campaign"]["name"] == "Tên mới lưu trữ"
+        assert renamed.json()["campaign"]["status"] == "ended"

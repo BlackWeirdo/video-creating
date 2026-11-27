@@ -269,6 +269,8 @@ def update_campaign(
         cand_status = str(patch["status"]).strip().lower()
         if cand_status not in VALID_CAMPAIGN_STATUSES:
             raise ValueError(f"Trạng thái chiến dịch phải thuộc {VALID_CAMPAIGN_STATUSES}.")
+        if str(existing["status"]) == "ended" and cand_status != "ended":
+            raise ValueError("Chiến dịch đã kết thúc, không thể mở lại; hãy tạo chiến dịch mới.")
         next_status = cand_status
 
     next_target = int(existing["daily_target"])
