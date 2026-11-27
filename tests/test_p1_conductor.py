@@ -517,3 +517,170 @@ def test_campaigns_v1_api_d7_validation_and_plan_failure_no_retry(tmp_path: Path
         end_res = client.post(f"/api/v1/campaigns/{cid}/end")
         assert end_res.status_code == 200
         assert end_res.json()["campaign"]["status"] == "ended"
+
+
+class _PreAnalysedYoutubeAdapter:
+    """In-process YouTube TrendSource returning pre-analysed items for scan tests."""
+
+    name = "youtube"
+    kinds = ("keyword", "account")
+
+    def __init__(self, items: list) -> None:
+        self._items = items
+
+    def status(self) -> tuple[bool, str | None]:
+        return True, None
+
+    def fetch(self, _watch) -> list:
+        return list(self._items)
+
+
+def test_auto_scan_and_post_scan_skip_make_suggestions_when_campaign_active(
+    tmp_path: Path,
+) -> None:
+    from videocreator.secrets_store import SecretsStore
+    from videocreator.trends.auto_hunter import (
+        get_auto_hunter_config,
+        run_auto_scan_trends_job,
+        run_auto_trend_hunter_tick,
+        update_auto_hunter_config,
+    )
+    from videocreator.trends.base import TrendItem
+    from videocreator.trends.readiness import clear_apify_usage_cache
+    from videocreator.trends.scan_job import _post_scan_for_workspace
+
+    clear_apify_usage_cache()
+    app = create_app(data_dir=tmp_path / "data_d10_scans", start_worker=False)
+    paths = app.state.paths
+    ws_id = create_workspace(
+        paths.db_file, name="Kênh Săn Xu Hướng D10", niche="Đồ bếp", content_policy="hybrid_remix"
+    )
+    shot_id = _seed_real_shot(paths, ws_id)
+
+    sec = SecretsStore(paths.secrets_file)
+    sec.set("YOUTUBE_API_KEY", "AIzaSyA12345678901234567890123456789012")
+    sec.set("GEMINI_API_KEY", "test-gemini-key-for-readiness")
+
+    with get_conn(paths.db_file) as conn:
+        conn.execute(
+            "INSERT INTO watch_items (source, kind, value, enabled, workspace_id) VALUES ('youtube', 'keyword', 'do-bep', 1, ?)",
+            (ws_id,),
+        )
+    update_auto_hunter_config(
+        paths.db_file,
+        ws_id,
+        enabled=True,
+        daily_auto_scan_cap=3,
+        min_views=1000,
+        min_outlier_mult=0.0,
+        notify_telegram=False,
+    )
+
+    camp = create_campaign(paths.db_file, ws_id, name="Chiến dịch Đang Chạy", daily_target=2)
+
+    now_dt = datetime(2026, 11, 27, 2, 0, tzinfo=timezone.utc)
+    analysis_str = json.dumps({"hook": "Mẹo nhà bếp", "analysis_mode": "video"}, ensure_ascii=False)
+    with get_conn(paths.db_file) as conn:
+        t1 = int(
+            conn.execute(
+                """
+                INSERT INTO trend_items (workspace_id, source, external_id, url, published_at, score, metrics_json, analysis_status, analysis_json)
+                VALUES (?, 'youtube', 'yt_hot_1', 'https://youtube.com/shorts/yt_hot_1', '2026-11-26T00:00:00Z', 88.0, '{"views": 50000}', 'done', ?)
+                """,
+                (ws_id, analysis_str),
+            ).lastrowid
+            or 0
+        )
+
+    writer = ConductorSuggestWriter(shot_id=shot_id)
+    ah_cfg = get_auto_hunter_config(paths.db_file, ws_id)
+
+    # 1a. Manual scan post-processing (`_post_scan_for_workspace`) skips `make_suggestions` while campaign is active
+    hot_cnt, queued, sugs, note = _post_scan_for_workspace(
+        paths, ws_id, ah_cfg, [t1], 1, True, writer_provider=writer
+    )
+    assert hot_cnt == 1
+    assert queued == []
+    assert sugs == []
+    assert "Conductor tự tạo đề xuất" in note
+    assert query_all(paths.db_file, "SELECT id FROM suggestions") == []
+
+    # 1b. Scheduled auto-scan (`run_auto_scan_trends_job`) also skips `make_suggestions` while campaign is active
+    tick = run_auto_trend_hunter_tick(paths, now_dt=now_dt)
+    ws_tick = next(x for x in tick if x["workspace_id"] == ws_id)
+    assert ws_tick["status"] == "queued"
+    with get_conn(paths.db_file) as conn:
+        conn.execute("UPDATE jobs SET status = 'done' WHERE id = ?", (ws_tick["job_id"],))
+
+    adapter = _PreAnalysedYoutubeAdapter(
+        [
+            TrendItem(
+                source="youtube",
+                external_id="yt_hot_1",
+                url="https://youtube.com/shorts/yt_hot_1",
+                author="ChefVN",
+                caption="Mẹo bếp hay",
+                published_at=now_dt - timedelta(hours=3),
+                metrics={"views": 50000},
+            )
+        ]
+    )
+    summary_active = run_auto_scan_trends_job(
+        paths,
+        int(ws_tick["run_id"]),
+        source_overrides={"youtube": adapter},
+        now_dt=now_dt,
+        writer_provider=writer,
+    )
+    assert "Conductor tự tạo đề xuất" in summary_active
+    assert query_all(paths.db_file, "SELECT id FROM suggestions") == []
+
+    # 2. Pause the campaign -> both `_post_scan_for_workspace` and `run_auto_scan_trends_job` create suggestions again!
+    with get_conn(paths.db_file) as conn:
+        conn.execute("UPDATE campaigns SET status = 'paused' WHERE id = ?", (camp["id"],))
+        t2 = int(
+            conn.execute(
+                """
+                INSERT INTO trend_items (workspace_id, source, external_id, url, published_at, score, metrics_json, analysis_status, analysis_json)
+                VALUES (?, 'youtube', 'yt_hot_2', 'https://youtube.com/shorts/yt_hot_2', '2026-11-26T01:00:00Z', 85.0, '{"views": 40000}', 'done', ?)
+                """,
+                (ws_id, analysis_str),
+            ).lastrowid
+            or 0
+        )
+
+    _, _, sugs_paused, _ = _post_scan_for_workspace(
+        paths, ws_id, ah_cfg, [t1], 1, True, writer_provider=writer
+    )
+    assert len(sugs_paused) == 1
+
+    # Queue second auto-scan after interval (12h) when campaign is paused -> creates suggestion for remaining analysed item `t2`!
+    later_dt = now_dt + timedelta(hours=13)
+    tick_2 = run_auto_trend_hunter_tick(paths, now_dt=later_dt)
+    ws_tick_2 = next(x for x in tick_2 if x["workspace_id"] == ws_id)
+    assert ws_tick_2["status"] == "queued"
+    with get_conn(paths.db_file) as conn:
+        conn.execute("UPDATE jobs SET status = 'done' WHERE id = ?", (ws_tick_2["job_id"],))
+
+    adapter_2 = _PreAnalysedYoutubeAdapter(
+        [
+            TrendItem(
+                source="youtube",
+                external_id="yt_hot_2",
+                url="https://youtube.com/shorts/yt_hot_2",
+                author="ChefVN",
+                caption="Mẹo bếp 2",
+                published_at=now_dt - timedelta(hours=2),
+                metrics={"views": 40000},
+            )
+        ]
+    )
+    summary_paused = run_auto_scan_trends_job(
+        paths,
+        int(ws_tick_2["run_id"]),
+        source_overrides={"youtube": adapter_2},
+        now_dt=later_dt,
+        writer_provider=writer,
+    )
+    assert "1 đề xuất mới" in summary_paused
+    assert len(query_all(paths.db_file, "SELECT id FROM suggestions WHERE workspace_id = ?", (ws_id,))) == 2

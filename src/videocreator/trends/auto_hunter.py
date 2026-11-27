@@ -736,6 +736,7 @@ def run_auto_scan_trends_job(
     *,
     source_overrides: dict[str, Any] | None = None,
     now_dt: datetime | None = None,
+    writer_provider: Any = None,
 ) -> str:
     """Executes one scheduled/catch-up Auto Trend Hunter job (`auto_scan_trends`)."""
     from videocreator.api.v1.routes_system import clear_nav_counts_cache
@@ -824,22 +825,28 @@ def run_auto_scan_trends_job(
                     now_dt=cur_now,
                 )
                 if not queued:
-                    report_active_job_progress(
-                        0.93,
-                        "Đang sinh đề xuất kịch bản từ các video Hot...",
-                        db_file=paths.db_file,
-                    )
-                    try:
-                        created_sugs = make_suggestions(
-                            paths,
-                            workspace_id=ws_id,
-                            min_views=cfg["min_views"],
-                            min_outlier_mult=cfg["min_outlier_mult"],
-                            hot_filter_mode=cfg["hot_filter_mode"],
+                    from videocreator.campaigns.crud import has_active_campaign
+
+                    if has_active_campaign(paths.db_file, ws_id):
+                        ai_note = "kênh đang chạy chiến dịch → Conductor tự tạo đề xuất"
+                    else:
+                        report_active_job_progress(
+                            0.93,
+                            "Đang sinh đề xuất kịch bản từ các video Hot...",
+                            db_file=paths.db_file,
                         )
-                    except AIError as exc:
-                        logger.warning("Auto trend suggestions skipped: %s", exc)
-                        ai_note = "bỏ qua đề xuất do lỗi AI"
+                        try:
+                            created_sugs = make_suggestions(
+                                paths,
+                                writer_provider=writer_provider,
+                                workspace_id=ws_id,
+                                min_views=cfg["min_views"],
+                                min_outlier_mult=cfg["min_outlier_mult"],
+                                hot_filter_mode=cfg["hot_filter_mode"],
+                            )
+                        except AIError as exc:
+                            logger.warning("Auto trend suggestions skipped: %s", exc)
+                            ai_note = "bỏ qua đề xuất do lỗi AI"
             else:
                 ai_note = "0 video đạt ngưỡng Hot → tiết kiệm lượt AI"
         else:

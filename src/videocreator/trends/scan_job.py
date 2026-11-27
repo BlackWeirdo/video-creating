@@ -19,7 +19,14 @@ logger = logging.getLogger("videocreator.trends.scan_job")
 
 
 def _post_scan_for_workspace(
-    paths: AppPaths, ws_id: int | None, cfg: dict[str, Any], upserted_ids: list[int], upserted: int, ai_ready: bool
+    paths: AppPaths,
+    ws_id: int | None,
+    cfg: dict[str, Any],
+    upserted_ids: list[int],
+    upserted: int,
+    ai_ready: bool,
+    *,
+    writer_provider: Any = None,
 ) -> tuple[int, list[int], list[int], str]:
     """Hot count, analysis queue and suggestions for one workspace using its own Hot thresholds."""
     hot_count = 0
@@ -57,22 +64,28 @@ def _post_scan_for_workspace(
     )
     if not queued:
         if hot_count > 0 or (cfg["min_views"] <= 0 and cfg["min_outlier_mult"] <= 1.0):
-            report_active_job_progress(
-                0.93,
-                "Đang tạo đề xuất kịch bản từ các video đạt ngưỡng Hot...",
-                db_file=paths.db_file,
-            )
-            try:
-                created_sugs = make_suggestions(
-                    paths,
-                    workspace_id=ws_id,
-                    min_views=cfg["min_views"],
-                    min_outlier_mult=cfg["min_outlier_mult"],
-                    hot_filter_mode=cfg["hot_filter_mode"],
+            from videocreator.campaigns.crud import has_active_campaign
+
+            if has_active_campaign(paths.db_file, ws_id):
+                ai_note = "kênh đang chạy chiến dịch → Conductor tự tạo đề xuất"
+            else:
+                report_active_job_progress(
+                    0.93,
+                    "Đang tạo đề xuất kịch bản từ các video đạt ngưỡng Hot...",
+                    db_file=paths.db_file,
                 )
-            except AIError as exc:
-                logger.warning("Trend suggestions skipped after scan: %s", exc)
-                ai_note = "bỏ qua đề xuất AI do lỗi nhà cung cấp"
+                try:
+                    created_sugs = make_suggestions(
+                        paths,
+                        writer_provider=writer_provider,
+                        workspace_id=ws_id,
+                        min_views=cfg["min_views"],
+                        min_outlier_mult=cfg["min_outlier_mult"],
+                        hot_filter_mode=cfg["hot_filter_mode"],
+                    )
+                except AIError as exc:
+                    logger.warning("Trend suggestions skipped after scan: %s", exc)
+                    ai_note = "bỏ qua đề xuất AI do lỗi nhà cung cấp"
         elif upserted > 0:
             ai_note = "0 video đạt ngưỡng Hot → tiết kiệm lượt AI"
     return hot_count, queued, created_sugs, ai_note
