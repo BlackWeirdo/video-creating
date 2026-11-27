@@ -108,7 +108,7 @@ def test_suggestion_formula_carries_the_reference_analysis(tmp_path: Path) -> No
     assert set(f1["trend_analysis"]) == {"hook", "structure", "cut_pace_s", "text_style", "music_mood", "why_it_works"}
     assert len(f1["trend_analysis"]["hook"]) == 300  # external text is bounded
     f2 = load_suggestion_formula(paths.db_file, 2)
-    assert f2 == {"formula": "hook-first"}
+    assert f2 == {"formula": "hook-first", "content_kind": "promo"}
     assert load_suggestion_formula(paths.db_file, 99) is None
 
 
