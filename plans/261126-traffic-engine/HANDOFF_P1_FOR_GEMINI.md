@@ -52,17 +52,18 @@ Mỗi migration viết ở đợt có WP tương ứng, không viết trước.
 | A — Nền dữ liệu kênh | WP-1.0 → WP-1.1 → WP-1.2 | Migration `038`, `039` chạy được trên DB mới **và** trên bản sao DB thật |
 | B — Nhập liệu | B0 (sửa sau review đợt A) → WP-1.3 → WP-1.4 | Nhập offer từ trang mẫu, áp dụng nháp bootstrap |
 | C — Nội dung | C0 (sửa sau review đợt B) → WP-1.5 → WP-1.6 → WP-1.7 | Đề xuất growth/promo, brief theo nhịp, Format |
-| D — Điều phối | WP-1.9 → WP-1.10 | Conductor chạy 2 tick không tạo trùng; digest |
+| D — Điều phối | D0 (sửa sau review đợt C) → WP-1.9 → WP-1.10 | Conductor chạy 2 tick không tạo trùng; digest |
 | E — Giao diện | WP-1.11 | `npm run lint`, `npm test`, `npm run build` xanh |
 | F — Tùy chọn | WP-1.8 | Chỉ khi người dùng đồng ý |
 
 Mỗi WP một commit. Scope commit gợi ý: `trends`, `channels`, `offers`, `campaigns`, `qa`, `assets`, `tg`, `ui`.
 
-**Kiểm migration trên bản sao DB thật** (đợt A, C, D). Không bao giờ chạy trên file gốc:
+**Kiểm migration trên bản sao DB thật** (đợt A, C, D). Không bao giờ chạy trên file gốc.
+DB thật nằm ở `%LOCALAPPDATA%\VideoCreatorV2\app.db` (không có thư mục `data\`). DB chạy chế độ WAL nên **không** dùng `Copy-Item` (sẽ thiếu dữ liệu trong `app.db-wal`); sao chép bằng backup API, mở file gốc ở chế độ chỉ đọc:
 ```powershell
-Copy-Item "$env:LOCALAPPDATA\VideoCreatorV2\data\app.db" "$env:TEMP\vc_p1_check.db"
+uv run python -c "import os,sqlite3; src=sqlite3.connect('file:'+os.environ['LOCALAPPDATA'].replace('\\','/')+'/VideoCreatorV2/app.db?mode=ro', uri=True); dst=sqlite3.connect(os.environ['TEMP']+'/vc_p1_check.db'); src.backup(dst); print(dst.execute('PRAGMA user_version').fetchone())"
 ```
-Đường dẫn DB thật có thể khác; tìm qua `paths.py`. Sau đó chạy `db.migrate` trên bản sao, kiểm `PRAGMA user_version` và số hàng `watch_items` trước/sau.
+Sau đó chạy `db.migrate` trên bản sao, kiểm `PRAGMA user_version`, `PRAGMA integrity_check` và số hàng các bảng bị đụng tới trước/sau.
 
 Mọi đường dẫn Python bên dưới nằm dưới `src/videocreator/`.
 
@@ -205,6 +206,37 @@ Mọi đường dẫn Python bên dưới nằm dưới `src/videocreator/`.
 ---
 
 ## Đợt D
+
+### D0 — Sửa sau review đợt C (làm trước WP-1.9)
+
+> Đợt C (commit `aaa8a33`, `376fe48`, `c6b1d74`, `7f46b17`) **chưa đạt** vì full suite đỏ. C0, WP-1.5, WP-1.7 đúng handoff; migration `040` chạy được trên bản sao DB thật (035 → 040, không mất hàng, `integrity_check` ok). Làm 4 việc dưới đây, mỗi việc một commit, rồi chạy **full suite** (`uv run pytest -q`, không `-x`) và báo đúng số pass/fail thật.
+
+1. **Test cũ bị vỡ** — `tests/test_planner_inputs.py::test_suggestion_formula_carries_the_reference_analysis` (commit `fix(trends): ...` hoặc `test(trends): ...`):
+   - Nguyên nhân: `376fe48` cho `trends/suggestion_formula.py::load_suggestion_formula` luôn `setdefault("content_kind", ...)`, nên `f2 == {"formula": "hook-first"}` sai.
+   - Hành vi mới là đúng ý (đề xuất cũ mặc định `promo`). Sửa **chỉ trong test**: `assert f2 == {"formula": "hook-first", "content_kind": "promo"}`. Không đổi `load_suggestion_formula`.
+   - Luật chung từ giờ: trước khi báo xong một đợt, chạy full suite một lần và dán dòng tổng kết vào báo cáo.
+
+2. **Shot thẻ chữ lọt vào kho shot chung** (commit `fix(assets): ...`):
+   - Hiện tại: `assembly.render_text_card_shot` tạo asset `broll` có `meta_json.text_card = true`, nhưng không truy vấn kho shot nào loại khóa này. Mỗi đề xuất có nhịp `text_card` tạo một shot mới (seed `suggestion_id*31 + beat_idx`), nên kho đầy dần nền trống tên "Thẻ chữ chuyển động (Text Card)". Đề xuất sau thấy chúng như footage thật → AI gán nhịp `footage` vào shot thẻ chữ → `plan_missing_beats` coi là "đã có shot" và bỏ qua Muse → video ra nền trống ở chỗ cần cảnh thật. Planner của video khác cũng có thể chọn chúng làm cảnh lấp chỗ.
+   - Sửa: thêm điều kiện `AND COALESCE(json_extract(a.meta_json, '$.text_card'), 0) != 1` (đặt cạnh điều kiện `studio_backdrop` sẵn có) ở:
+     - `trends/suggest.py::_workspace_shot_ids` và `summarize_shot_library`;
+     - `trends/suggestion_actions.py::_has_usable_shots` (cả hai nhánh truy vấn);
+     - `pipeline/asset_resolver.py::_existing_usable_shot_ids`.
+   - `pipeline/plan_store.py::load_source_shots` (nhánh thư viện, `footage_id is None`): **không** loại hẳn, vì shot thẻ chữ của chính đề xuất được truyền vào qua `preferred_shot_ids` (từ `ready_reqs` trong `_enqueue_plan_for_suggestion`). Thêm cột `COALESCE(json_extract(a.meta_json, '$.text_card'), 0) AS is_text_card` vào 3 truy vấn của nhánh này, rồi bỏ các hàng `is_text_card = 1` không nằm trong `wanted` trước khi lọc `described`.
+   - Không đổi luật `backdrop_only` (D15 giữ nguyên: thẻ chữ không phải `studio_backdrop`).
+   - Test (thêm vào `tests/test_p1_beat_brief.py`): đề xuất A có nhịp `text_card` được dựng xong → `summarize_shot_library`, `_workspace_shot_ids` (gọi qua `make_suggestions` với writer viết tay ghi lại prompt) của đề xuất B cùng workspace **không** chứa shot thẻ chữ của A; `load_source_shots(..., preferred_shot_ids=[shot_thẻ_chữ_A])` vẫn trả shot đó, còn gọi không có `preferred_shot_ids` thì không trả.
+
+3. **BR-PRD-08 bị tắt rộng hơn cần** (commit `fix(trends): ...`):
+   - Hiện tại: `pipeline/planner.py::create_remix_plans` đặt `has_structured_beats = bool(formula_dict.get("beats")) and ws_policy in (...)` rồi bật `allow_broll_hook` và `allow_unlimited_broll`. Writer giờ luôn trả `beats`, nên luật "B-roll không ở cảnh mở đầu, tối đa 2 B-roll" bị tắt cho mọi đề xuất mới ở workspace hybrid/full_ai, kể cả đề xuất toàn footage có sẵn.
+   - Sửa: chỉ nới khi brief thật sự cần cảnh sinh mới: có ít nhất một nhịp `isinstance(b, dict)` với `visual_source != "footage"` **hoặc** `shot_id is None`. Giữ nguyên điều kiện `ws_policy`.
+   - Test (thêm vào `tests/test_p1_beat_brief.py`): đề xuất có `beats` toàn `footage` + `shot_id` có thật, writer viết tay trả kế hoạch mở đầu bằng shot B-roll (`tags` có `ai_broll`) → planner loại kế hoạch đó (BR-PRD-08) như trước; cùng kế hoạch với brief có một nhịp `ai_broll` → được chấp nhận.
+
+4. **Format lấy nhầm của workspace khác** (commit `fix(trends): ...`):
+   - Hiện tại: `trends/suggest.py::select_suggestion_candidates` dùng `LEFT JOIN formats f ON f.id = t.format_id`. Theo D2, `scan.py` có thể chuyển trend item sang workspace khác; khi đó điểm xếp hạng và `suggestions.format_id` lấy theo format của kênh cũ.
+   - Sửa: `LEFT JOIN formats f ON f.id = t.format_id AND f.workspace_id = t.workspace_id`, thêm cột `f.id AS ws_format_id`; `make_suggestions` lấy `format_by_tid` từ `ws_format_id` (không dùng `t.format_id`).
+   - Test (thêm vào `tests/test_p1_formats.py`): trend item có `format_id` trỏ tới format của workspace khác → `format_trend_score = 0` khi xếp hạng và suggestion tạo ra có `format_id IS NULL`.
+
+**Không làm trong D0:** đổi luật `backdrop_only`, gộp hàng `assets` trùng khi file thẻ chữ bị xoá rồi dựng lại, kiểm workspace cho `PATCH /api/v1/formats/{id}`.
 
 ### WP-1.9 Campaign + Content Item + Conductor
 
