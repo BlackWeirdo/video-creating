@@ -50,7 +50,7 @@ Mỗi migration viết ở đợt có WP tương ứng, không viết trước.
 | Đợt | WP | Dừng báo cáo sau khi |
 |---|---|---|
 | A — Nền dữ liệu kênh | WP-1.0 → WP-1.1 → WP-1.2 | Migration `038`, `039` chạy được trên DB mới **và** trên bản sao DB thật |
-| B — Nhập liệu | WP-1.3 → WP-1.4 | Nhập offer từ trang mẫu, áp dụng nháp bootstrap |
+| B — Nhập liệu | B0 (sửa sau review đợt A) → WP-1.3 → WP-1.4 | Nhập offer từ trang mẫu, áp dụng nháp bootstrap |
 | C — Nội dung | WP-1.5 → WP-1.6 → WP-1.7 | Đề xuất growth/promo, brief theo nhịp, Format |
 | D — Điều phối | WP-1.9 → WP-1.10 | Conductor chạy 2 tick không tạo trùng; digest |
 | E — Giao diện | WP-1.11 | `npm run lint`, `npm test`, `npm run build` xanh |
@@ -109,6 +109,20 @@ Mọi đường dẫn Python bên dưới nằm dưới `src/videocreator/`.
 ---
 
 ## Đợt B
+
+### B0 — Sửa sau review đợt A (làm trước WP-1.3, 1 commit `fix(offers): ...`)
+
+> Đợt A đạt (commit `d363ca3`, `8d643c0`, `316cafd`). Chỉ có 2 việc nhỏ dưới đây.
+
+1. **Giá cũ còn sót trong facts** (`offers.py::update_offer`, nhánh `elif "price" in patch and price is not None`):
+   - Hiện tại: PATCH `{"price": null}` đặt `offers.price = NULL`, nhưng `facts.price` của sản phẩm vẫn giữ giá cũ. Fact-check dựa vào `facts_json`, nên video vẫn có thể nói ra giá đã bỏ.
+   - Sửa: khi `"price" in patch` và **không** có `"facts"` trong patch, thì giá mới khác `None` → ghi `facts.price` theo `_format_price_fact` (như hiện tại); giá mới là `None` → **xoá** khóa `price` khỏi `prod_facts`. Cả hai trường hợp đều đặt `product_dirty = True`.
+   - Có `"facts"` trong patch thì giữ nguyên: `facts` người dùng gửi là nguồn đúng.
+   - Test (thêm vào `tests/test_p1_offers.py`): tạo offer `price=150000` → `facts.price` có giá; PATCH `price=null` → `offers.price` là `NULL` **và** `facts` của sản phẩm không còn khóa `price`; PATCH `{"price": null, "facts": {"price": "liên hệ"}}` → `facts.price == "liên hệ"`.
+2. **Test chập chờn** `tests/test_jobs.py::test_job_worker_executes_and_recovers_after_crash`:
+   - Hiện tại: assert `processed_refs == [42, 99]`. Worker chạy 2 job song song trên các slot của lane `io`, nên khi máy tải nặng job 99 có thể xong trước (log vẫn cho thấy job 42 được **nhận** trước). Thêm nữa, vòng chờ chỉ 40 × 0,05 giây = 2 giây, có thể hết giờ khi chạy full suite.
+   - Sửa **chỉ trong test**: đổi assert thành `sorted(processed_refs) == [42, 99]` và nâng vòng chờ lên 200 lần (10 giây; vòng vẫn thoát sớm khi cả hai job `done`). Không sửa `jobs.py`/`job_store.py`.
+   - Chạy file này 5 lần liên tiếp và chạy full suite một lần, báo kết quả.
 
 ### WP-1.3 Nhập offer từ link
 
@@ -191,6 +205,7 @@ Mọi đường dẫn Python bên dưới nằm dưới `src/videocreator/`.
 - Scheduler: `_tick_conductor` 10 phút/lần theo mẫu `_tick_trend_scan` (bọc `asyncio.to_thread`, bắt `Exception`, `max_instances=1`). **Không** tạo job kind mới.
 - API `/api/v1/campaigns` (list/create/patch/pause/end), `GET /api/v1/campaigns/{id}/items`, `POST /api/v1/campaigns/{id}/tick` (chạy tay một tick cho campaign đó, để thử).
 - **Không đụng** `autopilot/` (Channel Autopilot cho Studio tin tức/truyện…). Hai hệ chạy độc lập.
+- Dọn sau review đợt A: migration `040` và `041` đã có, nên trong `offers.py::_is_offer_referenced` bỏ đoạn dò `PRAGMA table_info(suggestions)` và `sqlite_master`, truy vấn thẳng `suggestions.offer_id` và `campaigns.offer_id`. Test xoá offer hiện có phải vẫn xanh; thêm case offer được campaign trỏ tới → `expired`.
 - **Test** `tests/test_p1_conductor.py`: `daily_target=2`, mix 50/50 → đúng 1 growth + 1 promo; campaign không offer → toàn growth; tick 2 lần không tạo trùng; hết ngân sách Muse → item giữ `idea`; video `failed` → enqueue `render`, lùi lịch đúng, lần 4 → `failed`; `derive_stage` cho từng trạng thái video/job; đề xuất do Conductor tạo không đổi sang `sent` và không bị auto-produce; workspace có campaign active thì `suggest_after_analysis` không tạo đề xuất.
 
 ### WP-1.10 Telegram digest
