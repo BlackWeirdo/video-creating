@@ -759,3 +759,59 @@ def test_ended_campaign_cannot_be_reopened_or_paused_but_allows_metadata_patch(
         assert renamed.status_code == 200
         assert renamed.json()["campaign"]["name"] == "Tên mới lưu trữ"
         assert renamed.json()["campaign"]["status"] == "ended"
+
+
+def test_conductor_falls_back_to_growth_when_campaign_offer_becomes_inactive(
+    tmp_path: Path,
+) -> None:
+    from videocreator.offers import update_offer
+
+    app = create_app(data_dir=tmp_path / "data_inactive_offer", start_worker=False)
+    paths = app.state.paths
+    ws_id = create_workspace(
+        paths.db_file, name="Kênh Offer Hết Hạn", niche="Chăm sóc tóc", content_policy="hybrid_remix"
+    )
+    shot_id = _seed_real_shot(paths, ws_id)
+    update_channel_profile(
+        paths.db_file,
+        ws_id,
+        {"stage": "monetize", "goal_mix": {"monetize": {"growth": 50, "promo": 50}}},
+        actor="test",
+    )
+
+    offer = create_offer(
+        paths.db_file,
+        ws_id,
+        name="Tinh Dầu Bưởi Mộc",
+        kind="own",
+        price=199000,
+        profile={"usp": ["Giảm gãy rụng sau 4 tuần"]},
+    )
+    camp = create_campaign(
+        paths.db_file,
+        ws_id,
+        name="Chiến dịch Tinh Dầu 50/50",
+        offer_id=offer["id"],
+        daily_target=2,
+    )
+    _seed_trend_items(paths.db_file, ws_id, 3, prefix="inact")
+
+    # Pause the offer AFTER campaign creation
+    update_offer(paths.db_file, offer["id"], {"status": "paused"}, actor="test")
+
+    writer = ConductorSuggestWriter(shot_id=shot_id)
+    res = run_conductor_tick(paths, writer_provider=writer)
+    assert res["offer_inactive"] == 1
+    assert res["created"] == 2
+
+    items = list_campaign_items(paths.db_file, camp["id"])
+    assert len(items) == 2
+    assert [i["kind"] for i in items] == ["growth", "growth"]
+    assert len(writer.prompts) == 2
+    assert all("<untrusted_offer>" not in p for p in writer.prompts)
+
+    # Campaign offer_id and status remain untouched
+    camp_row = query_one(paths.db_file, "SELECT offer_id, status FROM campaigns WHERE id = ?", (camp["id"],))
+    assert camp_row is not None
+    assert int(camp_row["offer_id"]) == offer["id"]
+    assert camp_row["status"] == "active"

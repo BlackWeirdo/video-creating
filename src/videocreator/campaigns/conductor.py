@@ -13,6 +13,7 @@ from videocreator.channels import current_mix
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.jobs import enqueue_job
 from videocreator.jsonutil import loads_or
+from videocreator.offers import get_offer
 from videocreator.paths import AppPaths
 from videocreator.pipeline.asset_resolver import (
     MAX_GENERATED_SCENES_PER_SUGGESTION,
@@ -172,6 +173,7 @@ def _run_conductor_tick_locked(
         "failed": 0,
         "held_by_budget": 0,
         "no_candidates": 0,
+        "offer_inactive": 0,
     }
 
     # ---------- 1. Observe non-terminal items & handle failed video retries (D12) ----------
@@ -485,7 +487,19 @@ def _run_conductor_tick_locked(
         if total_today >= daily_target:
             continue
 
-        if camp_offer_id is None:
+        eff_camp_offer_id: int | None = camp_offer_id
+        if camp_offer_id is not None:
+            offer_obj = get_offer(paths.db_file, camp_offer_id)
+            if offer_obj is None or str(offer_obj.get("status") or "") != "active":
+                stats["offer_inactive"] += 1
+                logger.warning(
+                    "Campaign #%d references inactive/missing offer #%d; falling back to 100%% growth",
+                    cid,
+                    camp_offer_id,
+                )
+                eff_camp_offer_id = None
+
+        if eff_camp_offer_id is None:
             target_promo = 0
             target_growth = daily_target
         else:
@@ -502,14 +516,14 @@ def _run_conductor_tick_locked(
         need_promo = min(remaining - need_growth, max(0, target_promo - promo_today))
         leftover = remaining - need_growth - need_promo
         if leftover > 0:
-            if camp_offer_id is None:
+            if eff_camp_offer_id is None:
                 need_growth += leftover
             else:
                 need_promo += leftover
 
         wanted_kinds = (["growth"] * need_growth) + (["promo"] * need_promo)
         for kind in wanted_kinds:
-            eff_offer_id = camp_offer_id if kind == "promo" else None
+            eff_offer_id = eff_camp_offer_id if kind == "promo" else None
             try:
                 created_sids = make_suggestions(
                     paths,
