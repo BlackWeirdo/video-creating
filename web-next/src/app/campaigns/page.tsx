@@ -27,6 +27,7 @@ import { PageHeader } from "@/components/vc/PageHeader";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ModalDialog } from "@/components/ui/overlays";
 
 const STATUS_BADGE: Record<
   CampaignStatus,
@@ -42,6 +43,7 @@ export default function CampaignsPage() {
   const { activeWorkspaceId, activeWorkspace } = useWorkspace();
   const [wizardOpen, setWizardOpen] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [endTarget, setEndTarget] = useState<CampaignRecord | null>(null);
 
   const { data, loading, error, reload } = useApiQuery<{
     campaigns: CampaignRecord[];
@@ -106,11 +108,14 @@ export default function CampaignsPage() {
     }
   };
 
-  const endCampaign = async (camp: CampaignRecord) => {
-    setBusyId(camp.id);
+  const confirmEndCampaign = async () => {
+    if (!endTarget) return;
+    const target = endTarget;
+    setBusyId(target.id);
     try {
-      await apiFetch(`/api/v1/campaigns/${camp.id}/end`, { method: "POST" });
-      toast.info(`Đã kết thúc chiến dịch "${camp.name}".`);
+      await apiFetch(`/api/v1/campaigns/${target.id}/end`, { method: "POST" });
+      toast.info(`Đã kết thúc chiến dịch "${target.name}".`);
+      setEndTarget(null);
       await reload();
     } catch (err) {
       toast.error(
@@ -285,7 +290,7 @@ export default function CampaignsPage() {
                         size="sm"
                         variant="ghost"
                         disabled={isBusy}
-                        onClick={() => void endCampaign(camp)}
+                        onClick={() => setEndTarget(camp)}
                       >
                         <Square className="w-3.5 h-3.5" /> Kết thúc
                       </Button>
@@ -312,6 +317,40 @@ export default function CampaignsPage() {
           router.push(`/campaigns/${created.id}`);
         }}
       />
+
+      <ModalDialog
+        open={Boolean(endTarget)}
+        onOpenChange={(o) => {
+          if (!o && (endTarget === null || busyId !== endTarget.id)) {
+            setEndTarget(null);
+          }
+        }}
+        title="Kết thúc chiến dịch"
+        description={
+          endTarget
+            ? `Kết thúc chiến dịch "${endTarget.name}"? Chiến dịch đã kết thúc không thể mở lại; Conductor sẽ ngừng tạo ý tưởng mới cho chiến dịch này.`
+            : ""
+        }
+      >
+        <div className="flex justify-end gap-2 pt-2">
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={endTarget !== null && busyId === endTarget.id}
+            onClick={() => setEndTarget(null)}
+          >
+            Hủy
+          </Button>
+          <Button
+            type="button"
+            variant="danger"
+            disabled={endTarget !== null && busyId === endTarget.id}
+            onClick={() => void confirmEndCampaign()}
+          >
+            Xác nhận kết thúc
+          </Button>
+        </div>
+      </ModalDialog>
     </div>
   );
 }

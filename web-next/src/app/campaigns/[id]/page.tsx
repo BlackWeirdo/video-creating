@@ -29,6 +29,7 @@ import { PageHeader } from "@/components/vc/PageHeader";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ModalDialog } from "@/components/ui/overlays";
 
 const STATUS_BADGE: Record<
   CampaignStatus,
@@ -48,6 +49,7 @@ export default function CampaignDetailKanbanPage() {
   const params = useParams<{ id: string }>();
   const campaignId = Number(params?.id || 0);
   const [busyAction, setBusyAction] = useState(false);
+  const [endTarget, setEndTarget] = useState<CampaignRecord | null>(null);
 
   const { data, loading, error, reload } = useApiQuery<CampaignKanbanBundle>(
     (signal) =>
@@ -137,14 +139,15 @@ export default function CampaignDetailKanbanPage() {
     }
   };
 
-  const handleEnd = async () => {
-    if (!campaign) return;
+  const confirmEnd = async () => {
+    if (!endTarget) return;
     setBusyAction(true);
     try {
-      await apiFetch(`/api/v1/campaigns/${campaign.id}/end`, {
+      await apiFetch(`/api/v1/campaigns/${endTarget.id}/end`, {
         method: "POST",
       });
       toast.info("Đã kết thúc chiến dịch.");
+      setEndTarget(null);
       await reload();
     } catch (err) {
       toast.error(
@@ -253,7 +256,7 @@ export default function CampaignDetailKanbanPage() {
                   size="sm"
                   variant="danger"
                   disabled={busyAction}
-                  onClick={() => void handleEnd()}
+                  onClick={() => setEndTarget(campaign)}
                 >
                   <Square className="w-3.5 h-3.5" /> Kết thúc
                 </Button>
@@ -293,6 +296,38 @@ export default function CampaignDetailKanbanPage() {
       ) : (
         <CampaignKanbanBoard items={items} />
       )}
+
+      <ModalDialog
+        open={Boolean(endTarget)}
+        onOpenChange={(o) => {
+          if (!o && !busyAction) setEndTarget(null);
+        }}
+        title="Kết thúc chiến dịch"
+        description={
+          endTarget
+            ? `Kết thúc chiến dịch "${endTarget.name}"? Chiến dịch đã kết thúc không thể mở lại; Conductor sẽ ngừng tạo ý tưởng mới cho chiến dịch này.`
+            : ""
+        }
+      >
+        <div className="flex justify-end gap-2 pt-2">
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={busyAction}
+            onClick={() => setEndTarget(null)}
+          >
+            Hủy
+          </Button>
+          <Button
+            type="button"
+            variant="danger"
+            disabled={busyAction}
+            onClick={() => void confirmEnd()}
+          >
+            Xác nhận kết thúc
+          </Button>
+        </div>
+      </ModalDialog>
     </div>
   );
 }
