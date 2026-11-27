@@ -23,7 +23,7 @@ from videocreator.muse_gateway.errors import MuseGatewayError
 from videocreator.muse_gateway.refs import validate_muse_refs_policy
 from videocreator.muse_gateway.store import create_muse_task
 from videocreator.paths import AppPaths
-from videocreator.pipeline.assembly import ensure_full_ai_canvas_shot
+from videocreator.pipeline.assembly import ensure_full_ai_canvas_shot, render_text_card_shot
 from videocreator.pipeline.fidelity import check_product_fidelity
 from videocreator.pipeline.plan_request import save_plan_request_params
 from videocreator.products import get_product, list_products
@@ -97,12 +97,18 @@ def _existing_usable_shot_ids(paths: AppPaths, workspace_id: int) -> set[int]:
 
 
 def plan_missing_beats(paths: AppPaths, suggestion_id: int) -> list[dict[str, Any]]:
-    """Identifies beats in `suggestion_id` lacking a real matching shot in the workspace (capped at 4)."""
+    """Identifies beats in `suggestion_id` lacking a real matching shot in the workspace (Muse capped at 4)."""
     sug = query_one(paths.db_file, "SELECT * FROM suggestions WHERE id = ?", (int(suggestion_id),))
     if sug is None:
         raise LookupError(f"Suggestion #{suggestion_id} not found")
 
     ws_id = int(sug.get("workspace_id") or 1)
+    ws_row = query_one(
+        paths.db_file,
+        "SELECT content_policy FROM workspaces WHERE id = ?",
+        (ws_id,),
+    )
+    ws_policy = str((ws_row or {}).get("content_policy") or "strict_footage")
     formula = load_suggestion_formula(paths.db_file, int(suggestion_id)) or {}
     trend_analysis = (
         formula.get("trend_analysis")
@@ -110,6 +116,89 @@ def plan_missing_beats(paths: AppPaths, suggestion_id: int) -> list[dict[str, An
         else {}
     )
     usable_ids = _existing_usable_shot_ids(paths, ws_id)
+    sug_text = str(sug.get("text") or "").strip()
+
+    structured_beats = formula.get("beats")
+    if (
+        isinstance(structured_beats, list)
+        and structured_beats
+        and any(isinstance(b, dict) and "visual_source" in b for b in structured_beats)
+    ):
+        missing_structured: list[dict[str, Any]] = []
+        muse_count = 0
+        for idx, raw_b in enumerate(structured_beats):
+            if not isinstance(raw_b, dict):
+                continue
+            vsrc = str(raw_b.get("visual_source") or "footage").strip()
+            role = str(raw_b.get("role") or ("hook" if idx == 0 else "closeup")).strip() or "closeup"
+            desc = str(
+                raw_b.get("description")
+                or raw_b.get("what")
+                or sug_text
+                or "Dynamic visual beat"
+            ).strip()
+            try:
+                dur_raw = float(raw_b.get("duration_s") or 4.0)
+            except (TypeError, ValueError):
+                dur_raw = 4.0
+            dur_sec = max(4, min(10, int(round(dur_raw))))
+            raw_sid = raw_b.get("shot_id")
+            sid_val: int | None = None
+            if raw_sid is not None:
+                try:
+                    sid_val = int(raw_sid)
+                except (TypeError, ValueError):
+                    sid_val = None
+            prod_vis = bool(raw_b.get("product_visible", False))
+            vtags = [str(t) for t in (raw_b.get("visual_tags") or []) if str(t).strip()]
+
+            if vsrc == "footage":
+                if sid_val is not None and sid_val in usable_ids:
+                    continue
+                if ws_policy not in ("hybrid_remix", "full_ai"):
+                    continue
+                if muse_count >= MAX_GENERATED_SCENES_PER_SUGGESTION:
+                    continue
+                muse_count += 1
+                missing_structured.append(
+                    {
+                        "beat_idx": idx,
+                        "role": role[:40],
+                        "what": desc[:260],
+                        "duration_s": dur_sec,
+                        "visual_source": "footage",
+                        "product_visible": prod_vis,
+                        "visual_tags": vtags[:8],
+                    }
+                )
+            elif vsrc in ("ai_broll", "product_motion", "presenter"):
+                if muse_count >= MAX_GENERATED_SCENES_PER_SUGGESTION:
+                    continue
+                muse_count += 1
+                missing_structured.append(
+                    {
+                        "beat_idx": idx,
+                        "role": role[:40],
+                        "what": desc[:260],
+                        "duration_s": dur_sec,
+                        "visual_source": vsrc,
+                        "product_visible": prod_vis,
+                        "visual_tags": vtags[:8],
+                    }
+                )
+            elif vsrc == "text_card":
+                missing_structured.append(
+                    {
+                        "beat_idx": idx,
+                        "role": role[:40],
+                        "what": desc[:260],
+                        "duration_s": max(2, min(10, int(round(dur_raw)))),
+                        "visual_source": "text_card",
+                        "product_visible": False,
+                        "visual_tags": vtags[:8],
+                    }
+                )
+        return missing_structured
 
     raw_beats: list[Any] = []
     if isinstance(trend_analysis.get("structure"), list) and trend_analysis["structure"]:
@@ -120,7 +209,6 @@ def plan_missing_beats(paths: AppPaths, suggestion_id: int) -> list[dict[str, An
         raw_beats = list(formula["beats"])
 
     missing_note = str(formula.get("missing_shots") or "").strip()
-    sug_text = str(sug.get("text") or "").strip()
 
     if not raw_beats:
         if usable_ids and not missing_note:
@@ -443,41 +531,45 @@ def request_assets(
         sug.get("content_kind") or formula_obj.get("content_kind") or "promo"
     ).strip().lower()
 
+    muse_beats = [b for b in missing if b.get("visual_source") != "text_card"]
     product: dict[str, Any] | None = None
-    if content_kind != "growth":
-        raw_fpid = formula_obj.get("product_id")
-        if raw_fpid is not None and str(raw_fpid).isdigit() and int(raw_fpid) > 0:
-            cand_prod = get_product(paths.db_file, int(raw_fpid))
-            if (
-                cand_prod is not None
-                and int(cand_prod.get("workspace_id") or 0) == ws_id
-                and cand_prod.get("images")
-                and isinstance(cand_prod["images"], list)
-                and str(cand_prod["images"][0] or "").strip()
-            ):
-                product = cand_prod
-        else:
-            product = _select_workspace_product(
-                paths.db_file,
-                ws_id,
-                str(sug.get("text") or ""),
-                str(trend_analysis.get("hook") or ""),
-            )
     prod_refs: list[dict[str, Any]] = []
-    if product is not None:
-        first_img = str(product["images"][0]).strip()
-        prod_refs = [{"type": "product", "id": int(product["id"]), "path": first_img}]
-    validate_muse_refs_policy(paths, workspace_id=ws_id, refs=prod_refs, actor=actor)
+    prompt_map: dict[int, str] = {}
 
-    prompt_map = build_beat_prompts(
-        paths,
-        ws=ws,
-        suggestion_row=sug,
-        formula_obj=formula_obj,
-        missing_beats=missing,
-        product=product,
-        writer_provider=writer_provider,
-    )
+    if muse_beats:
+        if content_kind != "growth":
+            raw_fpid = formula_obj.get("product_id")
+            if raw_fpid is not None and str(raw_fpid).isdigit() and int(raw_fpid) > 0:
+                cand_prod = get_product(paths.db_file, int(raw_fpid))
+                if (
+                    cand_prod is not None
+                    and int(cand_prod.get("workspace_id") or 0) == ws_id
+                    and cand_prod.get("images")
+                    and isinstance(cand_prod["images"], list)
+                    and str(cand_prod["images"][0] or "").strip()
+                ):
+                    product = cand_prod
+            else:
+                product = _select_workspace_product(
+                    paths.db_file,
+                    ws_id,
+                    str(sug.get("text") or ""),
+                    str(trend_analysis.get("hook") or ""),
+                )
+        if product is not None:
+            first_img = str(product["images"][0]).strip()
+            prod_refs = [{"type": "product", "id": int(product["id"]), "path": first_img}]
+        validate_muse_refs_policy(paths, workspace_id=ws_id, refs=prod_refs, actor=actor)
+
+        prompt_map = build_beat_prompts(
+            paths,
+            ws=ws,
+            suggestion_row=sug,
+            formula_obj=formula_obj,
+            missing_beats=muse_beats,
+            product=product,
+            writer_provider=writer_provider,
+        )
 
     save_pending_plan_options(
         paths,
@@ -501,8 +593,41 @@ def request_assets(
     for beat in missing:
         b_idx = int(beat["beat_idx"])
         role = str(beat["role"])
+        if beat.get("visual_source") == "text_card":
+            tc_shot_id = render_text_card_shot(
+                paths,
+                ws_id,
+                ws_ratio,
+                seed=int(suggestion_id) * 31 + b_idx,
+            )
+            tc_desc = str(beat.get("what") or "Thẻ chữ chuyển tiếp")[:500]
+            with get_conn(paths.db_file) as conn:
+                cur = conn.execute(
+                    """
+                    INSERT INTO asset_requests (
+                        workspace_id, suggestion_id, beat_idx, role, prompt,
+                        product_id, muse_task_id, shot_id, status, attempts
+                    )
+                    VALUES (?, ?, ?, ?, ?, NULL, NULL, ?, 'ready', 0)
+                    """,
+                    (ws_id, int(suggestion_id), b_idx, role, tc_desc, tc_shot_id),
+                )
+                req_id = int(cur.lastrowid or 0)
+                record_audit(
+                    conn,
+                    actor=actor,
+                    action="asset_resolver.text_card_ready",
+                    object_type="asset_request",
+                    object_id=req_id,
+                    detail=f"suggestion={suggestion_id} beat={b_idx} shot={tc_shot_id}",
+                )
+            continue
+
         prompt = prompt_map[b_idx]
-        use_prod = bool(prod_refs) and (b_idx == 0 or role.lower() not in _NON_PRODUCT_ROLES)
+        if "product_visible" in beat:
+            use_prod = bool(prod_refs) and bool(beat["product_visible"])
+        else:
+            use_prod = bool(prod_refs) and (b_idx == 0 or role.lower() not in _NON_PRODUCT_ROLES)
         beat_refs = list(prod_refs) if use_prod else []
         beat_pid = int(product["id"]) if (use_prod and product is not None) else None
 
@@ -567,7 +692,7 @@ def request_assets(
                     (str(exc)[:500], req_id),
                 )
 
-    if had_failed:
+    if created == 0 or had_failed:
         _finalize_suggestion_assets_into_plan(paths, int(suggestion_id))
 
     return created
@@ -600,18 +725,6 @@ def _enqueue_plan_for_suggestion(
     formula = load_suggestion_formula(paths.db_file, int(suggestion_id)) or {}
     usable_ids = _existing_usable_shot_ids(paths, ws_id)
 
-    merged_rec_ids: list[int] = []
-    for sid in ready_shot_ids:
-        if sid not in merged_rec_ids:
-            merged_rec_ids.append(sid)
-    for raw_sid in formula.get("recommended_shot_ids") or []:
-        try:
-            sid = int(raw_sid)
-        except (TypeError, ValueError):
-            continue
-        if sid in usable_ids and sid not in merged_rec_ids:
-            merged_rec_ids.append(sid)
-
     beat_map_by_idx: dict[int, dict[str, Any]] = {}
     for m in formula.get("beat_shot_map") or []:
         if isinstance(m, dict) and m.get("beat_index") is not None and m.get("shot_id") is not None:
@@ -626,6 +739,22 @@ def _enqueue_plan_for_suggestion(
                     "shot_id": s_i,
                     "role": str(m.get("role") or "closeup"),
                 }
+    for b_idx, b_item in enumerate(formula.get("beats") or []):
+        if not isinstance(b_item, dict) or b_item.get("shot_id") is None:
+            continue
+        try:
+            b_sid = int(b_item["shot_id"])
+        except (TypeError, ValueError):
+            continue
+        if b_sid in usable_ids:
+            beat_map_by_idx.setdefault(
+                b_idx,
+                {
+                    "beat_index": b_idx,
+                    "shot_id": b_sid,
+                    "role": str(b_item.get("role") or "closeup"),
+                },
+            )
     for r in ready_reqs:
         if r.get("shot_id") is None:
             continue
@@ -635,6 +764,22 @@ def _enqueue_plan_for_suggestion(
             "shot_id": int(r["shot_id"]),
             "role": str(r.get("role") or "closeup"),
         }
+
+    merged_rec_ids: list[int] = []
+    for k in sorted(beat_map_by_idx):
+        sid = int(beat_map_by_idx[k]["shot_id"])
+        if sid not in merged_rec_ids:
+            merged_rec_ids.append(sid)
+    for sid in ready_shot_ids:
+        if sid not in merged_rec_ids:
+            merged_rec_ids.append(sid)
+    for raw_sid in formula.get("recommended_shot_ids") or []:
+        try:
+            sid = int(raw_sid)
+        except (TypeError, ValueError):
+            continue
+        if sid in usable_ids and sid not in merged_rec_ids:
+            merged_rec_ids.append(sid)
 
     if not merged_rec_ids and not usable_ids:
         fallback_shot = ensure_full_ai_canvas_shot(paths, ws_id, ws_aspect)

@@ -5,7 +5,7 @@ import json
 import logging
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -38,6 +38,27 @@ class BeatShotMapping(BaseModel):
     role: str = Field(default="closeup", description="Vai trò của nhịp (hook, process, closeup, wearing, cta)")
 
 
+class BeatPlan(BaseModel):
+    role: str = Field(
+        default="closeup",
+        description="Vai trò của nhịp (hook, problem, process, closeup, wearing, payoff, cta)",
+    )
+    duration_s: float = Field(default=3.0, ge=0.5, le=30.0, description="Thời lượng nhịp (giây)")
+    visual_source: Literal["footage", "product_motion", "ai_broll", "presenter", "text_card"] = Field(
+        default="footage",
+        description="Nguồn cảnh: footage | product_motion | ai_broll | presenter | text_card",
+    )
+    description: str = Field(default="", description="Mô tả hình ảnh/hành động cụ thể của nhịp")
+    shot_id: int | None = Field(
+        default=None,
+        description="ID shot trong kho của workspace nếu visual_source='footage'; để null nếu cần sinh mới",
+    )
+    product_visible: bool = Field(
+        default=False,
+        description="True nếu sản phẩm xuất hiện trực tiếp trong cảnh này",
+    )
+
+
 class SuggestionCandidateSchema(BaseModel):
     trend_item_id: int
     text: str = Field(description="Mô tả đề xuất 1-2 câu tiếng Việt")
@@ -48,6 +69,7 @@ class SuggestionCandidateSchema(BaseModel):
     )
     recommended_shot_ids: list[int] = Field(default_factory=list)
     beat_shot_map: list[BeatShotMapping] = Field(default_factory=list)
+    beats: list[BeatPlan] = Field(default_factory=list)
     missing_shots: str = Field(
         default="",
         description="Ghi rõ loại cảnh cần quay thêm nếu kho shot hiện thiếu; để rỗng nếu kho đã đủ",
@@ -56,6 +78,23 @@ class SuggestionCandidateSchema(BaseModel):
 
 class SuggestionsBatchSchema(BaseModel):
     suggestions: list[SuggestionCandidateSchema] = Field(default_factory=list)
+
+
+def _workspace_shot_ids(db_file: Path, workspace_id: int) -> set[int]:
+    """Returns all non-backdrop shot IDs belonging to `workspace_id`."""
+    rows = query_all(
+        db_file,
+        """
+        SELECT s.id
+        FROM shots s
+        LEFT JOIN footage f ON s.footage_id = f.id
+        LEFT JOIN assets a ON s.asset_id = a.id
+        WHERE COALESCE(f.workspace_id, a.workspace_id, 1) = ?
+          AND COALESCE(json_extract(a.meta_json, '$.studio_backdrop'), 0) != 1
+        """,
+        (int(workspace_id),),
+    )
+    return {int(r["id"]) for r in rows}
 
 
 def summarize_shot_library(db_file: Path, workspace_id: int | None = None) -> dict[str, Any]:
@@ -353,7 +392,9 @@ def make_suggestions(
         f"Bạn là đạo diễn nội dung video ngắn cho {ws_label}.\n"
         f"{kind_block}"
         f"Dựa trên danh sách phân tích xu hướng bên dưới và KHO SHOT HIỆN CÓ, hãy đề xuất tối đa {max_suggestions} ý tưởng video bám sát cấu trúc xu hướng nhất.\n"
-        "- Hãy ánh xạ từng nhịp (beat) của xu hướng vào các `shot_id` có thật trong `KHO SHOT HIỆN CÓ` (`recommended_shot_ids` và `beat_shot_map`).\n"
+        "- Hãy lập danh sách `beats` theo từng nhịp của xu hướng (`role`, `duration_s`, `visual_source`, `description`, `shot_id`, `product_visible`).\n"
+        "  + Dùng `visual_source='footage'` kèm `shot_id` có thật trong `KHO SHOT HIỆN CÓ` khi kho có cảnh phù hợp; dùng `product_motion`, `ai_broll`, `presenter` hoặc `text_card` (với `shot_id=null`) cho các nhịp cần sinh mới.\n"
+        "- Đồng thời điền `recommended_shot_ids` và `beat_shot_map` cho các shot có sẵn.\n"
         "- Chỉ điền `missing_shots` khi kho shot thực sự không đủ cảnh để dựng thành video hoàn chỉnh; nếu đã có đủ shot để dựng (`total_shots > 0` và `recommended_shot_ids` không rỗng) thì để `missing_shots` là chuỗi rỗng `\"\"`.\n\n"
         f"PHÂN TÍCH XU HƯỚNG:\n{json.dumps(trend_blocks, ensure_ascii=False)}\n"
         f"{perf_block}"
@@ -363,22 +404,57 @@ def make_suggestions(
     batch = wp.generate_json(prompt, SuggestionsBatchSchema)
     created_ids: list[int] = []
     auto_eligible_ids: list[int] = []
+    ws_by_tid = {int(it["id"]): int(it.get("workspace_id") or 1) for it in analysed_items}
+    ws_shots_cache: dict[int, set[int]] = {}
 
     with get_conn(paths.db_file) as conn:
         for cand in batch.suggestions[:max_suggestions]:
             tid = cand.trend_item_id if cand.trend_item_id in valid_trend_ids else next(iter(valid_trend_ids))
-            rec_shots = [int(sid) for sid in cand.recommended_shot_ids if not valid_shot_ids or int(sid) in valid_shot_ids]
+            sug_ws_id = int(workspace_id) if workspace_id and int(workspace_id) > 0 else ws_by_tid.get(tid, 1)
+            ws_shot_ids = ws_shots_cache.setdefault(
+                sug_ws_id, _workspace_shot_ids(paths.db_file, sug_ws_id)
+            )
+
+            normalized_beats: list[dict[str, Any]] = []
+            for bp in cand.beats:
+                clean_sid = (
+                    int(bp.shot_id)
+                    if bp.shot_id is not None and int(bp.shot_id) in ws_shot_ids
+                    else None
+                )
+                normalized_beats.append(
+                    {
+                        "role": bp.role.strip() or "closeup",
+                        "duration_s": round(float(bp.duration_s), 2),
+                        "visual_source": bp.visual_source,
+                        "description": bp.description.strip(),
+                        "shot_id": clean_sid,
+                        "product_visible": bool(bp.product_visible),
+                    }
+                )
+
+            rec_shots = [int(sid) for sid in cand.recommended_shot_ids if int(sid) in ws_shot_ids]
             beat_map = [
                 {"beat_index": int(bm.beat_index), "shot_id": int(bm.shot_id), "role": bm.role.strip() or "closeup"}
                 for bm in cand.beat_shot_map
-                if not valid_shot_ids or int(bm.shot_id) in valid_shot_ids
+                if int(bm.shot_id) in ws_shot_ids
             ]
+            if not beat_map and normalized_beats:
+                beat_map = [
+                    {"beat_index": idx, "shot_id": int(b["shot_id"]), "role": b["role"]}
+                    for idx, b in enumerate(normalized_beats)
+                    if b["visual_source"] == "footage" and b["shot_id"] is not None
+                ]
             if not rec_shots and beat_map:
                 rec_shots = list(dict.fromkeys(bm["shot_id"] for bm in beat_map))
 
+            has_non_footage_beats = any(
+                b["visual_source"] != "footage" or b["shot_id"] is None
+                for b in normalized_beats
+            )
             text = cand.text.strip()
             missing = cand.missing_shots.strip()
-            if rec_shots:
+            if rec_shots and not has_non_footage_beats:
                 missing = ""
                 text = re.sub(r"\s*\(cần quay thêm:[^)]*\)", "", text, flags=re.IGNORECASE).strip()
             elif missing and "cần quay thêm" not in text.lower():
@@ -392,6 +468,8 @@ def make_suggestions(
             }
             if beat_map:
                 formula_payload["beat_shot_map"] = beat_map
+            if normalized_beats:
+                formula_payload["beats"] = normalized_beats
             if clean_kind == "promo" and offer_obj is not None:
                 raw_angle = cand.angle.strip().lower()
                 chosen_angle = raw_angle if raw_angle in VALID_PROMO_ANGLES else "benefit"
@@ -403,8 +481,6 @@ def make_suggestions(
                 if raw_angle in VALID_PROMO_ANGLES:
                     formula_payload["angle"] = raw_angle
 
-            ws_by_tid = {int(it["id"]): int(it.get("workspace_id") or 1) for it in analysed_items}
-            sug_ws_id = int(workspace_id) if workspace_id and int(workspace_id) > 0 else ws_by_tid.get(tid, 1)
             stored_offer_id = int(offer_obj["id"]) if (clean_kind == "promo" and offer_obj is not None) else None
             stored_format_id = format_by_tid.get(tid)
             cur = conn.execute(

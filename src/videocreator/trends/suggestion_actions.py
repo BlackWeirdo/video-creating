@@ -146,7 +146,10 @@ def accept_suggestion(
     use_asset_resolver = False
     if ws_policy in ("hybrid_remix", "full_ai"):
         missing_beats = plan_missing_beats(paths, suggestion_id)
-        if missing_beats and is_muse_gateway_online(paths):
+        has_only_text_cards = bool(missing_beats) and all(
+            b.get("visual_source") == "text_card" for b in missing_beats
+        )
+        if missing_beats and (has_only_text_cards or is_muse_gateway_online(paths)):
             use_asset_resolver = True
 
     if not shots_ok and not use_asset_resolver:

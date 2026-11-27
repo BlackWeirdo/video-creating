@@ -110,6 +110,13 @@ def create_remix_plans(
     only_asset_shots = bool(shots) and all(
         shot.get("asset_id") and not shot.get("footage_id") for shot in shots
     )
+    ws_meta_row = query_one(
+        paths.db_file,
+        "SELECT content_policy FROM workspaces WHERE id = ?",
+        (eff_ws_id,),
+    )
+    ws_policy = str((ws_meta_row or {}).get("content_policy") or "strict_footage")
+    has_structured_beats = bool(formula_dict.get("beats")) and ws_policy in ("hybrid_remix", "full_ai")
 
     product_map = {p["id"]: p for p in list_products(paths.db_file, include_hidden=True)}
     formula_product_id: int | None = None
@@ -185,8 +192,8 @@ def create_remix_plans(
                 voice_lang=voice_lang,
                 caption_lang=caption_lang,
                 target_duration_s=target_duration_s,
-                allow_broll_hook=only_asset_shots,
-                allow_unlimited_broll=only_asset_shots,
+                allow_broll_hook=only_asset_shots or has_structured_beats,
+                allow_unlimited_broll=only_asset_shots or has_structured_beats,
                 reference_cut_pace_s=ref_cut_pace,
             )
         except ValueError as val_err:

@@ -181,6 +181,87 @@ def ensure_full_ai_canvas_shot(paths: AppPaths, workspace_id: int, aspect_ratio:
     return s_id
 
 
+def render_text_card_shot(
+    paths: AppPaths,
+    workspace_id: int,
+    aspect_ratio: str,
+    seed: int,
+) -> int:
+    """Renders a local animated text-card background shot (`meta_json.text_card = true`, no `studio_backdrop`, D15)."""
+    ws_id = int(workspace_id)
+    seed_tag = abs(int(seed))
+    ratio_tag = str(aspect_ratio or "9:16").replace(":", "x")
+    w, h = (
+        (960, 540)
+        if aspect_ratio == "16:9"
+        else ((720, 720) if aspect_ratio == "1:1" else (540, 960))
+    )
+    rel_path = f"assets/text_card_ws{ws_id}_{ratio_tag}_s{seed_tag}.mp4"
+
+    existing = query_one(
+        paths.db_file,
+        """
+        SELECT s.id, a.path
+        FROM shots s
+        JOIN assets a ON s.asset_id = a.id
+        WHERE a.workspace_id = ? AND a.path = ?
+        ORDER BY s.id ASC LIMIT 1
+        """,
+        (ws_id, rel_path),
+    )
+    if existing and existing.get("path") and (paths.media_dir / str(existing["path"])).exists():
+        return int(existing["id"])
+
+    dest = paths.media_dir / rel_path
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    still_png = dest.with_suffix(".textcard.png")
+    try:
+        render_styled_still_png(still_png, w=w, h=h, seed=seed_tag)
+        frames = 168  # 5.6s at 30fps
+        zp = (
+            f"zoompan=z='min(zoom+0.0015,1.18)':d={frames}:"
+            f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={w}x{h}:fps=30,format=yuv420p"
+        )
+        run_ffmpeg(
+            [
+                "-i",
+                str(still_png.resolve()),
+                "-vf",
+                zp,
+                "-t",
+                "5.60",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-pix_fmt",
+                "yuv420p",
+                "-an",
+                str(dest.resolve()),
+            ],
+            allow_creative_filters=True,
+        )
+    finally:
+        still_png.unlink(missing_ok=True)
+
+    with get_conn(paths.db_file) as conn:
+        a_id = int(
+            conn.execute(
+                "INSERT INTO assets (workspace_id, kind, path, duration_s, meta_json) VALUES (?, 'broll', ?, 5.6, '{\"text_card\": true}')",
+                (ws_id, rel_path),
+            ).lastrowid
+            or 0
+        )
+        s_id = int(
+            conn.execute(
+                "INSERT INTO shots (asset_id, idx, start_s, end_s, description, has_product, quality) VALUES (?, 0, 0.0, 5.4, 'Thẻ chữ chuyển động (Text Card)', 0, 6)",
+                (a_id,),
+            ).lastrowid
+            or 0
+        )
+    return s_id
+
+
 def render_styled_still_png(
     dest_png: Path,
     *,
