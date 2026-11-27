@@ -54,7 +54,11 @@ class FormatAssignmentSchema(BaseModel):
     )
 
 
-def _serialize_format(row: dict[str, Any]) -> dict[str, Any]:
+def _serialize_format(
+    row: dict[str, Any],
+    *,
+    stats: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     structure = loads_or(row.get("structure_json"), [])
     if not isinstance(structure, list):
         structure = []
@@ -77,7 +81,38 @@ def _serialize_format(row: dict[str, Any]) -> dict[str, Any]:
         "last_seen_at": str(row.get("last_seen_at") or ""),
         "status": str(row.get("status") or "active"),
         "trend_item_count": int(row.get("trend_item_count") or 0),
+        "stats": list(stats) if stats is not None else [],
     }
+
+
+def _stats_by_format(db_file: Path, workspace_id: int, format_id: int | None = None) -> dict[int, list[dict[str, Any]]]:
+    clauses = ["workspace_id = ?"]
+    params: list[Any] = [int(workspace_id)]
+    if format_id is not None:
+        clauses.append("format_id = ?")
+        params.append(int(format_id))
+    rows = query_all(
+        db_file,
+        f"""
+        SELECT format_id, content_kind, angle, posts, score
+        FROM format_stats
+        WHERE {' AND '.join(clauses)}
+        ORDER BY score DESC, content_kind ASC, angle ASC
+        """,
+        params,
+    )
+    grouped: dict[int, list[dict[str, Any]]] = {}
+    for r in rows:
+        fid = int(r["format_id"])
+        grouped.setdefault(fid, []).append(
+            {
+                "content_kind": str(r["content_kind"]),
+                "angle": str(r["angle"] or ""),
+                "posts": int(r["posts"] or 0),
+                "score": round(float(r["score"] or 0.0), 4),
+            }
+        )
+    return grouped
 
 
 def get_format(db_file: Path, format_id: int) -> dict[str, Any] | None:
@@ -91,10 +126,16 @@ def get_format(db_file: Path, format_id: int) -> dict[str, Any] | None:
         """,
         (int(format_id),),
     )
-    return _serialize_format(row) if row is not None else None
+    if row is None:
+        return None
+    fid = int(row["id"])
+    ws_id = int(row["workspace_id"])
+    stats_map = _stats_by_format(db_file, ws_id, format_id=fid)
+    return _serialize_format(row, stats=stats_map.get(fid, []))
 
 
 def list_formats(db_file: Path, workspace_id: int) -> list[dict[str, Any]]:
+    ws_id = int(workspace_id)
     rows = query_all(
         db_file,
         """
@@ -107,9 +148,10 @@ def list_formats(db_file: Path, workspace_id: int) -> list[dict[str, Any]]:
             f.trend_score DESC,
             f.id DESC
         """,
-        (int(workspace_id),),
+        (ws_id,),
     )
-    return [_serialize_format(r) for r in rows]
+    stats_map = _stats_by_format(db_file, ws_id)
+    return [_serialize_format(r, stats=stats_map.get(int(r["id"]), [])) for r in rows]
 
 
 def update_format(

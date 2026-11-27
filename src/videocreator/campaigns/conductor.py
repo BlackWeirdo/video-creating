@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import random
 import threading
 from datetime import datetime, timedelta
 from typing import Any
@@ -13,6 +14,7 @@ from videocreator.channels import current_mix
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.jobs import enqueue_job
 from videocreator.jsonutil import loads_or
+from videocreator.learning.selector import choose_format_and_angle
 from videocreator.offers import get_offer
 from videocreator.paths import AppPaths
 from videocreator.pipeline.asset_resolver import (
@@ -134,6 +136,7 @@ def run_conductor_tick(
     now_dt: datetime | None = None,
     writer_provider: AIProvider | None = None,
     campaign_id: int | None = None,
+    rng: random.Random | None = None,
 ) -> dict[str, int]:
     """Observes non-terminal `content_items`, advances `idea` items within budget, and replenishes `active` campaigns."""
     if not _TICK_LOCK.acquire(blocking=False):
@@ -144,6 +147,7 @@ def run_conductor_tick(
             now_dt=now_dt,
             writer_provider=writer_provider,
             campaign_id=campaign_id,
+            rng=rng,
         )
     finally:
         _TICK_LOCK.release()
@@ -155,6 +159,7 @@ def _run_conductor_tick_locked(
     now_dt: datetime | None = None,
     writer_provider: AIProvider | None = None,
     campaign_id: int | None = None,
+    rng: random.Random | None = None,
 ) -> dict[str, int]:
     if campaign_id is not None:
         camp_exists = query_one(
@@ -163,6 +168,7 @@ def _run_conductor_tick_locked(
         if camp_exists is None:
             raise LookupError(f"Không tìm thấy chiến dịch #{campaign_id}")
 
+    eff_rng = rng if rng is not None else random.Random()
     now_utc = utc_now(now_dt)
     now_iso = utc_now_iso(now_utc)
     day_start = local_day_start_utc_iso(app_timezone(paths.db_file), now_dt=now_utc)
@@ -174,6 +180,8 @@ def _run_conductor_tick_locked(
         "held_by_budget": 0,
         "no_candidates": 0,
         "offer_inactive": 0,
+        "explore": 0,
+        "exploit": 0,
     }
 
     # ---------- 1. Observe non-terminal items & handle failed video retries (D12) ----------
@@ -524,6 +532,15 @@ def _run_conductor_tick_locked(
         wanted_kinds = (["growth"] * need_growth) + (["promo"] * need_promo)
         for kind in wanted_kinds:
             eff_offer_id = eff_camp_offer_id if kind == "promo" else None
+            choice = choose_format_and_angle(paths.db_file, ws_id, kind, rng=eff_rng)
+            pref_fmt_id = (
+                int(choice["format_id"]) if choice.get("format_id") is not None else None
+            )
+            pref_angle = (
+                str(choice["angle"])
+                if (kind == "promo" and eff_offer_id is not None and choice.get("angle"))
+                else None
+            )
             try:
                 created_sids = make_suggestions(
                     paths,
@@ -532,6 +549,8 @@ def _run_conductor_tick_locked(
                     workspace_id=ws_id,
                     content_kind=kind,
                     offer_id=eff_offer_id,
+                    preferred_format_id=pref_fmt_id,
+                    preferred_angle=pref_angle,
                     enforce_daily_cap=False,
                     notify=False,
                     auto_produce=False,
@@ -579,5 +598,8 @@ def _run_conductor_tick_locked(
                     (cid, ws_id, kind, sid, fmt_id, angle, now_iso, now_iso),
                 )
             stats["created"] += 1
+            mode = str(choice.get("mode") or "")
+            if mode in ("explore", "exploit"):
+                stats[mode] += 1
 
     return stats

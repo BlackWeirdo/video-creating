@@ -215,6 +215,13 @@ class AppScheduler:
         except Exception as exc:
             logger.error("Error in nightly decay_formats: %s", exc)
 
+        try:
+            from videocreator.learning.stats import refresh_format_stats
+
+            await asyncio.to_thread(refresh_format_stats, self.paths.db_file)
+        except Exception as exc:
+            logger.error("Error in nightly refresh_format_stats: %s", exc)
+
     async def _tick_daily_report(self) -> None:
         try:
             text = await asyncio.to_thread(daily_summary, self.paths)

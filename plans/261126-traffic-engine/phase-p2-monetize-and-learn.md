@@ -79,11 +79,11 @@ Cùng migration `042` (`ALTER TABLE channel_profiles ADD COLUMN bio_key`, `bio_u
 - API `POST /api/v1/workspaces/{id}/bio-page/publish` + UI thẻ `"Trang Link-in-Bio tĩnh (Cloudflare R2)"` trong tab `"Hồ sơ kênh"` (`/settings`).
 - Test: `tests/test_p2_bio_page.py`.
 
-## WP-2.5 Vòng học theo Format × Góc × Hook
+## WP-2.5 Vòng học theo Format × Góc ✅
 
 Migration `043_format_stats.sql`:
 ```sql
-CREATE TABLE format_stats (
+CREATE TABLE IF NOT EXISTS format_stats (
     workspace_id INTEGER NOT NULL,
     format_id INTEGER NOT NULL,
     angle TEXT NOT NULL DEFAULT '',
@@ -100,12 +100,13 @@ CREATE TABLE format_stats (
     PRIMARY KEY (workspace_id, format_id, angle, content_kind)
 );
 ```
-- `src/videocreator/learning/stats.py::refresh_format_stats(paths)` (đêm, cùng tick backup): gom `post_metrics` (checkpoint 72h) + `conversions` theo `content_items.format_id/angle`.
-  - Điểm growth: `(views + 5*likes + 20*shares) / max(posts,1)` chuẩn hóa theo trung vị kênh.
-  - Điểm promo: `commission` (hoặc `orders` với sản phẩm của tôi) / 1.000 views.
-- Conductor chọn format/angle bằng **epsilon-greedy** (ε = 0,3): 70% chọn nhóm điểm cao nhất có ≥ 3 bài, 30% thử format mới/ít dữ liệu. Format điểm thấp nhất 3 kỳ liên tiếp → `retired`.
-- Thay `winning_formulas_summary` trong prompt đề xuất bằng tóm tắt `format_stats`.
-- Test: dữ liệu tổng hợp tạo bằng SQL thật; tỷ lệ chọn khai thác ≈ 70% trên 1.000 lần với `random.Random(seed)` truyền vào.
+- `src/videocreator/learning/stats.py::refresh_format_stats(db, now_dt=None)` (đêm, trong `scheduler._tick_nightly_backup` bọc `try/except` riêng): gom bài `posted` có `post_metrics` checkpoint `72h` (D18) + `conversions` theo `suggestions` (`format_id`, `content_kind`, `formula_json.angle` qua `videos.suggestion_id` theo D17; `views/likes/shares` `NULL` tính là `0`).
+  - Điểm `growth`: `(views + 5*likes + 20*shares) / posts` chia cho trung vị `views + 5*likes + 20*shares` từng bài `72h` cùng workspace (trung vị `0` → `0`).
+  - Điểm `promo`: `commission * 1000 / views` khi `commission > 0`, ngược lại `orders * 1000 / views` (`views = 0` → `0`).
+- `src/videocreator/learning/selector.py::choose_format_and_angle(..., rng, epsilon=0.3)` + Conductor (`run_conductor_tick(..., rng=None)`): chọn format/angle bằng **epsilon-greedy** (ε = 0,3: ~70% khai thác nhóm điểm cao nhất có `posts ≥ 3` và format còn `active`/`fading`, ~30% thăm dò format ít bài nhất). Không tự chuyển `retired` ở P2 (D19; decay hằng đêm của P1 vẫn chạy).
+- `trends/suggest.py`: ưu tiên `preferred_format_id` trong `select_suggestion_candidates`, ép góc `preferred_angle` cho promo có offer, và thay `winning_formulas_summary` trong prompt đề xuất bằng top 5 nhóm `format_stats` khi workspace đã có dữ liệu.
+- API `GET /api/v1/formats` trả thêm `stats` + UI tab `"Format"` (`/trends`) hiển thị cột `"Bài (72h)"` và `"Điểm"`.
+- Test: `tests/test_p2_format_stats.py`.
 
 ## WP-2.6 Ba mức tự động
 

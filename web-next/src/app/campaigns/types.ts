@@ -76,6 +76,8 @@ export interface ConductorTickResult {
   held_by_budget: number;
   no_candidates: number;
   offer_inactive: number;
+  explore?: number;
+  exploit?: number;
 }
 
 export interface KanbanColumnSpec {

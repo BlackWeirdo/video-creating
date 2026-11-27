@@ -257,6 +257,13 @@ export interface SuggestionItem {
 
 export type FormatStatus = "active" | "fading" | "retired";
 
+export interface FormatStatEntry {
+  content_kind: "growth" | "promo" | string;
+  angle: string;
+  posts: number;
+  score: number;
+}
+
 export interface FormatItem {
   id: number;
   workspace_id: number;
@@ -270,4 +277,5 @@ export interface FormatItem {
   last_seen_at: string;
   status: FormatStatus;
   trend_item_count: number;
+  stats?: FormatStatEntry[];
 }

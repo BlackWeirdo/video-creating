@@ -251,6 +251,66 @@ export function FormatsTabPanel({ formats, onReload }: FormatsTabPanelProps) {
                       ))}
                     </div>
                   )}
+
+                  <div className="rounded-[9px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 overflow-hidden">
+                    <table className="w-full text-left text-[11.5px]">
+                      <thead>
+                        <tr className="border-b border-[var(--border-subtle)] text-[var(--text-muted)]">
+                          <th className="px-2.5 py-1.5 font-medium">
+                            Loại / Góc
+                          </th>
+                          <th className="px-2.5 py-1.5 font-medium text-right">
+                            Bài (72h)
+                          </th>
+                          <th className="px-2.5 py-1.5 font-medium text-right">
+                            Điểm
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {fmt.stats && fmt.stats.length > 0 ? (
+                          fmt.stats.map((st, idx) => (
+                            <tr
+                              key={`${st.content_kind}-${st.angle}-${idx}`}
+                              className="border-b last:border-b-0 border-[var(--border-subtle)] text-[var(--text-secondary)]"
+                            >
+                              <td className="px-2.5 py-1">
+                                <span className="font-medium text-[var(--text-primary)]">
+                                  {st.content_kind === "growth"
+                                    ? "Tăng trưởng"
+                                    : "Quảng bá"}
+                                </span>
+                                {st.angle ? (
+                                  <span className="text-[var(--text-muted)]">
+                                    {" "}
+                                    · {st.angle}
+                                  </span>
+                                ) : null}
+                              </td>
+                              <td className="px-2.5 py-1 text-right tabular-nums">
+                                {st.posts}
+                              </td>
+                              <td className="px-2.5 py-1 text-right tabular-nums font-medium text-[var(--text-primary)]">
+                                {st.score.toFixed(2)}
+                              </td>
+                            </tr>
+                          ))
+                        ) : (
+                          <tr className="text-[var(--text-muted)]">
+                            <td className="px-2.5 py-1">
+                              Chưa có bài đạt mốc 72h
+                            </td>
+                            <td className="px-2.5 py-1 text-right tabular-nums">
+                              0
+                            </td>
+                            <td className="px-2.5 py-1 text-right tabular-nums">
+                              —
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
 
                 <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[12px] text-[var(--text-muted)]">
