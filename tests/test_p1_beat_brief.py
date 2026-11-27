@@ -660,3 +660,175 @@ def test_text_card_shot_excluded_from_shared_library_except_when_preferred(
         preferred_shot_ids=[real_shot, tc_shot_a],
     )
     assert {int(r["id"]) for r in with_pref} == {real_shot, tc_shot_a}
+
+
+class _BrollOpeningPlanWriter(AIProvider):
+    """Deterministic planner writer returning a plan whose hook (index 0) is a B-roll shot."""
+
+    name = "broll_opening_plan_writer"
+
+    def __init__(self, *, broll_shot_id: int, real_shot_id: int) -> None:
+        self._broll = broll_shot_id
+        self._real = real_shot_id
+
+    def is_available(self) -> tuple[bool, str | None]:
+        return True, None
+
+    def generate_json(self, prompt: str, schema: Type[T], *, max_tokens: int = 4096) -> T:
+        from videocreator.pipeline.plan_schema import FactCheckResult, RemixPlansBatch
+
+        if schema is FactCheckResult:
+            return schema.model_validate({"unverified_claims": []})
+        assert schema is RemixPlansBatch
+        cap = {"text": "Trà xanh Uji", "hashtags": ["#matcha"]}
+        return schema.model_validate(
+            {
+                "plans": [
+                    {
+                        "formula": "broll-hook-test",
+                        "title": "Mở đầu B-roll",
+                        "shots": [
+                            {"shot_id": self._broll, "start_s": 0.0, "duration_s": 3.0, "text": "Cảnh chuyển"},
+                            {"shot_id": self._real, "start_s": 0.0, "duration_s": 3.0, "text": "Cảnh thật"},
+                        ],
+                        "captions": {p: cap for p in ("facebook", "instagram", "threads", "tiktok")},
+                    }
+                ]
+            }
+        )
+
+    def describe_video(
+        self, video_path: Path, prompt: str, schema: Type[T], *, max_tokens: int = 4096
+    ) -> T:
+        raise NotImplementedError
+
+
+def test_br_prd_08_kept_for_all_footage_beats_and_relaxed_when_beat_needs_generation(
+    tmp_path: Path,
+) -> None:
+    from videocreator.pipeline.planner import create_remix_plans
+    from videocreator.trends.suggestion_formula import load_suggestion_formula
+
+    app = create_app(data_dir=tmp_path / "data_br08", start_worker=False)
+    paths = app.state.paths
+    ws_id = create_workspace(
+        paths.db_file,
+        name="Kênh BR08",
+        niche="Trà đạo",
+        content_policy="hybrid_remix",
+    )
+
+    rel_1 = "footage/br_real.mp4"
+    rel_2 = "footage/br_broll.mp4"
+    _make_sample_video(paths.media_dir / rel_1)
+    _make_sample_video(paths.media_dir / rel_2)
+
+    with get_conn(paths.db_file) as conn:
+        f_real = int(
+            conn.execute(
+                "INSERT INTO footage (workspace_id, sha256, path, duration_s, width, height, status) VALUES (?, 'sha_br1', ?, 4.5, 360, 640, 'ready')",
+                (ws_id, rel_1),
+            ).lastrowid
+            or 0
+        )
+        f_broll = int(
+            conn.execute(
+                "INSERT INTO footage (workspace_id, sha256, path, duration_s, width, height, status) VALUES (?, 'sha_br2', ?, 4.5, 360, 640, 'ready')",
+                (ws_id, rel_2),
+            ).lastrowid
+            or 0
+        )
+        real_shot = int(
+            conn.execute(
+                "INSERT INTO shots (footage_id, idx, start_s, end_s, description, tags_json, has_product, quality) VALUES (?, 0, 0.0, 4.5, 'Cảnh pha trà thật', '[\"closeup\"]', 0, 9)",
+                (f_real,),
+            ).lastrowid
+            or 0
+        )
+        broll_shot = int(
+            conn.execute(
+                "INSERT INTO shots (footage_id, idx, start_s, end_s, description, tags_json, has_product, quality) VALUES (?, 0, 0.0, 4.5, 'Cảnh B-roll lá trà', '[\"ai_broll\"]', 0, 8)",
+                (f_broll,),
+            ).lastrowid
+            or 0
+        )
+        # Suggestion 1: `beats` are ALL `footage` with valid `shot_id` -> BR-PRD-08 must STILL reject B-roll hook!
+        sid_all_footage = int(
+            conn.execute(
+                """
+                INSERT INTO suggestions (workspace_id, text, formula_json, status, content_kind)
+                VALUES (?, 'Toàn footage thật', ?, 'accepted', 'growth')
+                """,
+                (
+                    ws_id,
+                    json.dumps(
+                        {
+                            "formula": "all-real",
+                            "content_kind": "growth",
+                            "recommended_shot_ids": [real_shot, broll_shot],
+                            "beats": [
+                                {"role": "hook", "duration_s": 3.0, "visual_source": "footage", "description": "Cảnh 1", "shot_id": real_shot, "product_visible": False},
+                                {"role": "payoff", "duration_s": 3.0, "visual_source": "footage", "description": "Cảnh 2", "shot_id": broll_shot, "product_visible": False},
+                            ],
+                        }
+                    ),
+                ),
+            ).lastrowid
+            or 0
+        )
+        # Suggestion 2: `beats` includes an `ai_broll` beat -> BR-PRD-08 is relaxed so generated scenes can open!
+        sid_with_ai = int(
+            conn.execute(
+                """
+                INSERT INTO suggestions (workspace_id, text, formula_json, status, content_kind)
+                VALUES (?, 'Có 1 nhịp ai_broll', ?, 'accepted', 'growth')
+                """,
+                (
+                    ws_id,
+                    json.dumps(
+                        {
+                            "formula": "mixed-ai",
+                            "content_kind": "growth",
+                            "recommended_shot_ids": [broll_shot, real_shot],
+                            "beats": [
+                                {"role": "hook", "duration_s": 3.0, "visual_source": "ai_broll", "description": "Mở đầu AI", "shot_id": None, "product_visible": False},
+                                {"role": "payoff", "duration_s": 3.0, "visual_source": "footage", "description": "Cảnh thật", "shot_id": real_shot, "product_visible": False},
+                            ],
+                        }
+                    ),
+                ),
+            ).lastrowid
+            or 0
+        )
+
+    plan_writer = _BrollOpeningPlanWriter(broll_shot_id=broll_shot, real_shot_id=real_shot)
+
+    with pytest.raises(ValueError, match="Không có kịch bản hợp lệ"):
+        create_remix_plans(
+            paths,
+            None,
+            count=1,
+            voice_lang="none",
+            caption_lang="vi",
+            target_duration_s=6.0,
+            formula=load_suggestion_formula(paths.db_file, sid_all_footage),
+            suggestion_id=sid_all_footage,
+            workspace_id=ws_id,
+            writer_provider=plan_writer,
+            checker_provider=plan_writer,
+        )
+
+    vids_accepted = create_remix_plans(
+        paths,
+        None,
+        count=1,
+        voice_lang="none",
+        caption_lang="vi",
+        target_duration_s=6.0,
+        formula=load_suggestion_formula(paths.db_file, sid_with_ai),
+        suggestion_id=sid_with_ai,
+        workspace_id=ws_id,
+        writer_provider=plan_writer,
+        checker_provider=plan_writer,
+    )
+    assert len(vids_accepted) == 1

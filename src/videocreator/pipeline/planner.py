@@ -116,7 +116,13 @@ def create_remix_plans(
         (eff_ws_id,),
     )
     ws_policy = str((ws_meta_row or {}).get("content_policy") or "strict_footage")
-    has_structured_beats = bool(formula_dict.get("beats")) and ws_policy in ("hybrid_remix", "full_ai")
+    raw_formula_beats = formula_dict.get("beats")
+    needs_generated_beats = isinstance(raw_formula_beats, list) and any(
+        isinstance(b, dict)
+        and (str(b.get("visual_source") or "footage") != "footage" or b.get("shot_id") is None)
+        for b in raw_formula_beats
+    )
+    has_structured_beats = needs_generated_beats and ws_policy in ("hybrid_remix", "full_ai")
 
     product_map = {p["id"]: p for p in list_products(paths.db_file, include_hidden=True)}
     formula_product_id: int | None = None
