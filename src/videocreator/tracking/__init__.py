@@ -9,6 +9,10 @@ from videocreator.tracking.conversions import (
     parse_number,
     preview_csv,
 )
+from videocreator.tracking.disclosure import (
+    disclosure_for_video,
+    video_uses_ai_visuals,
+)
 from videocreator.tracking.links import (
     build_tracked_url,
     ensure_tracked_link,
@@ -21,10 +25,12 @@ __all__ = [
     "MAX_CONVERSION_CSV_BYTES",
     "build_tracked_url",
     "check_offer_before_publish",
+    "disclosure_for_video",
     "ensure_tracked_link",
     "import_conversions_csv",
     "parse_day",
     "parse_number",
     "preview_csv",
     "video_offer_id",
+    "video_uses_ai_visuals",
 ]

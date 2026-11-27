@@ -166,6 +166,13 @@ class AffiliateConfig(BaseModel):
     networks: dict[str, AffiliateNetworkConfig] = Field(default_factory=dict)
 
 
+class DisclosureConfig(BaseModel):
+    ad_hashtag: str = "#quangcao"
+    affiliate_hashtag: str = "#affiliate"
+    ai_hashtag: str = "#AIgenerated"
+    text_label_platforms: list[str] = Field(default_factory=lambda: ["threads"])
+
+
 class Settings(BaseModel):
     role: Literal["server", "client"] = "server"
     host: str = "127.0.0.1"
@@ -196,6 +203,7 @@ class Settings(BaseModel):
     models: ModelsConfig = Field(default_factory=ModelsConfig)
     tracking: TrackingConfig = Field(default_factory=TrackingConfig)
     affiliate: AffiliateConfig = Field(default_factory=AffiliateConfig)
+    disclosure: DisclosureConfig = Field(default_factory=DisclosureConfig)
 
 
 # Parsed settings per config file, valid while the file's (mtime, size) signature is unchanged.

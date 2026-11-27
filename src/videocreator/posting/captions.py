@@ -79,8 +79,43 @@ def build_publish_caption(
             if sub_id:
                 link_line = f"🔗 Link ở bio — mã {sub_id}"
 
-    # Reserved slot between link line and hashtags for public disclosure labels (WP-2.7).
+    # Public ad/affiliate & AI-generated disclosure labels between link line and hashtags (WP-2.7, D25).
+    from videocreator.tracking.disclosure import disclosure_for_video
+
+    disc = disclosure_for_video(paths, video_row)
+    disc_cfg = settings.disclosure
+    text_label_plats = {
+        str(p).strip().lower()
+        for p in disc_cfg.text_label_platforms
+        if str(p).strip()
+    }
+
     disclosure_line = ""
+    if plat in text_label_plats:
+        label_parts: list[str] = []
+        if disc["is_ad"]:
+            label_parts.append("Quảng cáo")
+        if disc["uses_ai"]:
+            label_parts.append("Có nội dung AI")
+        disclosure_line = " · ".join(label_parts)
+    else:
+        req_tags: list[str] = []
+        if disc["is_ad"] and str(disc_cfg.ad_hashtag or "").strip():
+            req_tags.append(str(disc_cfg.ad_hashtag).strip())
+        if disc["is_affiliate"] and str(disc_cfg.affiliate_hashtag or "").strip():
+            req_tags.append(str(disc_cfg.affiliate_hashtag).strip())
+        if disc["uses_ai"] and str(disc_cfg.ai_hashtag or "").strip():
+            req_tags.append(str(disc_cfg.ai_hashtag).strip())
+
+        if req_tags:
+            merged_tags = list(tags)
+            seen_lower = {t.lower() for t in merged_tags}
+            for rt in req_tags:
+                clean_rt = rt if rt.startswith("#") else f"#{rt}"
+                if clean_rt.lower() not in seen_lower:
+                    merged_tags.append(clean_rt)
+                    seen_lower.add(clean_rt.lower())
+            tags = merged_tags
 
     tail_blocks: list[str] = []
     if link_line:

@@ -391,7 +391,7 @@ def test_publish_due_posts_platform_captions_threads_truncation_bio_code_and_gro
     tt_no_bio_cap = tt_poster.published[0][1]
     assert "http" not in tt_no_bio_cap
     assert "Link ở bio" not in tt_no_bio_cap
-    assert tt_no_bio_cap == "Mặc đi nắng cực mát luôn mọi người ơi!\n\n#tiktokfashion"
+    assert tt_no_bio_cap == "Mặc đi nắng cực mát luôn mọi người ơi!\n\n#tiktokfashion #quangcao #affiliate"
 
     # Threads promo post <= 500 chars, truncated body with `…`, tracked link and hashtag intact!
     th_cap = th_poster.published[0][1]
@@ -440,4 +440,4 @@ def test_publish_due_posts_platform_captions_threads_truncation_bio_code_and_gro
     tt_with_bio_cap = tt_poster.published[0][1]
     assert "http" not in tt_with_bio_cap
     assert f"🔗 Link ở bio — mã vc{ws_id}p{pids_b2[0]}" in tt_with_bio_cap
-    assert tt_with_bio_cap.endswith("#tiktokfashion")
+    assert tt_with_bio_cap.endswith("#tiktokfashion #quangcao #affiliate")

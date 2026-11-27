@@ -108,26 +108,26 @@ CREATE TABLE IF NOT EXISTS format_stats (
 - API `GET /api/v1/formats` trả thêm `stats` + UI tab `"Format"` (`/trends`) hiển thị cột `"Bài (72h)"` và `"Điểm"`.
 - Test: `tests/test_p2_format_stats.py`.
 
-## WP-2.6 Ba mức tự động
+## WP-2.6 Mức tự động 2 ✅
 
-- `campaigns.autonomy_level`:
-  1. Mọi video chờ duyệt (hiện tại).
-  2. Tự duyệt + lên lịch khi `hard_gates` rỗng **và** `quality_score ≥ ngưỡng`; còn lại chờ duyệt.
-  3. Tự động hoàn toàn trong `daily_post_cap`; người dùng chỉ nhận digest.
-- Chặn nâng mức: chỉ cho lên mức 2 khi **10 video gần nhất của campaign được duyệt không sửa** (đếm từ `videos.status` + `reject_reason`); UI hiển thị "Đủ điều kiện nâng mức".
-- Nối vào `approvals.try_autopilot_approve` (đọc mức từ campaign của video thay vì chỉ `workspaces.approval_mode`).
-- Test: mức 2 không tự duyệt video có `hard_gates`; nâng mức bị từ chối khi chưa đủ 10 lần duyệt.
+- `campaigns.autonomy_level` (theo D20–D23; mức 3 chuyển sang P3):
+  1. Mọi video chờ duyệt (mặc định khi tạo campaign mới).
+  2. Tự duyệt (`approved_by = "campaign_autopilot"`) + lên lịch tự động khi đạt đủ tất cả cổng D22: `evaluate_hard_gates` rỗng, `validate_video_policy_for_approval` rỗng, `qc_json.passed is True`, `quality_score ≥ min_score`, preflight của mọi tài khoản đích sạch, và số video `campaign_autopilot` trong ngày của workspace nhỏ hơn `channel_profiles.daily_post_cap`; thiếu một điều kiện thì giữ `pending_approval`.
+- Chặn nâng mức (`campaigns/crud.py::autonomy_eligibility`): chỉ cho `PATCH autonomy_level=2` khi **10 video đã có quyết định gần nhất** của campaign (bỏ qua `superseded`) đều được duyệt không bị từ chối và không có `audit_log` chỉnh sửa (`video.plan_updated`, `video.caption_updated`, `video.updated`, `video.restyled`). Hạ về mức 1 luôn được; `autonomy_level=3` trả `400` `"Mức 3 có ở bản sau."`.
+- Nối vào `approvals.try_autopilot_approve` (mức của campaign thắng `workspaces.approval_mode` theo D21; video không thuộc campaign giữ nguyên logic cũ), thêm bộ chọn mức 1/2 trên header `/campaigns/[id]`, và thêm dòng `"Tự duyệt hôm nay: <n>/<daily_post_cap>"` trong `campaigns/digest.py`.
+- Test: `tests/test_p2_autonomy.py`.
 
-## WP-2.7 Nhãn quảng cáo & nội dung AI
+## WP-2.7 Nhãn quảng cáo & nội dung AI ✅
 
-- Tự thêm hashtag công khai theo cấu hình từng nền tảng cho nội dung `promo`/affiliate và video có cảnh Muse/AI (`assets.meta_json.source = "muse"` hoặc `studio_backdrop`).
-- Cờ nhãn AI qua API của nền tảng: **chỉ code sau khi kiểm chứng tài liệu API hiện hành** của từng poster (`posting/youtube.py`, `tiktok.py`, `facebook.py`, `instagram.py`, `threads.py`); ghi kết quả kiểm chứng vào `reports/platform-ai-labels.md`.
-- Test: caption có hashtag đúng khi có cảnh AI; không thêm khi video 100% footage và không phải promo.
+- `config.py::DisclosureConfig` (`Settings.disclosure`): `ad_hashtag = "#quangcao"`, `affiliate_hashtag = "#affiliate"`, `ai_hashtag = "#AIgenerated"`, `text_label_platforms = ["threads"]`.
+- `src/videocreator/tracking/disclosure.py`: `video_uses_ai_visuals` nhận diện cảnh AI theo D24 (`assets.meta_json.source == "muse"`, tag `ai_broll`, hoặc `plan_json.ai_generated_product is True`; **không** tính `studio_backdrop`, `text_card`) và `disclosure_for_video` theo D3, D25.
+- `posting/captions.py::build_publish_caption`: chèn nhãn công khai theo D25 (dòng chữ `"Quảng cáo · Có nội dung AI"` cho nền tảng trong `text_label_platforms`; gộp hashtag nhãn không trùng hoa/thường cho nền tảng còn lại) và giữ nguyên dòng link + nhãn khi cắt theo `max_caption_chars` (D7).
+- Báo cáo đối chiếu tài liệu API chính thức của cả 5 poster (`youtube.py`, `tiktok.py`, `facebook.py`, `instagram.py`, `threads.py`) theo D26 (chưa sửa code poster ở P2): [reports/platform-ai-labels.md](reports/platform-ai-labels.md).
+- Test: `tests/test_p2_disclosure.py`.
 
-## WP-2.8 Biến thể hook tự động
+## WP-2.8 Biến thể hook tự động (chuyển sang P3 theo D27)
 
-- Item promo ở mức tự động ≥ 2: sau khi kịch bản đạt, tạo 2–3 biến thể hook bằng `pipeline/batch_studio.py` (đã có), chấm điểm, **chỉ đăng 1 biến thể trên mỗi kênh**; biến thể còn lại có thể dùng cho kênh khác cùng ngách ở P3 (không đăng trùng trên cùng kênh).
-- Test: 3 biến thể được tạo, đúng 1 được lên lịch cho kênh.
+- Chuyển sang Phase P3 theo quyết định **D27** trong [HANDOFF_P2_FOR_GEMINI.md](HANDOFF_P2_FOR_GEMINI.md): chỉ tự động chọn biến thể hook bằng điểm AI sau khi thang điểm AI được hiệu chỉnh ổn định từ dữ liệu duyệt thực tế của P2.
 
 ---
 
