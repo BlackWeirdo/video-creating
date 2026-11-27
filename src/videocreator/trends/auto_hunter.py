@@ -104,9 +104,10 @@ def _ensure_config_row(db_file: Path, workspace_id: int) -> None:
         )
 
 
-def update_auto_hunter_config(
-    db_file: Path,
+def upsert_auto_hunter_config_in_tx(
+    conn: Any,
     workspace_id: int,
+    cur: dict[str, Any],
     *,
     enabled: bool | None = None,
     interval_hours: int | None = None,
@@ -117,9 +118,9 @@ def update_auto_hunter_config(
     hot_filter_mode: str | None = None,
     notify_telegram: bool | None = None,
     actor: str = "api",
-) -> dict[str, Any]:
+) -> None:
+    """Validates and upserts `trend_auto_configs` inside a caller-owned write transaction."""
     ws_id = max(1, int(workspace_id or 1))
-    cur = get_auto_hunter_config(db_file, ws_id)
 
     next_enabled = cur["enabled"] if enabled is None else bool(enabled)
     next_interval = cur["interval_hours"] if interval_hours is None else int(interval_hours)
@@ -155,49 +156,81 @@ def update_auto_hunter_config(
     next_tg = cur["notify_telegram"] if notify_telegram is None else bool(notify_telegram)
     now_iso = utc_now().strftime(UTC_ISO_FORMAT)
 
-    with get_conn(db_file) as conn:
-        conn.execute(
-            """
-            INSERT INTO trend_auto_configs (
-                workspace_id, enabled, interval_hours, daily_auto_scan_cap,
-                quota_reserve_pct, min_views, min_outlier_mult, hot_filter_mode,
-                notify_telegram, updated_at
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(workspace_id) DO UPDATE SET
-                enabled = excluded.enabled,
-                interval_hours = excluded.interval_hours,
-                daily_auto_scan_cap = excluded.daily_auto_scan_cap,
-                quota_reserve_pct = excluded.quota_reserve_pct,
-                min_views = excluded.min_views,
-                min_outlier_mult = excluded.min_outlier_mult,
-                hot_filter_mode = excluded.hot_filter_mode,
-                notify_telegram = excluded.notify_telegram,
-                updated_at = excluded.updated_at
-            """,
-            (
-                ws_id,
-                1 if next_enabled else 0,
-                next_interval,
-                next_cap,
-                next_reserve,
-                next_views,
-                next_outlier,
-                next_mode,
-                1 if next_tg else 0,
-                now_iso,
-            ),
+    conn.execute(
+        """
+        INSERT INTO trend_auto_configs (
+            workspace_id, enabled, interval_hours, daily_auto_scan_cap,
+            quota_reserve_pct, min_views, min_outlier_mult, hot_filter_mode,
+            notify_telegram, updated_at
         )
-        record_audit(
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(workspace_id) DO UPDATE SET
+            enabled = excluded.enabled,
+            interval_hours = excluded.interval_hours,
+            daily_auto_scan_cap = excluded.daily_auto_scan_cap,
+            quota_reserve_pct = excluded.quota_reserve_pct,
+            min_views = excluded.min_views,
+            min_outlier_mult = excluded.min_outlier_mult,
+            hot_filter_mode = excluded.hot_filter_mode,
+            notify_telegram = excluded.notify_telegram,
+            updated_at = excluded.updated_at
+        """,
+        (
+            ws_id,
+            1 if next_enabled else 0,
+            next_interval,
+            next_cap,
+            next_reserve,
+            next_views,
+            next_outlier,
+            next_mode,
+            1 if next_tg else 0,
+            now_iso,
+        ),
+    )
+    record_audit(
+        conn,
+        actor=actor,
+        action="trends.auto_hunter_updated",
+        object_type="workspace",
+        object_id=ws_id,
+        detail=(
+            f"enabled={next_enabled}, interval={next_interval}h, cap={next_cap}/d, "
+            f"min_views={next_views}, min_outlier={next_outlier}, mode={next_mode}"
+        ),
+    )
+
+
+def update_auto_hunter_config(
+    db_file: Path,
+    workspace_id: int,
+    *,
+    enabled: bool | None = None,
+    interval_hours: int | None = None,
+    daily_auto_scan_cap: int | None = None,
+    quota_reserve_pct: int | None = None,
+    min_views: int | None = None,
+    min_outlier_mult: float | None = None,
+    hot_filter_mode: str | None = None,
+    notify_telegram: bool | None = None,
+    actor: str = "api",
+) -> dict[str, Any]:
+    ws_id = max(1, int(workspace_id or 1))
+    cur = get_auto_hunter_config(db_file, ws_id)
+    with get_conn(db_file) as conn:
+        upsert_auto_hunter_config_in_tx(
             conn,
+            ws_id,
+            cur,
+            enabled=enabled,
+            interval_hours=interval_hours,
+            daily_auto_scan_cap=daily_auto_scan_cap,
+            quota_reserve_pct=quota_reserve_pct,
+            min_views=min_views,
+            min_outlier_mult=min_outlier_mult,
+            hot_filter_mode=hot_filter_mode,
+            notify_telegram=notify_telegram,
             actor=actor,
-            action="trends.auto_hunter_updated",
-            object_type="workspace",
-            object_id=ws_id,
-            detail=(
-                f"enabled={next_enabled}, interval={next_interval}h, cap={next_cap}/d, "
-                f"min_views={next_views}, min_outlier={next_outlier}, mode={next_mode}"
-            ),
         )
     return get_auto_hunter_config(db_file, ws_id)
 

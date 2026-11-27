@@ -1,14 +1,28 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { ArrowRightCircle, CheckCircle2, Loader2, Radio, Save } from "lucide-react";
+import {
+  ArrowRightCircle,
+  CheckCircle2,
+  Loader2,
+  Radio,
+  Save,
+  Sparkles,
+} from "lucide-react";
 import { toast } from "sonner";
 import { apiFetch, useWorkspace } from "@/lib/api";
 import { useApiQuery } from "@/hooks/useApiQuery";
+import type { Offer } from "@/app/offers/types";
 import { Card, SectionHeading } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { FieldLabel, TextareaBox, TextInput } from "@/components/ui/form-controls";
+import {
+  FieldLabel,
+  SelectBox,
+  TextareaBox,
+  TextInput,
+} from "@/components/ui/form-controls";
+import { ModalDialog } from "@/components/ui/overlays";
 
 export type ChannelStage = "launch" | "growth" | "monetize";
 
@@ -35,6 +49,25 @@ export interface ChannelProfileData {
   stage_rules: Partial<Record<ChannelStage, { min_posts?: number }>>;
   daily_post_cap: number;
   updated_at: string;
+}
+
+interface BootstrapWatchItem {
+  source: string;
+  kind: string;
+  value: string;
+}
+
+interface ChannelBootstrapDraft {
+  workspace_id: number;
+  niche: string;
+  offer_id: number | null;
+  ready_sources: string[];
+  watch_items: BootstrapWatchItem[];
+  hot_thresholds: {
+    min_views: number;
+    min_outlier_mult: number;
+  };
+  persona: ChannelPersona;
 }
 
 const STAGE_OPTIONS: Array<{
@@ -77,7 +110,7 @@ interface ChannelProfileTabProps {
 }
 
 export function ChannelProfileTab({ onMessage, onError }: ChannelProfileTabProps) {
-  const { activeWorkspaceId, activeWorkspace } = useWorkspace();
+  const { activeWorkspaceId, activeWorkspace, refreshWorkspaces } = useWorkspace();
 
   const [stage, setStage] = useState<ChannelStage>("launch");
   const [stageSuggestion, setStageSuggestion] = useState<"" | ChannelStage>("");
@@ -92,6 +125,15 @@ export function ChannelProfileTab({ onMessage, onError }: ChannelProfileTabProps
   const [monetizeMinPosts, setMonetizeMinPosts] = useState("");
   const [saving, setSaving] = useState(false);
   const [confirming, setConfirming] = useState(false);
+
+  // WP-1.4 AI Channel Bootstrap modal state
+  const [bootstrapOpen, setBootstrapOpen] = useState(false);
+  const [bootstrapNiche, setBootstrapNiche] = useState("");
+  const [bootstrapOfferId, setBootstrapOfferId] = useState("");
+  const [bootstrapGenerating, setBootstrapGenerating] = useState(false);
+  const [bootstrapApplying, setBootstrapApplying] = useState(false);
+  const [bootstrapDraft, setBootstrapDraft] = useState<ChannelBootstrapDraft | null>(null);
+  const [tickedIndices, setTickedIndices] = useState<Record<number, boolean>>({});
 
   const hydrateFromProfile = (p: ChannelProfileData) => {
     setStage(p.stage || "launch");
@@ -126,9 +168,106 @@ export function ChannelProfileTab({ onMessage, onError }: ChannelProfileTabProps
     { fallbackError: "Không thể tải hồ sơ kênh" }
   );
 
+  const { data: workspaceOffers } = useApiQuery<Offer[]>(
+    async (signal) => {
+      const res = await apiFetch<{ offers: Offer[] }>(
+        `/api/v1/offers?workspace_id=${activeWorkspaceId}`,
+        { signal }
+      );
+      return res.offers || [];
+    },
+    [activeWorkspaceId],
+    { fallbackError: "Không thể tải danh sách Offer của kênh" }
+  );
+
   useEffect(() => {
     onMessage("");
   }, [activeWorkspaceId, onMessage]);
+
+  const openBootstrapModal = () => {
+    const initialNiche =
+      activeWorkspace?.niche && activeWorkspace.niche !== "general"
+        ? activeWorkspace.niche
+        : "";
+    setBootstrapNiche(initialNiche);
+    setBootstrapOfferId("");
+    setBootstrapDraft(null);
+    setTickedIndices({});
+    setBootstrapOpen(true);
+  };
+
+  const handleGenerateBootstrap = async () => {
+    onError("");
+    if (!bootstrapNiche.trim()) {
+      const m = "Vui lòng nhập ngách nội dung của kênh trước khi tạo bản nháp.";
+      onError(m);
+      toast.error(m);
+      return;
+    }
+    setBootstrapGenerating(true);
+    try {
+      const res = await apiFetch<{ draft: ChannelBootstrapDraft }>(
+        `/api/v1/workspaces/${activeWorkspaceId}/bootstrap`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            niche: bootstrapNiche.trim(),
+            offer_id: bootstrapOfferId ? Number(bootstrapOfferId) : null,
+          }),
+        }
+      );
+      const draft = res.draft;
+      setBootstrapDraft(draft);
+      const initialTicks: Record<number, boolean> = {};
+      (draft.watch_items || []).forEach((_, idx) => {
+        initialTicks[idx] = true;
+      });
+      setTickedIndices(initialTicks);
+      toast.success("Đã sinh bản nháp khởi tạo kênh. Hãy tick chọn các mục muốn áp dụng.");
+    } catch (err) {
+      const m = err instanceof Error ? err.message : "Không thể sinh nháp khởi tạo kênh";
+      onError(m);
+      toast.error(m);
+    } finally {
+      setBootstrapGenerating(false);
+    }
+  };
+
+  const handleApplyBootstrap = async () => {
+    if (!bootstrapDraft) return;
+    onError("");
+    setBootstrapApplying(true);
+    try {
+      const selected = (bootstrapDraft.watch_items || []).filter(
+        (_, idx) => Boolean(tickedIndices[idx])
+      );
+      const res = await apiFetch<{
+        profile: ChannelProfileData;
+        watch_items_applied: number;
+      }>(`/api/v1/workspaces/${activeWorkspaceId}/bootstrap/apply`, {
+        method: "POST",
+        body: JSON.stringify({
+          draft: bootstrapDraft,
+          selected_watch_items: selected,
+        }),
+      });
+      if (res.profile) {
+        hydrateFromProfile(res.profile);
+      }
+      await refreshWorkspaces();
+      await reload();
+      setBootstrapOpen(false);
+      const msgText = `Đã khởi tạo kênh với ${res.watch_items_applied} mục theo dõi xu hướng, ngưỡng Hot và Persona mới.`;
+      onMessage(msgText);
+      toast.success(msgText);
+    } catch (err) {
+      const m = err instanceof Error ? err.message : "Không thể áp dụng nháp khởi tạo kênh";
+      onError(m);
+      toast.error(m);
+    } finally {
+      setBootstrapApplying(false);
+    }
+  };
 
   const currentStageMix = goalMix[stage] || DEFAULT_GOAL_MIX[stage];
 
@@ -251,230 +390,410 @@ export function ChannelProfileTab({ onMessage, onError }: ChannelProfileTabProps
   };
 
   return (
-    <form onSubmit={handleSave} className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[11px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-2.5 text-[13px]">
-        <div className="flex items-center gap-2">
-          <Radio className="w-4 h-4 text-[var(--c-icon)]" />
-          <span className="text-[var(--text-secondary)]">Đang cấu hình kênh:</span>
-          <strong className="text-[var(--text-primary)]">
-            {activeWorkspace?.name || `Workspace #${activeWorkspaceId}`}
-          </strong>
-          {activeWorkspace?.niche && activeWorkspace.niche !== "general" && (
-            <Badge tone="cluster">Ngách: {activeWorkspace.niche}</Badge>
+    <>
+      <form onSubmit={handleSave} className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[11px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-2.5 text-[13px]">
+          <div className="flex flex-wrap items-center gap-2">
+            <Radio className="w-4 h-4 text-[var(--c-icon)]" />
+            <span className="text-[var(--text-secondary)]">Đang cấu hình kênh:</span>
+            <strong className="text-[var(--text-primary)]">
+              {activeWorkspace?.name || `Workspace #${activeWorkspaceId}`}
+            </strong>
+            {activeWorkspace?.niche && activeWorkspace.niche !== "general" && (
+              <Badge tone="cluster">Ngách: {activeWorkspace.niche}</Badge>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={openBootstrapModal}
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[var(--c-icon)]" /> Khởi tạo kênh bằng AI
+            </Button>
+            <Badge tone="emerald">{STAGE_LABELS[stage]}</Badge>
+          </div>
+        </div>
+
+        {stageSuggestion && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-[11px] border border-[var(--st-amber-bd)] bg-[var(--st-amber-bg)] px-4 py-3 text-[13px] text-[var(--st-amber-tx)]"
+          >
+            <div className="flex items-center gap-2">
+              <ArrowRightCircle className="w-4 h-4 shrink-0" />
+              <span>
+                <strong>
+                  Đề xuất chuyển sang giai đoạn {STAGE_LABELS[stageSuggestion]}
+                </strong>{" "}
+                — kênh đã đạt ngưỡng bài đăng đã xuất bản theo quy tắc chuyển giai đoạn.
+              </span>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              disabled={confirming}
+              onClick={() => void handleConfirmStage()}
+            >
+              {confirming ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" /> Đang xác nhận...
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="w-3.5 h-3.5" /> Xác nhận chuyển giai đoạn
+                </>
+              )}
+            </Button>
+          </div>
+        )}
+
+        <Card tinted className="space-y-4">
+          <SectionHeading>
+            <Radio className="w-4 h-4 text-[var(--c-icon)]" /> Giai đoạn kênh &amp; Tỷ lệ nội dung
+          </SectionHeading>
+
+          <div className="grid md:grid-cols-3 gap-3">
+            {STAGE_OPTIONS.map((opt) => {
+              const active = stage === opt.value;
+              const mix = goalMix[opt.value] || DEFAULT_GOAL_MIX[opt.value];
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setStage(opt.value)}
+                  className={`text-left rounded-[11px] border p-3.5 transition-colors cursor-pointer ${
+                    active
+                      ? "border-[var(--c-bd)] bg-[var(--c-soft)]"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[var(--border-strong)]"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[13.5px] font-bold text-[var(--text-primary)]">
+                      {opt.label}
+                    </span>
+                    <Badge tone={active ? "emerald" : "neutral"} className="tabular-nums">
+                      {mix.growth}/{mix.promo}
+                    </Badge>
+                  </div>
+                  <p className="mt-1.5 text-[12px] text-[var(--text-secondary)] leading-relaxed">
+                    {opt.hint}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="grid md:grid-cols-3 gap-3.5 pt-1">
+            <div>
+              <FieldLabel htmlFor="ch-growth-pct">
+                Tỷ lệ Growth của {STAGE_LABELS[stage]} (%)
+              </FieldLabel>
+              <TextInput
+                id="ch-growth-pct"
+                type="number"
+                min={0}
+                max={100}
+                value={currentStageMix.growth}
+                onChange={(e) => handleCurrentGrowthChange(e.target.value)}
+              />
+            </div>
+            <div>
+              <FieldLabel htmlFor="ch-promo-pct">
+                Tỷ lệ Promo của {STAGE_LABELS[stage]} (%)
+              </FieldLabel>
+              <TextInput
+                id="ch-promo-pct"
+                type="number"
+                min={0}
+                max={100}
+                value={currentStageMix.promo}
+                onChange={(e) => handleCurrentPromoChange(e.target.value)}
+              />
+            </div>
+            <div>
+              <FieldLabel htmlFor="ch-daily-cap">Giới hạn đăng mỗi ngày (1–20)</FieldLabel>
+              <TextInput
+                id="ch-daily-cap"
+                type="number"
+                min={1}
+                max={20}
+                value={dailyPostCap}
+                onChange={(e) => setDailyPostCap(Number(e.target.value) || 1)}
+              />
+            </div>
+          </div>
+
+          <div className="grid md:grid-cols-2 gap-3.5 pt-1">
+            <div>
+              <FieldLabel htmlFor="ch-rule-growth">
+                Đề xuất lên Tăng trưởng khi đạt số bài đã đăng (tùy chọn)
+              </FieldLabel>
+              <TextInput
+                id="ch-rule-growth"
+                type="number"
+                min={1}
+                value={growthMinPosts}
+                onChange={(e) => setGrowthMinPosts(e.target.value)}
+                placeholder="VD: 30"
+              />
+            </div>
+            <div>
+              <FieldLabel htmlFor="ch-rule-monetize">
+                Đề xuất lên Chuyển đổi khi đạt số bài đã đăng (tùy chọn)
+              </FieldLabel>
+              <TextInput
+                id="ch-rule-monetize"
+                type="number"
+                min={1}
+                value={monetizeMinPosts}
+                onChange={(e) => setMonetizeMinPosts(e.target.value)}
+                placeholder="VD: 100"
+              />
+            </div>
+          </div>
+        </Card>
+
+        <Card className="space-y-4">
+          <SectionHeading>Bản sắc &amp; Persona của kênh</SectionHeading>
+
+          <div className="grid md:grid-cols-3 gap-3.5">
+            <div>
+              <FieldLabel htmlFor="ch-voice">Giọng điệu thương hiệu (voice)</FieldLabel>
+              <TextInput
+                id="ch-voice"
+                value={voice}
+                onChange={(e) => setVoice(e.target.value)}
+                placeholder="VD: Thân thiện, súc tích, chuyên gia thực chiến"
+              />
+            </div>
+            <div>
+              <FieldLabel htmlFor="ch-audience">Khán giả mục tiêu (audience)</FieldLabel>
+              <TextInput
+                id="ch-audience"
+                value={audience}
+                onChange={(e) => setAudience(e.target.value)}
+                placeholder="VD: Nữ văn phòng 22–35 tuổi yêu thích chăm sóc da"
+              />
+            </div>
+            <div>
+              <FieldLabel htmlFor="ch-visual">Phong cách hình ảnh (visual_style)</FieldLabel>
+              <TextInput
+                id="ch-visual"
+                value={visualStyle}
+                onChange={(e) => setVisualStyle(e.target.value)}
+                placeholder="VD: Ánh sáng tự nhiên ấm, cận cảnh chi tiết thật"
+              />
+            </div>
+          </div>
+
+          <div className="grid md:grid-cols-2 gap-3.5">
+            <div>
+              <FieldLabel htmlFor="ch-do">Nguyên tắc nên làm (mỗi dòng 1 ý)</FieldLabel>
+              <TextareaBox
+                id="ch-do"
+                rows={3}
+                value={doLines}
+                onChange={(e) => setDoLines(e.target.value)}
+                placeholder={"Mở đầu bằng tình huống thực tế trong 2 giây đầu\nDùng từ ngữ đời thường dễ hiểu"}
+              />
+            </div>
+            <div>
+              <FieldLabel htmlFor="ch-dont">Điều cấm / tránh làm (mỗi dòng 1 ý)</FieldLabel>
+              <TextareaBox
+                id="ch-dont"
+                rows={3}
+                value={dontLines}
+                onChange={(e) => setDontLines(e.target.value)}
+                placeholder={"Không hứa hẹn công dụng thần tốc\nKhông mở đầu bằng câu chào dài dòng"}
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end pt-1">
+            <Button type="submit" disabled={saving || loading}>
+              {saving ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" /> Đang lưu hồ sơ...
+                </>
+              ) : (
+                <>
+                  <Save className="w-4 h-4" /> Lưu Hồ Sơ Kênh
+                </>
+              )}
+            </Button>
+          </div>
+        </Card>
+      </form>
+
+      <ModalDialog
+        open={bootstrapOpen}
+        onOpenChange={setBootstrapOpen}
+        title="Khởi tạo kênh bằng AI"
+        description="AI sẽ đề xuất từ khóa/hashtag theo đúng các nguồn xu hướng đang Sẵn sàng (ready), ngưỡng lọc video Hot và Persona mẫu để bạn duyệt chọn trước khi lưu."
+      >
+        <div className="space-y-4 max-h-[72vh] overflow-y-auto pr-1">
+          <div className="grid md:grid-cols-2 gap-3">
+            <div>
+              <FieldLabel htmlFor="bs-niche">Ngách nội dung của kênh *</FieldLabel>
+              <TextInput
+                id="bs-niche"
+                value={bootstrapNiche}
+                onChange={(e) => setBootstrapNiche(e.target.value)}
+                placeholder="VD: Chăm sóc da dầu mụn, Đồ gia dụng thông minh..."
+              />
+            </div>
+            <div>
+              <FieldLabel htmlFor="bs-offer">Gắn kèm Offer (tùy chọn)</FieldLabel>
+              <SelectBox
+                id="bs-offer"
+                value={bootstrapOfferId}
+                onChange={(e) => setBootstrapOfferId(e.target.value)}
+              >
+                <option value="">Chỉ khởi tạo theo ngách chung</option>
+                {(workspaceOffers || []).map((o) => (
+                  <option key={o.id} value={String(o.id)}>
+                    {o.name} ({o.kind === "affiliate" ? "Affiliate" : "Own"})
+                  </option>
+                ))}
+              </SelectBox>
+            </div>
+          </div>
+
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              size="sm"
+              disabled={bootstrapGenerating || bootstrapApplying}
+              onClick={() => void handleGenerateBootstrap()}
+            >
+              {bootstrapGenerating ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" /> Đang sinh bản nháp...
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-3.5 h-3.5" />{" "}
+                  {bootstrapDraft ? "Sinh lại bản nháp" : "Sinh bản nháp bằng AI"}
+                </>
+              )}
+            </Button>
+          </div>
+
+          {bootstrapDraft && (
+            <div className="space-y-3.5 border-t border-[var(--border-subtle)] pt-3.5">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[13px] font-bold text-[var(--text-primary)]">
+                    Mục theo dõi xu hướng đề xuất ({bootstrapDraft.watch_items.length})
+                  </span>
+                  {bootstrapDraft.watch_items.length > 0 && (
+                    <button
+                      type="button"
+                      className="text-[12px] text-[var(--c-icon)] hover:underline cursor-pointer"
+                      onClick={() => {
+                        const allSelected = bootstrapDraft.watch_items.every(
+                          (_, idx) => Boolean(tickedIndices[idx])
+                        );
+                        const next: Record<number, boolean> = {};
+                        bootstrapDraft.watch_items.forEach((_, idx) => {
+                          next[idx] = !allSelected;
+                        });
+                        setTickedIndices(next);
+                      }}
+                    >
+                      Đảo chọn tất cả
+                    </button>
+                  )}
+                </div>
+
+                {bootstrapDraft.watch_items.length === 0 ? (
+                  <p className="text-[12px] text-[var(--st-amber-tx)] rounded-[9px] border border-[var(--st-amber-bd)] bg-[var(--st-amber-bg)] px-3 py-2">
+                    Hiện chưa có nguồn xu hướng nào ở trạng thái Sẵn sàng (ready). Bạn vẫn có thể áp dụng Ngách, ngưỡng Hot và Persona ngay bây giờ, sau đó thêm khóa YouTube / Apify ở thẻ Kho Khóa API.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {bootstrapDraft.watch_items.map((item, idx) => (
+                      <label
+                        key={`${item.source}-${item.kind}-${item.value}-${idx}`}
+                        className="flex items-center gap-2.5 rounded-[9px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-[12.5px] cursor-pointer"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={Boolean(tickedIndices[idx])}
+                          onChange={(e) =>
+                            setTickedIndices((prev) => ({
+                              ...prev,
+                              [idx]: e.target.checked,
+                            }))
+                          }
+                        />
+                        <Badge tone="cluster">
+                          {item.source} • {item.kind}
+                        </Badge>
+                        <span className="font-medium text-[var(--text-primary)]">
+                          {item.value}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-[9px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-[12.5px] space-y-1">
+                <div className="font-semibold text-[var(--text-primary)]">
+                  Ngưỡng lọc video Hot &amp; Persona dự kiến:
+                </div>
+                <div className="text-[var(--text-secondary)]">
+                  Lượt xem tối thiểu:{" "}
+                  <strong>
+                    {bootstrapDraft.hot_thresholds.min_views.toLocaleString("vi-VN")}
+                  </strong>{" "}
+                  • Outlier:{" "}
+                  <strong>{bootstrapDraft.hot_thresholds.min_outlier_mult}x</strong>
+                </div>
+                {bootstrapDraft.persona.voice && (
+                  <div className="text-[var(--text-secondary)]">
+                    Giọng điệu: {bootstrapDraft.persona.voice}
+                  </div>
+                )}
+                {bootstrapDraft.persona.audience && (
+                  <div className="text-[var(--text-secondary)]">
+                    Khán giả: {bootstrapDraft.persona.audience}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-1">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={bootstrapApplying}
+                  onClick={() => setBootstrapOpen(false)}
+                >
+                  Đóng
+                </Button>
+                <Button
+                  type="button"
+                  disabled={bootstrapApplying}
+                  onClick={() => void handleApplyBootstrap()}
+                >
+                  {bootstrapApplying ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" /> Đang áp dụng...
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Áp dụng cho kênh
+                    </>
+                  )}
+                </Button>
+              </div>
+            </div>
           )}
         </div>
-        <Badge tone="emerald">{STAGE_LABELS[stage]}</Badge>
-      </div>
-
-      {stageSuggestion && (
-        <div
-          role="status"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-[11px] border border-[var(--st-amber-bd)] bg-[var(--st-amber-bg)] px-4 py-3 text-[13px] text-[var(--st-amber-tx)]"
-        >
-          <div className="flex items-center gap-2">
-            <ArrowRightCircle className="w-4 h-4 shrink-0" />
-            <span>
-              <strong>
-                Đề xuất chuyển sang giai đoạn {STAGE_LABELS[stageSuggestion]}
-              </strong>{" "}
-              — kênh đã đạt ngưỡng bài đăng đã xuất bản theo quy tắc chuyển giai đoạn.
-            </span>
-          </div>
-          <Button
-            type="button"
-            size="sm"
-            disabled={confirming}
-            onClick={() => void handleConfirmStage()}
-          >
-            {confirming ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" /> Đang xác nhận...
-              </>
-            ) : (
-              <>
-                <CheckCircle2 className="w-3.5 h-3.5" /> Xác nhận chuyển giai đoạn
-              </>
-            )}
-          </Button>
-        </div>
-      )}
-
-      <Card tinted className="space-y-4">
-        <SectionHeading>
-          <Radio className="w-4 h-4 text-[var(--c-icon)]" /> Giai đoạn kênh &amp; Tỷ lệ nội dung
-        </SectionHeading>
-
-        <div className="grid md:grid-cols-3 gap-3">
-          {STAGE_OPTIONS.map((opt) => {
-            const active = stage === opt.value;
-            const mix = goalMix[opt.value] || DEFAULT_GOAL_MIX[opt.value];
-            return (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => setStage(opt.value)}
-                className={`text-left rounded-[11px] border p-3.5 transition-colors cursor-pointer ${
-                  active
-                    ? "border-[var(--c-bd)] bg-[var(--c-soft)]"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[var(--border-strong)]"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[13.5px] font-bold text-[var(--text-primary)]">
-                    {opt.label}
-                  </span>
-                  <Badge tone={active ? "emerald" : "neutral"} className="tabular-nums">
-                    {mix.growth}/{mix.promo}
-                  </Badge>
-                </div>
-                <p className="mt-1.5 text-[12px] text-[var(--text-secondary)] leading-relaxed">
-                  {opt.hint}
-                </p>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="grid md:grid-cols-3 gap-3.5 pt-1">
-          <div>
-            <FieldLabel htmlFor="ch-growth-pct">
-              Tỷ lệ Growth của {STAGE_LABELS[stage]} (%)
-            </FieldLabel>
-            <TextInput
-              id="ch-growth-pct"
-              type="number"
-              min={0}
-              max={100}
-              value={currentStageMix.growth}
-              onChange={(e) => handleCurrentGrowthChange(e.target.value)}
-            />
-          </div>
-          <div>
-            <FieldLabel htmlFor="ch-promo-pct">
-              Tỷ lệ Promo của {STAGE_LABELS[stage]} (%)
-            </FieldLabel>
-            <TextInput
-              id="ch-promo-pct"
-              type="number"
-              min={0}
-              max={100}
-              value={currentStageMix.promo}
-              onChange={(e) => handleCurrentPromoChange(e.target.value)}
-            />
-          </div>
-          <div>
-            <FieldLabel htmlFor="ch-daily-cap">Giới hạn đăng mỗi ngày (1–20)</FieldLabel>
-            <TextInput
-              id="ch-daily-cap"
-              type="number"
-              min={1}
-              max={20}
-              value={dailyPostCap}
-              onChange={(e) => setDailyPostCap(Number(e.target.value) || 1)}
-            />
-          </div>
-        </div>
-
-        <div className="grid md:grid-cols-2 gap-3.5 pt-1">
-          <div>
-            <FieldLabel htmlFor="ch-rule-growth">
-              Đề xuất lên Tăng trưởng khi đạt số bài đã đăng (tùy chọn)
-            </FieldLabel>
-            <TextInput
-              id="ch-rule-growth"
-              type="number"
-              min={1}
-              value={growthMinPosts}
-              onChange={(e) => setGrowthMinPosts(e.target.value)}
-              placeholder="VD: 30"
-            />
-          </div>
-          <div>
-            <FieldLabel htmlFor="ch-rule-monetize">
-              Đề xuất lên Chuyển đổi khi đạt số bài đã đăng (tùy chọn)
-            </FieldLabel>
-            <TextInput
-              id="ch-rule-monetize"
-              type="number"
-              min={1}
-              value={monetizeMinPosts}
-              onChange={(e) => setMonetizeMinPosts(e.target.value)}
-              placeholder="VD: 100"
-            />
-          </div>
-        </div>
-      </Card>
-
-      <Card className="space-y-4">
-        <SectionHeading>Bản sắc &amp; Persona của kênh</SectionHeading>
-
-        <div className="grid md:grid-cols-3 gap-3.5">
-          <div>
-            <FieldLabel htmlFor="ch-voice">Giọng điệu thương hiệu (voice)</FieldLabel>
-            <TextInput
-              id="ch-voice"
-              value={voice}
-              onChange={(e) => setVoice(e.target.value)}
-              placeholder="VD: Thân thiện, súc tích, chuyên gia thực chiến"
-            />
-          </div>
-          <div>
-            <FieldLabel htmlFor="ch-audience">Khán giả mục tiêu (audience)</FieldLabel>
-            <TextInput
-              id="ch-audience"
-              value={audience}
-              onChange={(e) => setAudience(e.target.value)}
-              placeholder="VD: Nữ văn phòng 22–35 tuổi yêu thích chăm sóc da"
-            />
-          </div>
-          <div>
-            <FieldLabel htmlFor="ch-visual">Phong cách hình ảnh (visual_style)</FieldLabel>
-            <TextInput
-              id="ch-visual"
-              value={visualStyle}
-              onChange={(e) => setVisualStyle(e.target.value)}
-              placeholder="VD: Ánh sáng tự nhiên ấm, cận cảnh chi tiết thật"
-            />
-          </div>
-        </div>
-
-        <div className="grid md:grid-cols-2 gap-3.5">
-          <div>
-            <FieldLabel htmlFor="ch-do">Nguyên tắc nên làm (mỗi dòng 1 ý)</FieldLabel>
-            <TextareaBox
-              id="ch-do"
-              rows={3}
-              value={doLines}
-              onChange={(e) => setDoLines(e.target.value)}
-              placeholder={"Mở đầu bằng tình huống thực tế trong 2 giây đầu\nDùng từ ngữ đời thường dễ hiểu"}
-            />
-          </div>
-          <div>
-            <FieldLabel htmlFor="ch-dont">Điều cấm / tránh làm (mỗi dòng 1 ý)</FieldLabel>
-            <TextareaBox
-              id="ch-dont"
-              rows={3}
-              value={dontLines}
-              onChange={(e) => setDontLines(e.target.value)}
-              placeholder={"Không hứa hẹn công dụng thần tốc\nKhông mở đầu bằng câu chào dài dòng"}
-            />
-          </div>
-        </div>
-
-        <div className="flex justify-end pt-1">
-          <Button type="submit" disabled={saving || loading}>
-            {saving ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" /> Đang lưu hồ sơ...
-              </>
-            ) : (
-              <>
-                <Save className="w-4 h-4" /> Lưu Hồ Sơ Kênh
-              </>
-            )}
-          </Button>
-        </div>
-      </Card>
-    </form>
+      </ModalDialog>
+    </>
   );
 }

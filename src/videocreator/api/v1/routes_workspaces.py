@@ -7,7 +7,10 @@ from fastapi import APIRouter, Body, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from videocreator.ai.base import AIError
 from videocreator.channels import (
+    apply_bootstrap,
+    bootstrap_channel,
     confirm_stage_suggestion,
     get_channel_profile,
     update_channel_profile,
@@ -197,4 +200,76 @@ def api_confirm_channel_stage(request: Request, workspace_id: int) -> JSONRespon
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return JSONResponse({"profile": profile})
+
+
+@router.post("/workspaces/{workspace_id}/bootstrap")
+def api_bootstrap_channel(
+    request: Request,
+    workspace_id: int,
+    body: dict[str, Any] = Body(...),
+) -> JSONResponse:
+    paths: AppPaths = request.app.state.paths
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="Body phải là object JSON.")
+    unknown = sorted(str(k) for k in body.keys() if k not in {"niche", "offer_id"})
+    if unknown:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Trường không hợp lệ khi tạo nháp khởi tạo kênh: {', '.join(unknown)}",
+        )
+    raw_offer_id = body.get("offer_id")
+    if raw_offer_id is not None and (
+        isinstance(raw_offer_id, bool) or not isinstance(raw_offer_id, int)
+    ):
+        raise HTTPException(status_code=400, detail="offer_id phải là số nguyên hoặc null.")
+
+    try:
+        draft = bootstrap_channel(
+            paths,
+            workspace_id,
+            niche=str(body.get("niche") or ""),
+            offer_id=raw_offer_id,
+            secrets=request.app.state.secrets,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except AIError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return JSONResponse({"draft": draft})
+
+
+@router.post("/workspaces/{workspace_id}/bootstrap/apply")
+def api_apply_bootstrap_channel(
+    request: Request,
+    workspace_id: int,
+    body: dict[str, Any] = Body(...),
+) -> JSONResponse:
+    paths: AppPaths = request.app.state.paths
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="Body phải là object JSON.")
+    unknown = sorted(
+        str(k) for k in body.keys() if k not in {"draft", "selected_watch_items"}
+    )
+    if unknown:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Trường không hợp lệ khi áp dụng khởi tạo kênh: {', '.join(unknown)}",
+        )
+
+    try:
+        result = apply_bootstrap(
+            paths,
+            workspace_id,
+            body.get("draft"),  # type: ignore[arg-type]
+            selected_watch_items=body.get("selected_watch_items"),
+            actor="api",
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return JSONResponse(result)
+
 

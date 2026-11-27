@@ -786,6 +786,22 @@
   {
     "kind": "http",
     "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/workspaces/{workspace_id}/bootstrap",
+    "module": "videocreator.api.v1.routes_workspaces"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/workspaces/{workspace_id}/bootstrap/apply",
+    "module": "videocreator.api.v1.routes_workspaces"
+  },
+  {
+    "kind": "http",
+    "methods": [
       "GET"
     ],
     "path": "/api/v1/jobs",

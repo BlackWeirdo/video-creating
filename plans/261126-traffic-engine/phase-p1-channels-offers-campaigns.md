@@ -57,21 +57,23 @@ CREATE INDEX idx_offers_workspace ON offers(workspace_id, status);
 - API `/api/v1/offers` (`routes_offers_v1.py`: list/get/create/patch/delete). UI trang `/offers` dùng chung `ProductImagesControl` với `/products`, gắn mục nav ở nhóm "Nguồn & Tài nguyên".
 - Test: `tests/test_p1_offers.py`.
 
-## WP-1.3 Nhập offer từ link
+## WP-1.3 Nhập offer từ link ✅
 
-- `src/videocreator/offers_intake.py::import_offer_from_url(paths, workspace_id, url, kind)`:
-  1. Chặn URL nội bộ (tách hàm kiểm tra an toàn trong `autopilot/sources.py` thành public helper dùng chung, ví dụ `net_safety.is_public_http_url`).
-  2. Tải HTML (`httpx`, timeout 15s, giới hạn 3 MB), đọc `og:*`, JSON-LD `Product` (name, price, image, aggregateRating, description).
-  3. Tải tối đa 8 ảnh vào `media/products/<id>/` (cùng định dạng WP-0.3).
-  4. Vai `writer` sinh `profile_json` + `facts_json` **chỉ từ nội dung trang** (schema pydantic); thông số không có trên trang thì bỏ trống.
-- Thực tế: nhiều trang TMĐT (Shopee, TikTok Shop) render bằng JS nên HTML có thể thiếu dữ liệu → UI luôn có **đường dự phòng**: dán mô tả + tải ảnh thủ công, vẫn chạy bước 4.
-- Test: server HTTP cục bộ phục vụ trang mẫu có JSON-LD (fixture HTML trong `tests/samples/`), kiểm tra facts/ảnh/price; URL `127.0.0.1` bị chặn khi không ở chế độ test (cho phép qua tham số `allow_private_hosts` chỉ dùng trong test).
+- `src/videocreator/net_safety.py::is_public_http_url(url, *, allow_private_hosts=False)`: kiểm tra `http(s)`, phân giải DNS (`socket.getaddrinfo`) và chặn mọi IP private/loopback/link-local/multicast/reserved/unspecified (không sửa `autopilot/sources.py::_is_safe_rss_url` theo D8).
+- `src/videocreator/offers_intake.py::import_offer_from_url` & `import_offer_from_text`:
+  1. `fetch_page`: tải bằng `httpx` (`follow_redirects=False`), tự theo tối đa 3 lần chuyển hướng và kiểm lại `url_check` ở từng hop, timeout 15s, dừng stream khi vượt 3 MB.
+  2. Đọc `og:*`, JSON-LD `Product` (name, price, priceCurrency, image, aggregateRating, description, material) qua `html.parser`.
+  3. Tải tối đa 8 ảnh qua `is_public_http_url` (giới hạn 50 MB) vào `media/products/<id>/` bằng `products.add_product_image`.
+  4. Vai `writer` sinh `profile_json` + `facts_json` (chỉ các khóa chung `size`, `price`, `notes`) từ dữ liệu trang bọc trong `<untrusted_page>`; thông số không có trên trang thì để rỗng.
+- Đường dự phòng: `import_offer_from_text` trên mô tả dán tay + API `POST /api/v1/offers/import-url`, `POST /api/v1/offers/import-text` + UI `/offers` (ô "Dán link sản phẩm" & tab "Nhập tay").
+- Test: `tests/test_p1_offers_intake.py` + fixture `tests/samples/offer_page_jsonld.html`.
 
-## WP-1.4 Khởi tạo kênh từ ngách / offer
+## WP-1.4 Khởi tạo kênh từ ngách / offer ✅
 
-- `channels.bootstrap_channel(paths, workspace_id, *, niche, offer_id=None)`: vai `writer` đề xuất 5–10 từ khóa/hashtag/tài khoản đối thủ theo nguồn đang `ready` (`evaluate_source_statuses`), ngưỡng Hot gợi ý, persona mặc định.
-- Trả **bản nháp**; UI cho người dùng tick chọn rồi mới ghi `watch_items`, `workspaces.niche`, `trend_auto_configs`, `channel_profiles`.
-- Test: writer xác định trong tiến trình → nháp đúng schema; áp dụng nháp tạo đúng `watch_items` theo workspace.
+- `channels.bootstrap_channel(paths, workspace_id, *, niche, offer_id=None)`: dùng `trends/readiness.py::evaluate_source_statuses` chỉ đề xuất 5–10 mục theo dõi cho các nguồn đang `ready`, kèm ngưỡng Hot (`min_views`, `min_outlier_mult`) và `persona` — trả **bản nháp**, không ghi DB.
+- `channels.apply_bootstrap(paths, workspace_id, draft, *, selected_watch_items, actor)`: ghi nguyên tử trong 1 transaction gồm `watch_items` đã tick (`ON CONFLICT` theo workspace), `workspaces.niche`, `trend_auto_configs` (`upsert_auto_hunter_config_in_tx`) và `channel_profiles`.
+- API `POST /api/v1/workspaces/{id}/bootstrap`, `POST /api/v1/workspaces/{id}/bootstrap/apply`; UI nút "Khởi tạo kênh bằng AI" + hộp thoại tick chọn trong tab "Hồ sơ kênh" (`/settings`).
+- Test: `tests/test_p1_channel_bootstrap.py`.
 
 ## WP-1.5 Hai loại nội dung: tăng trưởng & quảng bá
 
