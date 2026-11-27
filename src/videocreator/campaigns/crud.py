@@ -9,7 +9,10 @@ from typing import Any
 from videocreator.db import get_conn, query_all, query_one, record_audit
 from videocreator.jsonutil import loads_or
 from videocreator.offers import get_offer
-from videocreator.pipeline.asset_resolver import summarize_asset_requests_by_suggestion
+from videocreator.pipeline.asset_resolver import (
+    MAX_GENERATED_SCENES_PER_SUGGESTION,
+    summarize_asset_requests_by_suggestion,
+)
 from videocreator.workspaces import require_workspace
 
 VALID_CAMPAIGN_STATUSES: tuple[str, ...] = ("active", "paused", "ended")
@@ -57,8 +60,18 @@ def _validate_budgets(raw: Any) -> dict[str, int]:
     for k, v in raw.items():
         if v is None:
             continue
-        if isinstance(v, bool) or not isinstance(v, int) or v < 0 or v > 500:
-            raise ValueError(f"Ngân sách '{k}' phải là số nguyên từ 0 đến 500.")
+        if isinstance(v, bool) or not isinstance(v, int):
+            raise ValueError(f"Ngân sách '{k}' phải là số nguyên.")
+        if k == "muse_tasks_per_day" and v < MAX_GENERATED_SCENES_PER_SUGGESTION:
+            raise ValueError(
+                "Giới hạn cảnh Muse/ngày phải từ 4 trở lên (mỗi ý tưởng giữ chỗ tối đa 4 cảnh); để trống nếu không giới hạn."
+            )
+        if k == "renders_per_day" and v < 1:
+            raise ValueError(
+                "Giới hạn lượt dựng/ngày phải từ 1 trở lên; để trống nếu không giới hạn."
+            )
+        if v > 500:
+            raise ValueError(f"Ngân sách '{k}' không được vượt quá 500.")
         out[str(k)] = int(v)
     return out
 

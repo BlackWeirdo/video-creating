@@ -108,16 +108,20 @@ export function CampaignWizardModal({
     const budgets: CampaignBudgets = {};
     if (museCap.trim() !== "") {
       const parsed = Number(museCap);
-      if (!Number.isInteger(parsed) || parsed < 0) {
-        toast.error("Giới hạn cảnh Muse/ngày phải là số nguyên không âm.");
+      if (!Number.isInteger(parsed) || parsed < 4 || parsed > 500) {
+        toast.error(
+          "Giới hạn cảnh Muse/ngày phải từ 4 trở lên (mỗi ý tưởng giữ chỗ tối đa 4 cảnh); để trống nếu không giới hạn."
+        );
         return;
       }
       budgets.muse_tasks_per_day = parsed;
     }
     if (renderCap.trim() !== "") {
       const parsed = Number(renderCap);
-      if (!Number.isInteger(parsed) || parsed < 0) {
-        toast.error("Giới hạn lượt dựng/ngày phải là số nguyên không âm.");
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 500) {
+        toast.error(
+          "Giới hạn lượt dựng/ngày phải từ 1 trở lên; để trống nếu không giới hạn."
+        );
         return;
       }
       budgets.renders_per_day = parsed;
@@ -316,35 +320,40 @@ export function CampaignWizardModal({
         </div>
 
         {/* Hạn mức tài nguyên ngày (tùy chọn) */}
-        <div className="grid sm:grid-cols-2 gap-2.5 pt-0.5">
-          <div>
-            <FieldLabel htmlFor="cw-muse-cap">
-              Giới hạn cảnh Muse / ngày (tùy chọn)
-            </FieldLabel>
-            <TextInput
-              id="cw-muse-cap"
-              type="number"
-              min={0}
-              max={500}
-              value={museCap}
-              onChange={(e) => setMuseCap(e.target.value)}
-              placeholder="Không giới hạn (vd: 12)"
-            />
+        <div className="space-y-1.5 pt-0.5">
+          <div className="grid sm:grid-cols-2 gap-2.5">
+            <div>
+              <FieldLabel htmlFor="cw-muse-cap">
+                Giới hạn cảnh Muse / ngày (tùy chọn)
+              </FieldLabel>
+              <TextInput
+                id="cw-muse-cap"
+                type="number"
+                min={4}
+                max={500}
+                value={museCap}
+                onChange={(e) => setMuseCap(e.target.value)}
+                placeholder="Không giới hạn (vd: 12)"
+              />
+            </div>
+            <div>
+              <FieldLabel htmlFor="cw-render-cap">
+                Giới hạn lượt dựng / ngày (tùy chọn)
+              </FieldLabel>
+              <TextInput
+                id="cw-render-cap"
+                type="number"
+                min={1}
+                max={500}
+                value={renderCap}
+                onChange={(e) => setRenderCap(e.target.value)}
+                placeholder="Không giới hạn (vd: 4)"
+              />
+            </div>
           </div>
-          <div>
-            <FieldLabel htmlFor="cw-render-cap">
-              Giới hạn lượt dựng / ngày (tùy chọn)
-            </FieldLabel>
-            <TextInput
-              id="cw-render-cap"
-              type="number"
-              min={0}
-              max={500}
-              value={renderCap}
-              onChange={(e) => setRenderCap(e.target.value)}
-              placeholder="Không giới hạn (vd: 4)"
-            />
-          </div>
+          <p className="text-[11.5px] text-[var(--text-muted)]">
+            Mỗi ý tưởng giữ chỗ tối đa 4 cảnh Muse và 1 lượt dựng.
+          </p>
         </div>
 
         <div className="flex justify-end gap-2 pt-2">

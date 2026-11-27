@@ -815,3 +815,61 @@ def test_conductor_falls_back_to_growth_when_campaign_offer_becomes_inactive(
     assert camp_row is not None
     assert int(camp_row["offer_id"]) == offer["id"]
     assert camp_row["status"] == "active"
+
+
+def test_campaign_minimum_budget_validation_prevents_stalled_campaigns(
+    tmp_path: Path,
+) -> None:
+    app = create_app(data_dir=tmp_path / "data_min_budget", start_worker=False)
+    paths = app.state.paths
+    ws_id = create_workspace(paths.db_file, name="Kênh Ngưỡng Ngân Sách", niche="Đồ gia dụng")
+
+    with TestClient(app) as client:
+        # muse_tasks_per_day < 4 -> 400
+        bad_muse = client.post(
+            "/api/v1/campaigns",
+            json={
+                "workspace_id": ws_id,
+                "name": "Muse quá nhỏ",
+                "budgets": {"muse_tasks_per_day": 3},
+            },
+        )
+        assert bad_muse.status_code == 400
+        assert "từ 4 trở lên" in bad_muse.json()["detail"]
+
+        # renders_per_day < 1 -> 400
+        bad_render = client.post(
+            "/api/v1/campaigns",
+            json={
+                "workspace_id": ws_id,
+                "name": "Render bằng 0",
+                "budgets": {"renders_per_day": 0},
+            },
+        )
+        assert bad_render.status_code == 400
+        assert "từ 1 trở lên" in bad_render.json()["detail"]
+
+        # Exact minimum floor (4 and 1) -> 201
+        ok_min = client.post(
+            "/api/v1/campaigns",
+            json={
+                "workspace_id": ws_id,
+                "name": "Ngưỡng tối thiểu hợp lệ",
+                "budgets": {"muse_tasks_per_day": 4, "renders_per_day": 1},
+            },
+        )
+        assert ok_min.status_code == 201
+        camp = ok_min.json()["campaign"]
+        cid = camp["id"]
+        assert camp["budgets"] == {"muse_tasks_per_day": 4, "renders_per_day": 1}
+
+        # PATCH with invalid budget -> 400 and previous budgets remain intact
+        bad_patch = client.patch(
+            f"/api/v1/campaigns/{cid}",
+            json={"budgets": {"muse_tasks_per_day": 0}},
+        )
+        assert bad_patch.status_code == 400
+        assert "từ 4 trở lên" in bad_patch.json()["detail"]
+
+        after = client.get(f"/api/v1/campaigns/{cid}").json()["campaign"]
+        assert after["budgets"] == {"muse_tasks_per_day": 4, "renders_per_day": 1}
