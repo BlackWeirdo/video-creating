@@ -32,6 +32,7 @@ import { PageHeader } from "@/components/vc/PageHeader";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { SelectBox } from "@/components/ui/form-controls";
 import {
   ModalDialog,
   TabPanel,
@@ -170,9 +171,33 @@ export default function CampaignDetailKanbanPage() {
     }
   };
 
+  const handleAutonomyChange = async (nextLevel: number) => {
+    if (!campaign || nextLevel === campaign.autonomy_level) return;
+    setBusyAction(true);
+    try {
+      await apiFetch(`/api/v1/campaigns/${campaign.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ autonomy_level: nextLevel }),
+      });
+      toast.success(
+        nextLevel === 2
+          ? "Đã nâng chiến dịch lên Mức tự động 2 (tự duyệt khi đạt chuẩn)."
+          : "Đã chuyển chiến dịch về Mức tự động 1 (chờ duyệt)."
+      );
+      await reload();
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Không thể đổi mức tự động"
+      );
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
   const stMeta = campaign
     ? STATUS_BADGE[campaign.status] || STATUS_BADGE.active
     : STATUS_BADGE.active;
+  const elig = campaign?.autonomy_eligibility;
   const readyCount = items.filter((it) => it.stage === "ready").length;
 
   return (
@@ -205,7 +230,13 @@ export default function CampaignDetailKanbanPage() {
               <Badge tone="cluster" className="tabular-nums">
                 Mục tiêu: {campaign.daily_target} video/ngày
               </Badge>
-              <Badge tone="neutral">Mức tự động 1 (chờ duyệt)</Badge>
+              <Badge
+                tone={campaign.autonomy_level === 2 ? "emerald" : "neutral"}
+              >
+                {campaign.autonomy_level === 2
+                  ? "Mức tự động 2 (tự duyệt)"
+                  : "Mức tự động 1 (chờ duyệt)"}
+              </Badge>
             </div>
           ) : undefined
         }
@@ -277,6 +308,50 @@ export default function CampaignDetailKanbanPage() {
           ) : undefined
         }
       />
+
+      {campaign && (
+        <div className="rounded-[12px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
+            <span className="font-semibold text-[var(--text-primary)]">
+              Mức tự động hóa:
+            </span>
+            {elig?.eligible ? (
+              <Badge tone="emerald">Đủ điều kiện nâng mức</Badge>
+            ) : (
+              <Badge tone="amber" className="tabular-nums">
+                {elig?.clean ?? 0}/{elig?.needed ?? 10} video duyệt không sửa
+              </Badge>
+            )}
+            {elig?.reason && (
+              <span className="text-[var(--text-muted)]">{elig.reason}</span>
+            )}
+          </div>
+
+          {campaign.status !== "ended" && (
+            <div className="w-[260px]">
+              <SelectBox
+                aria-label="Chọn mức tự động chiến dịch"
+                value={String(campaign.autonomy_level)}
+                disabled={busyAction}
+                onChange={(e) =>
+                  void handleAutonomyChange(Number(e.target.value))
+                }
+              >
+                <option value="1">Mức 1 — Luôn chờ duyệt</option>
+                <option
+                  value="2"
+                  disabled={!elig?.eligible && campaign.autonomy_level < 2}
+                >
+                  Mức 2 — Tự duyệt khi đạt chuẩn
+                  {!elig?.eligible && campaign.autonomy_level < 2
+                    ? " (Chưa đủ điều kiện)"
+                    : ""}
+                </option>
+              </SelectBox>
+            </div>
+          )}
+        </div>
+      )}
 
       {campaign?.offer && campaign.offer.status !== "active" && (
         <div

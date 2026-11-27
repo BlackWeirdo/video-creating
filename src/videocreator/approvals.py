@@ -222,6 +222,14 @@ def approve(
         actor=by,
         approved_by=by,
     )
+    if won and now_dt is not None:
+        from videocreator.timeutil import utc_now_iso
+
+        with get_conn(db_file) as conn:
+            conn.execute(
+                "UPDATE videos SET approved_at = ? WHERE id = ?",
+                (utc_now_iso(now_dt), video_id),
+            )
     if won and target_account_ids is not None:
         clean_acc = sorted({int(a) for a in target_account_ids if int(a) > 0})
         with get_conn(db_file) as conn:
@@ -414,25 +422,91 @@ def resolve_effective_approval_mode(
     return ws_mode, min_score
 
 
+def campaign_autonomy_for_video(db_file: Path, video_id: int) -> int | None:
+    """Returns `campaigns.autonomy_level` when `video_id` belongs to a campaign (`videos.suggestion_id -> content_items -> campaigns`), else `None` (D21)."""
+    row = query_one(
+        db_file,
+        """
+        SELECT c.autonomy_level
+        FROM videos v
+        JOIN content_items ci
+          ON (v.suggestion_id IS NOT NULL AND ci.suggestion_id = v.suggestion_id)
+          OR ci.video_id = v.id
+        JOIN campaigns c ON c.id = ci.campaign_id
+        WHERE v.id = ?
+        ORDER BY ci.id DESC
+        LIMIT 1
+        """,
+        (int(video_id),),
+    )
+    if row is None or row.get("autonomy_level") is None:
+        return None
+    return int(row["autonomy_level"])
+
+
+def count_campaign_autopilot_today(
+    db_file: Path,
+    workspace_id: int,
+    *,
+    now_dt: datetime | None = None,
+) -> int:
+    """Counts workspace videos approved with `approved_by = 'campaign_autopilot'` during the current local day (`app_timezone`, D22)."""
+    from datetime import time, timedelta, timezone
+
+    from videocreator.ai.budget import app_timezone
+    from videocreator.timeutil import UTC_ISO_FORMAT, utc_now, zone_or_default
+
+    tz = zone_or_default(app_timezone(db_file))
+    local_d = utc_now(now_dt).astimezone(tz).date()
+    day_start = (
+        datetime.combine(local_d, time(0, 0), tzinfo=tz)
+        .astimezone(timezone.utc)
+        .strftime(UTC_ISO_FORMAT)
+    )
+    next_day_start = (
+        datetime.combine(local_d + timedelta(days=1), time(0, 0), tzinfo=tz)
+        .astimezone(timezone.utc)
+        .strftime(UTC_ISO_FORMAT)
+    )
+    row = query_one(
+        db_file,
+        """
+        SELECT COUNT(*) AS c
+        FROM videos
+        WHERE workspace_id = ?
+          AND approved_by = 'campaign_autopilot'
+          AND approved_at IS NOT NULL
+          AND approved_at >= ?
+          AND approved_at < ?
+        """,
+        (int(workspace_id), day_start, next_day_start),
+    )
+    return int((row or {}).get("c") or 0)
+
+
 def try_autopilot_approve(
     paths: AppPaths,
     video_id: int,
     *,
     now_dt: datetime | None = None,
 ) -> bool:
-    """Auto-approves & schedules `video_id` ONLY when `autopilot` is enabled and QC/policy/score gates pass."""
+    """Auto-approves & schedules `video_id` ONLY when campaign autonomy (D21–D22) or workspace `autopilot` allows and all gates pass."""
     v_row = query_one(
         paths.db_file,
-        "SELECT status, qc_json, preflight_json, quality_score FROM videos WHERE id = ?",
+        "SELECT workspace_id, status, qc_json, preflight_json, quality_score FROM videos WHERE id = ?",
         (video_id,),
     )
     if v_row is None or str(v_row.get("status") or "") != "pending_approval":
         return False
 
+    camp_level = campaign_autonomy_for_video(paths.db_file, video_id)
+    if camp_level is not None and camp_level != 2:
+        return False
+
     hard_gates = evaluate_hard_gates(paths, video_id)
 
     eff_mode, min_score = resolve_effective_approval_mode(paths.db_file, video_id)
-    if eff_mode != "autopilot":
+    if camp_level is None and eff_mode != "autopilot":
         return False
 
     if hard_gates:
@@ -463,6 +537,25 @@ def try_autopilot_approve(
         plat = str(acc.get("platform") or "")
         if isinstance(preflight, dict) and preflight.get(plat):
             return False
+
+    if camp_level == 2:
+        from videocreator.channels import get_channel_profile
+
+        ws_id = int(v_row.get("workspace_id") or 1)
+        daily_cap = int(
+            get_channel_profile(paths.db_file, ws_id).get("daily_post_cap") or 3
+        )
+        if count_campaign_autopilot_today(paths.db_file, ws_id, now_dt=now_dt) >= daily_cap:
+            return False
+        return approve(
+            paths.db_file,
+            video_id,
+            by="campaign_autopilot",
+            target_account_ids=target_ids,
+            config_file=paths.config_file,
+            now_dt=now_dt,
+            auto_schedule=True,
+        )
 
     return approve(
         paths.db_file,

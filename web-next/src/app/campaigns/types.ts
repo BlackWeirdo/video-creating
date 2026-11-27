@@ -33,6 +33,13 @@ export interface CampaignBudgets {
   renders_per_day?: number;
 }
 
+export interface AutonomyEligibility {
+  eligible: boolean;
+  clean: number;
+  needed: number;
+  reason: string;
+}
+
 export interface CampaignRecord {
   id: number;
   workspace_id: number;
@@ -42,6 +49,7 @@ export interface CampaignRecord {
   status: CampaignStatus;
   daily_target: number;
   autonomy_level: number;
+  autonomy_eligibility?: AutonomyEligibility;
   budgets: CampaignBudgets;
   stage_counts: Record<string, number>;
   created_at: string;

@@ -5,6 +5,8 @@ from collections.abc import Callable
 from datetime import datetime
 
 from videocreator.ai.budget import app_timezone
+from videocreator.approvals import count_campaign_autopilot_today
+from videocreator.channels import get_channel_profile
 from videocreator.db import query_all
 from videocreator.jsonutil import loads_or
 from videocreator.paths import AppPaths
@@ -39,7 +41,7 @@ def build_workspace_campaign_digest(
     ws_id = int(workspace_id)
     active_camps = query_all(
         paths.db_file,
-        "SELECT id, name, daily_target FROM campaigns WHERE workspace_id = ? AND status = 'active' ORDER BY id ASC",
+        "SELECT id, name, daily_target, autonomy_level FROM campaigns WHERE workspace_id = ? AND status = 'active' ORDER BY id ASC",
         (ws_id,),
     )
     if not active_camps:
@@ -80,6 +82,11 @@ def build_workspace_campaign_digest(
         lines.append(f"• Sản lượng hôm nay ({total_today} mục): " + " | ".join(stage_parts))
     else:
         lines.append("• Sản lượng hôm nay: 0 mục mới")
+
+    if any(int(c.get("autonomy_level") or 1) >= 2 for c in active_camps):
+        daily_cap = int(get_channel_profile(paths.db_file, ws_id).get("daily_post_cap") or 3)
+        auto_cnt = count_campaign_autopilot_today(paths.db_file, ws_id, now_dt=now_dt)
+        lines.append(f"• Tự duyệt hôm nay: {auto_cnt}/{daily_cap}")
 
     ready_videos = query_all(
         paths.db_file,

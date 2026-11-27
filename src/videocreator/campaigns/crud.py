@@ -31,6 +31,20 @@ VALID_CONTENT_STAGES: tuple[str, ...] = (
 )
 TERMINAL_CONTENT_STAGES: tuple[str, ...] = ("posted", "failed", "dropped")
 VALID_BUDGET_KEYS: tuple[str, ...] = ("muse_tasks_per_day", "renders_per_day")
+AUTONOMY_NEEDED_CLEAN = 10
+DECIDED_VIDEO_STATUSES: tuple[str, ...] = (
+    "approved",
+    "scheduled",
+    "posted",
+    "partially_posted",
+    "rejected",
+)
+EDITED_VIDEO_AUDIT_ACTIONS: tuple[str, ...] = (
+    "video.plan_updated",
+    "video.caption_updated",
+    "video.updated",
+    "video.restyled",
+)
 
 
 def _validate_daily_target(val: Any) -> int:
@@ -40,10 +54,100 @@ def _validate_daily_target(val: Any) -> int:
 
 
 def _validate_autonomy_level(val: Any) -> int:
-    # D7: column supports (1, 2, 3), but P1 API only accepts level 1.
-    if isinstance(val, bool) or not isinstance(val, int) or int(val) != 1:
-        raise ValueError("Ở bản P1, mức tự động (autonomy_level) chỉ nhận giá trị 1 (luôn chờ duyệt).")
-    return 1
+    # D20: P2 accepts level 1 or 2; level 3 is deferred to P3.
+    if not isinstance(val, bool) and isinstance(val, int):
+        lvl = int(val)
+        if lvl in (1, 2):
+            return lvl
+        if lvl == 3:
+            raise ValueError("Mức 3 có ở bản sau.")
+    raise ValueError("Ở bản P1, mức tự động (autonomy_level) chỉ nhận giá trị 1 (luôn chờ duyệt).")
+
+
+def autonomy_eligibility(db_file: Path, campaign_id: int) -> dict[str, Any]:
+    """Checks whether the 10 most recent decided videos of `campaign_id` were approved cleanly without edits (D23)."""
+    cid = int(campaign_id)
+    camp = query_one(db_file, "SELECT id FROM campaigns WHERE id = ?", (cid,))
+    if camp is None:
+        raise LookupError(f"Không tìm thấy chiến dịch #{cid}")
+
+    decided_placeholders = ",".join("?" for _ in DECIDED_VIDEO_STATUSES)
+    rows = query_all(
+        db_file,
+        f"""
+        SELECT v.id, v.status
+        FROM videos v
+        WHERE v.status IN ({decided_placeholders})
+          AND EXISTS (
+              SELECT 1 FROM content_items ci
+              WHERE ci.campaign_id = ?
+                AND (
+                    ci.video_id = v.id
+                    OR (v.suggestion_id IS NOT NULL AND ci.suggestion_id = v.suggestion_id)
+                )
+          )
+        ORDER BY v.id DESC
+        LIMIT ?
+        """,
+        [*DECIDED_VIDEO_STATUSES, cid, AUTONOMY_NEEDED_CLEAN],
+    )
+
+    edited_ids: set[int] = set()
+    if rows:
+        vids = [int(r["id"]) for r in rows]
+        vid_placeholders = ",".join("?" for _ in vids)
+        act_placeholders = ",".join("?" for _ in EDITED_VIDEO_AUDIT_ACTIONS)
+        edit_rows = query_all(
+            db_file,
+            f"""
+            SELECT DISTINCT object_id
+            FROM audit_log
+            WHERE object_type = 'video'
+              AND object_id IN ({vid_placeholders})
+              AND action IN ({act_placeholders})
+            """,
+            [*vids, *EDITED_VIDEO_AUDIT_ACTIONS],
+        )
+        edited_ids = {int(er["object_id"]) for er in edit_rows if er.get("object_id") is not None}
+
+    clean = sum(
+        1
+        for r in rows
+        if str(r["status"]) != "rejected" and int(r["id"]) not in edited_ids
+    )
+    rejected_cnt = sum(1 for r in rows if str(r["status"]) == "rejected")
+    edited_cnt = sum(1 for r in rows if int(r["id"]) in edited_ids)
+    eligible = len(rows) == AUTONOMY_NEEDED_CLEAN and clean == AUTONOMY_NEEDED_CLEAN
+
+    if eligible:
+        reason = "Đủ 10/10 video gần nhất được duyệt không sửa."
+    elif rejected_cnt > 0 and edited_cnt > 0:
+        reason = (
+            f"Trong {len(rows)} video gần nhất có {rejected_cnt} video bị từ chối và "
+            f"{edited_cnt} video đã chỉnh sửa ({clean}/{AUTONOMY_NEEDED_CLEAN} duyệt không sửa)."
+        )
+    elif rejected_cnt > 0:
+        reason = (
+            f"Trong {len(rows)} video gần nhất có {rejected_cnt} video bị từ chối "
+            f"({clean}/{AUTONOMY_NEEDED_CLEAN} duyệt không sửa)."
+        )
+    elif edited_cnt > 0:
+        reason = (
+            f"Trong {len(rows)} video gần nhất có {edited_cnt} video đã chỉnh sửa "
+            f"({clean}/{AUTONOMY_NEEDED_CLEAN} duyệt không sửa)."
+        )
+    else:
+        reason = (
+            f"Cần đủ {AUTONOMY_NEEDED_CLEAN} video gần nhất được duyệt không sửa "
+            f"(hiện có {clean}/{AUTONOMY_NEEDED_CLEAN} video)."
+        )
+
+    return {
+        "eligible": eligible,
+        "clean": clean,
+        "needed": AUTONOMY_NEEDED_CLEAN,
+        "reason": reason,
+    }
 
 
 def _validate_budgets(raw: Any) -> dict[str, int]:
@@ -144,6 +248,7 @@ def _serialize_campaign(
         "status": str(row.get("status") or "active"),
         "daily_target": int(row.get("daily_target") or 2),
         "autonomy_level": int(row.get("autonomy_level") or 1),
+        "autonomy_eligibility": autonomy_eligibility(db_file, cid),
         "budgets": budgets,
         "stage_counts": counts,
         "created_at": str(row.get("created_at") or ""),
@@ -222,6 +327,10 @@ def create_campaign(
 
     clean_target = _validate_daily_target(daily_target)
     clean_autonomy = _validate_autonomy_level(autonomy_level)
+    if clean_autonomy != 1:
+        raise ValueError(
+            "Chiến dịch mới chỉ có thể tạo ở mức tự động 1 (chưa có lịch sử 10 video duyệt không sửa)."
+        )
     clean_budgets = _validate_budgets(budgets)
     clean_offer_id = _validate_campaign_offer(db_file, ws_id, offer_id)
 
@@ -290,9 +399,14 @@ def update_campaign(
     if "daily_target" in patch and patch["daily_target"] is not None:
         next_target = _validate_daily_target(patch["daily_target"])
 
-    next_autonomy = int(existing["autonomy_level"])
+    prev_autonomy = int(existing["autonomy_level"] or 1)
+    next_autonomy = prev_autonomy
     if "autonomy_level" in patch and patch["autonomy_level"] is not None:
         next_autonomy = _validate_autonomy_level(patch["autonomy_level"])
+        if next_autonomy == 2 and prev_autonomy != 2:
+            elig = autonomy_eligibility(db_file, cid)
+            if not elig["eligible"]:
+                raise ValueError(f"Chưa đủ điều kiện nâng mức tự động: {elig['reason']}")
 
     cur_budgets = loads_or(existing.get("budgets_json"), {})
     next_budgets = cur_budgets if isinstance(cur_budgets, dict) else {}
@@ -327,7 +441,7 @@ def update_campaign(
             action="campaign.updated",
             object_type="campaign",
             object_id=cid,
-            detail=f"status={next_status} target={next_target} offer={next_offer_id}",
+            detail=f"status={next_status} target={next_target} offer={next_offer_id} autonomy={next_autonomy}",
         )
 
     out = get_campaign(db_file, cid)
