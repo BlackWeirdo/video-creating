@@ -36,14 +36,14 @@ CREATE INDEX IF NOT EXISTS idx_tracked_links_video ON tracked_links(video_id);
 ## WP-2.2 Kiểm tra link & giá ngay trước khi đăng ✅
 
 Cùng migration `042` (`ALTER TABLE offers ADD COLUMN checked_at TEXT`, `check_json TEXT NOT NULL DEFAULT '{}'`):
-- `src/videocreator/tracking/precheck.py::check_offer_before_publish(paths, offer_id)` (chỉ tải `offers.source_url`, không bao giờ tải `affiliate_url` theo D8; cache 6 giờ và tự xóa cache mỗi khi `offers.update_offer` PATCH theo D12):
+- `src/videocreator/tracking/precheck.py::check_offer_before_publish(paths, offer_id)` (chỉ tải `offers.source_url`, không bao giờ tải `affiliate_url` theo D8; bỏ qua kiểm lại khi bài đã có `remote_container_id`; cache 6 giờ và tự xóa cache mỗi khi `offers.update_offer` PATCH theo D12):
   - Link trả `404`/`410` (D9) → `blocked` (`dead_link = True`), bài `failed` + offer tự chuyển `paused` kèm audit `offer.auto_paused`.
   - Lệch giá > 5% so với `offers.price` cùng `currency` (D10) hoặc JSON-LD/meta hết hàng `OutOfStock|SoldOut|Discontinued` (D11) → `blocked` (`dead_link = False`), bài `failed` với thông điệp `"Offer thay đổi: <lý do>"` (luồng Telegram có nút `"🔄 Thử lại"`), offer giữ `active`.
-  - `403`/`429`, thiếu giá/availability hoặc lỗi phân tích → `unverified`, bài vẫn đăng; lỗi kết nối/timeout/`5xx` → `TransientPostError` (thử lại theo lịch lùi, không ghi cache).
+  - `403`/`429`, thiếu giá/availability, lỗi phân tích, lỗi kết nối/timeout/`5xx` (D9) → `unverified`, **bài vẫn đăng** (lỗi kết nối/timeout/`5xx` không ghi cache để lần đăng sau kiểm lại).
 - UI `/offers`: hiển thị kết quả kiểm gần nhất (`Đã kiểm` / `Chưa kiểm được` / `Bị giữ: <lý do>`) và thời điểm `checked_at`.
 - Test: `tests/test_p2_offer_precheck.py`.
 
-## WP-2.3 Nhập báo cáo chuyển đổi / hoa hồng
+## WP-2.3 Nhập báo cáo chuyển đổi / hoa hồng ✅
 
 Cùng migration `042`:
 ```sql
@@ -66,17 +66,18 @@ CREATE TABLE IF NOT EXISTS conversions (
 );
 CREATE INDEX IF NOT EXISTS idx_conversions_post ON conversions(post_id);
 ```
-- `POST /api/v1/conversions/import` (CSV + ánh xạ cột do người dùng chọn trên UI: cột sub_id, clicks, orders, revenue, commission, ngày). Ghép `sub_id` → `tracked_links` → `video_id`/`offer_id`.
-- Adapter API của network để sau, chỉ làm khi người dùng xác nhận network cụ thể (YAGNI).
-- UI `/campaigns/[id]` tab "Kết quả": bảng theo video (views, click, đơn, hoa hồng, hoa hồng/1.000 view).
-- Test: CSV mẫu trong `tests/samples/` với 2 định dạng cột khác nhau, nhập đúng và không nhân đôi khi nhập lại cùng kỳ.
+- `src/videocreator/tracking/conversions.py`: `preview_csv` (giải mã `utf-8-sig`, tự dò `, ; \t`), `parse_number`, `parse_day`, `import_conversions_csv` (dò `vc\d+p\d+` theo D14, gộp theo `(sub_id, period_start, period_end)` và ghi đè an toàn theo D13, ghép `tracked_links` cùng workspace).
+- `src/videocreator/campaigns/results.py::campaign_results` + API `POST /api/v1/conversions/preview`, `POST /api/v1/conversions/import`, `GET /api/v1/campaigns/{id}/results`.
+- UI `/campaigns/[id]` tab `"Kết quả"` (không poll): bảng hiệu quả theo video (lượt xem checkpoint mới nhất từng bài, click, đơn, doanh thu, hoa hồng, hoa hồng/1.000 view) + khối nhập báo cáo CSV.
+- Test: `tests/test_p2_conversions.py` + `tests/samples/conversions_daily_comma.csv`, `tests/samples/conversions_orders_semicolon.csv`.
 
-## WP-2.4 Trang link-in-bio (tĩnh, trên R2)
+## WP-2.4 Trang link-in-bio (tĩnh, trên R2) ✅
 
-- `src/videocreator/tracking/bio_page.py::publish_bio_page(paths, workspace_id)`: sinh 1 file HTML tĩnh (persona kênh, offer đang chạy, video mới, mã ngắn → tracked link) và tải lên R2 bằng `posting/storage_r2.upload_to_r2` (đã có). URL công khai lưu vào `channel_profiles.persona_json.bio_url` (P1 kiểm persona theo danh sách khóa cố định, quyết định D6 trong `HANDOFF_P1_FOR_GEMINI.md`, nên phải thêm `bio_url` vào danh sách đó).
-- Không cần server công khai; cập nhật lại khi offer/video thay đổi (Conductor gọi tối đa 1 lần/giờ).
-- Nút CTA tùy chọn tới Zalo OA / Telegram / form email (URL do người dùng nhập — P3 mở rộng).
-- Test: HTML sinh ra hợp lệ, escape nội dung người dùng; khi R2 chưa cấu hình → báo lỗi rõ, không crash.
+Cùng migration `042` (`ALTER TABLE channel_profiles ADD COLUMN bio_key`, `bio_url`, `bio_hash`, `bio_published_at` theo D15 — giữ nguyên danh sách khóa `persona_json`):
+- `posting/storage_r2.py::upload_public_object` + `src/videocreator/tracking/bio_page.py`: `render_bio_html` (thuần, không JavaScript theo D16, escape mọi chuỗi, lọc URL `http(s)`, tối đa 30 link trong 30 ngày của nền tảng không bấm được và offer `active`) và `publish_bio_page` (key cố định `bio/<slug>-<12hex>.html`, băm SHA-256 tránh tải trùng, `Cache-Control: max-age=300`).
+- Tự gọi sau khi đăng bài trên nền tảng không bấm được (`_publish_one_post`) và làm mới hằng giờ qua `scheduler._tick_bio_pages`.
+- API `POST /api/v1/workspaces/{id}/bio-page/publish` + UI thẻ `"Trang Link-in-Bio tĩnh (Cloudflare R2)"` trong tab `"Hồ sơ kênh"` (`/settings`).
+- Test: `tests/test_p2_bio_page.py`.
 
 ## WP-2.5 Vòng học theo Format × Góc × Hook
 

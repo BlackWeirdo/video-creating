@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
+from videocreator.config import load_settings
 from videocreator.db import get_conn, query_all, query_one, record_audit
 from videocreator.paths import AppPaths
 from videocreator.posting.base import PermanentPostError, Poster, TransientPostError
@@ -27,6 +28,7 @@ from videocreator.posting.youtube import YouTubePoster
 from videocreator.secrets_store import SecretsStore
 from videocreator.state_posts import transition_post
 from videocreator.timeutil import parse_iso_utc, utc_now
+from videocreator.tracking.bio_page import BioUploader, publish_bio_page
 from videocreator.tracking.links import ensure_tracked_link, video_offer_id
 from videocreator.tracking.precheck import check_offer_before_publish
 
@@ -106,6 +108,7 @@ def _publish_one_post(
     refreshed_account_ids: set[int],
     r2_uploader: R2Uploader | None,
     offer_checker: OfferChecker | None,
+    bio_uploader: BioUploader | None,
     now_utc: datetime,
 ) -> bool:
     """Handles one due post. Returns False only when another worker already took it."""
@@ -216,6 +219,28 @@ def _publish_one_post(
             error=None,
             posted_at=utc_now_iso(now_utc) if result.status == "posted" else None,
         )
+        if result.status == "posted" and tracked_link is not None:
+            clickable_set = {
+                str(p).strip().lower()
+                for p in load_settings(paths.config_file).tracking.clickable_link_platforms
+                if str(p).strip()
+            }
+            if platform.strip().lower() not in clickable_set:
+                try:
+                    publish_bio_page(
+                        paths,
+                        ws_id,
+                        uploader=bio_uploader,
+                        force=False,
+                        now_dt=now_utc,
+                    )
+                except Exception as bio_exc:
+                    logger.warning(
+                        "Bio page update skipped after post #%s on %s: %s",
+                        post_id,
+                        platform,
+                        bio_exc,
+                    )
         notify_published(paths, post_row, result)
     except TransientPostError as exc:
         handle_transient_failure(paths, post_row, exc, now_utc)
@@ -230,6 +255,7 @@ def publish_due_posts(
     poster_overrides: dict[str, Poster] | None = None,
     r2_uploader: R2Uploader | None = None,
     offer_checker: OfferChecker | None = None,
+    bio_uploader: BioUploader | None = None,
     now_dt: datetime | None = None,
 ) -> int:
     """Publishes all due `scheduled` posts (`scheduled_at <= now` and `next_attempt_at <= now`)."""
@@ -254,6 +280,7 @@ def publish_due_posts(
             refreshed_account_ids=refreshed_account_ids,
             r2_uploader=r2_uploader,
             offer_checker=offer_checker,
+            bio_uploader=bio_uploader,
             now_utc=now_utc,
         ):
             processed_count += 1

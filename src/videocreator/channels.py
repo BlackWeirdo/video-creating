@@ -126,6 +126,8 @@ def _hydrate_profile(workspace_id: int, row: dict[str, Any] | None) -> dict[str,
             "current_mix": dict(goal_mix["launch"]),
             "stage_rules": {},
             "daily_post_cap": DEFAULT_DAILY_POST_CAP,
+            "bio_url": "",
+            "bio_published_at": None,
             "updated_at": "",
         }
 
@@ -147,6 +149,8 @@ def _hydrate_profile(workspace_id: int, row: dict[str, Any] | None) -> dict[str,
         "current_mix": dict(goal_mix[stage]),
         "stage_rules": stage_rules,
         "daily_post_cap": daily_post_cap,
+        "bio_url": str(row.get("bio_url") or ""),
+        "bio_published_at": row.get("bio_published_at"),
         "updated_at": str(row.get("updated_at") or ""),
     }
 

@@ -165,6 +165,16 @@ class AppScheduler:
             replace_existing=True,
         )
 
+        # 13. Hourly: refresh static R2 link-in-bio pages for workspaces with tracked links
+        self._scheduler.add_job(
+            self._tick_bio_pages,
+            "interval",
+            hours=1,
+            id="bio_pages_tick",
+            replace_existing=True,
+            max_instances=1,
+        )
+
         self._scheduler.start()
         logger.info(
             "Started APScheduler (publish_due, token_check, nightly_backup, daily_report, weekly_report, collect_metrics, daily_trend_scan, inbox_and_deferred, autopilot_tick)"
@@ -292,6 +302,14 @@ class AppScheduler:
             await asyncio.to_thread(send_campaign_digest, self.paths)
         except Exception as exc:
             logger.error("Error in campaign_digest tick: %s", exc)
+
+    async def _tick_bio_pages(self) -> None:
+        try:
+            from videocreator.tracking.bio_page import refresh_all_bio_pages
+
+            await asyncio.to_thread(refresh_all_bio_pages, self.paths)
+        except Exception as exc:
+            logger.error("Error in bio_pages_tick: %s", exc)
 
     def stop(self) -> None:
         if self._scheduler is not None and self._scheduler.running:

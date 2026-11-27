@@ -4,8 +4,11 @@ import React, { useEffect, useState } from "react";
 import {
   ArrowRightCircle,
   CheckCircle2,
+  ExternalLink,
+  Globe,
   Loader2,
   Radio,
+  RefreshCw,
   Save,
   Sparkles,
 } from "lucide-react";
@@ -48,6 +51,8 @@ export interface ChannelProfileData {
   current_mix: StageGoalMix;
   stage_rules: Partial<Record<ChannelStage, { min_posts?: number }>>;
   daily_post_cap: number;
+  bio_url?: string;
+  bio_published_at?: string | null;
   updated_at: string;
 }
 
@@ -123,6 +128,9 @@ export function ChannelProfileTab({ onMessage, onError }: ChannelProfileTabProps
   const [dailyPostCap, setDailyPostCap] = useState(3);
   const [growthMinPosts, setGrowthMinPosts] = useState("");
   const [monetizeMinPosts, setMonetizeMinPosts] = useState("");
+  const [bioUrl, setBioUrl] = useState("");
+  const [bioPublishedAt, setBioPublishedAt] = useState<string | null>(null);
+  const [publishingBio, setPublishingBio] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirming, setConfirming] = useState(false);
 
@@ -151,6 +159,8 @@ export function ChannelProfileTab({ onMessage, onError }: ChannelProfileTabProps
     setMonetizeMinPosts(
       p.stage_rules?.monetize?.min_posts ? String(p.stage_rules.monetize.min_posts) : ""
     );
+    setBioUrl(p.bio_url || "");
+    setBioPublishedAt(p.bio_published_at || null);
   };
 
   const { loading, reload } = useApiQuery(
@@ -183,6 +193,35 @@ export function ChannelProfileTab({ onMessage, onError }: ChannelProfileTabProps
   useEffect(() => {
     onMessage("");
   }, [activeWorkspaceId, onMessage]);
+
+  const handlePublishBioPage = async () => {
+    onError("");
+    onMessage("");
+    setPublishingBio(true);
+    try {
+      const res = await apiFetch<{
+        url: string;
+        profile?: ChannelProfileData;
+      }>(`/api/v1/workspaces/${activeWorkspaceId}/bio-page/publish`, {
+        method: "POST",
+      });
+      if (res.profile) {
+        hydrateFromProfile(res.profile);
+      } else if (res.url) {
+        setBioUrl(res.url);
+      }
+      const msg = "Đã đăng lại trang bio tĩnh lên Cloudflare R2.";
+      onMessage(msg);
+      toast.success(msg);
+      await reload();
+    } catch (err) {
+      const m = err instanceof Error ? err.message : "Không thể đăng trang bio";
+      onError(m);
+      toast.error(m);
+    } finally {
+      setPublishingBio(false);
+    }
+  };
 
   const openBootstrapModal = () => {
     const initialNiche =
@@ -624,6 +663,58 @@ export function ChannelProfileTab({ onMessage, onError }: ChannelProfileTabProps
               )}
             </Button>
           </div>
+        </Card>
+
+        <Card className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <SectionHeading>
+              <Globe className="w-4 h-4 text-[var(--c-icon)]" /> Trang Link-in-Bio tĩnh (Cloudflare R2)
+            </SectionHeading>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={publishingBio}
+              onClick={() => void handlePublishBioPage()}
+            >
+              {publishingBio ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" /> Đang đăng lại...
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5" /> Đăng lại trang bio
+                </>
+              )}
+            </Button>
+          </div>
+
+          <p className="text-[12.5px] text-[var(--text-secondary)]">
+            Dùng đặt vào phần Tiểu sử (Bio) trên TikTok, Instagram và YouTube Shorts. Khi kênh đã có trang bio, bài đăng quảng bá trên các nền tảng này sẽ tự ghi mã tham chiếu ngắn để người xem mở đúng sản phẩm.
+          </p>
+
+          {bioUrl ? (
+            <div className="rounded-[9px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-[12.5px] flex flex-wrap items-center justify-between gap-2">
+              <a
+                href={bioUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 font-semibold text-[var(--c-icon)] hover:underline truncate max-w-full"
+              >
+                <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{bioUrl}</span>
+              </a>
+              {bioPublishedAt && (
+                <span className="text-[11.5px] text-[var(--text-muted)] tabular-nums">
+                  Cập nhật: {new Date(bioPublishedAt).toLocaleString("vi-VN")}
+                </span>
+              )}
+            </div>
+          ) : (
+            <div className="text-[12px] text-[var(--text-muted)]">
+              Chưa đăng trang bio công khai cho kênh này. Cấu hình Cloudflare R2 rồi bấm <strong>Đăng lại trang bio</strong> để khởi tạo URL cố định.
+            </div>
+          )}
         </Card>
       </form>
 

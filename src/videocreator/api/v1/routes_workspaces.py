@@ -17,6 +17,8 @@ from videocreator.channels import (
 )
 from videocreator.jobs import QuotaWaitRequested
 from videocreator.paths import AppPaths
+from videocreator.posting.base import PermanentPostError, TransientPostError
+from videocreator.tracking.bio_page import publish_bio_page
 from videocreator.workspaces import (
     archive_workspace,
     create_workspace,
@@ -201,6 +203,40 @@ def api_confirm_channel_stage(request: Request, workspace_id: int) -> JSONRespon
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return JSONResponse({"profile": profile})
+
+
+@router.post("/workspaces/{workspace_id}/bio-page/publish")
+def api_publish_workspace_bio_page(
+    request: Request, workspace_id: int
+) -> JSONResponse:
+    paths: AppPaths = request.app.state.paths
+    uploader = getattr(request.app.state, "bio_uploader", None)
+    try:
+        result = publish_bio_page(
+            paths,
+            workspace_id,
+            uploader=uploader,
+            force=True,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except PermanentPostError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Chưa cấu hình đầy đủ Cloudflare R2 (cần R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, "
+                "R2_SECRET_ACCESS_KEY, r2.bucket và r2.public_base) để đăng trang bio công khai."
+            ),
+        ) from exc
+    except TransientPostError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Không thể tải trang bio lên Cloudflare R2: {exc}",
+        ) from exc
+    profile = get_channel_profile(paths.db_file, workspace_id)
+    return JSONResponse({**result, "profile": profile})
 
 
 @router.post("/workspaces/{workspace_id}/bootstrap")

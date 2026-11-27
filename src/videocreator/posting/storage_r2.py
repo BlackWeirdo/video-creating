@@ -68,6 +68,38 @@ def upload_to_r2(
     return object_key, f"{public_base}/{object_key}"
 
 
+def upload_public_object(
+    paths: AppPaths,
+    object_key: str,
+    data: bytes,
+    *,
+    content_type: str,
+    cache_control: str = "max-age=300",
+    secrets_store: SecretsStore | None = None,
+) -> str:
+    """Uploads `data` bytes to R2 at a fixed `object_key` and returns its public URL (WP-2.4)."""
+    clean_key = str(object_key or "").strip().lstrip("/")
+    if not clean_key:
+        raise PermanentPostError("R2 object_key must not be empty")
+
+    client, bucket, public_base = _get_r2_client_and_config(paths, secrets_store)
+    put_kwargs: dict[str, object] = {
+        "Bucket": bucket,
+        "Key": clean_key,
+        "Body": bytes(data),
+        "ContentType": content_type,
+    }
+    if cache_control:
+        put_kwargs["CacheControl"] = cache_control
+
+    try:
+        client.put_object(**put_kwargs)
+    except Exception as exc:
+        raise TransientPostError(f"R2 put_object failed: {exc}") from exc
+
+    return f"{public_base}/{clean_key}"
+
+
 def delete_from_r2(
     paths: AppPaths,
     object_key: str,
