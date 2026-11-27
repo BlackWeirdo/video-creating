@@ -1,0 +1,98 @@
+import type {
+  SuggestionAssetRequest,
+  SuggestionAssetSummary,
+} from "@/app/trends/types";
+
+export type CampaignStatus = "active" | "paused" | "ended";
+
+export type ContentKind = "growth" | "promo";
+
+export type ContentStage =
+  | "idea"
+  | "accepted"
+  | "assets"
+  | "scripting"
+  | "rendering"
+  | "qa"
+  | "ready"
+  | "scheduled"
+  | "posted"
+  | "failed"
+  | "dropped";
+
+export interface CampaignOfferSummary {
+  id: number;
+  name: string;
+  kind: "own" | "affiliate" | string;
+  status: "active" | "paused" | "expired" | string;
+  product_id: number;
+}
+
+export interface CampaignBudgets {
+  muse_tasks_per_day?: number;
+  renders_per_day?: number;
+}
+
+export interface CampaignRecord {
+  id: number;
+  workspace_id: number;
+  offer_id: number | null;
+  offer: CampaignOfferSummary | null;
+  name: string;
+  status: CampaignStatus;
+  daily_target: number;
+  autonomy_level: number;
+  budgets: CampaignBudgets;
+  stage_counts: Record<string, number>;
+  created_at: string;
+}
+
+export interface ContentItemRecord {
+  id: number;
+  campaign_id: number;
+  workspace_id: number;
+  kind: ContentKind;
+  stage: ContentStage;
+  suggestion_id: number | null;
+  suggestion_text: string;
+  video_id: number | null;
+  video_title: string;
+  video_status: string | null;
+  quality_score: number | null;
+  format_id: number | null;
+  angle: string;
+  attempts: number;
+  next_action_at: string | null;
+  error: string | null;
+  asset_summary: SuggestionAssetSummary | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ConductorTickResult {
+  created: number;
+  advanced: number;
+  failed: number;
+  held_by_budget: number;
+  no_candidates: number;
+  offer_inactive: number;
+}
+
+export interface KanbanColumnSpec {
+  id: string;
+  label: string;
+  stages: ContentStage[];
+}
+
+export const KANBAN_COLUMNS: KanbanColumnSpec[] = [
+  { id: "idea", label: "Ý tưởng", stages: ["idea", "accepted"] },
+  { id: "assets", label: "Sinh cảnh", stages: ["assets"] },
+  { id: "scripting", label: "Kịch bản", stages: ["scripting"] },
+  { id: "rendering", label: "Dựng", stages: ["rendering"] },
+  { id: "qa", label: "Kiểm định", stages: ["qa"] },
+  { id: "ready", label: "Sẵn sàng", stages: ["ready"] },
+  { id: "scheduled", label: "Đã lên lịch", stages: ["scheduled"] },
+  { id: "posted", label: "Đã đăng", stages: ["posted"] },
+];
+
+export type { SuggestionAssetRequest, SuggestionAssetSummary };

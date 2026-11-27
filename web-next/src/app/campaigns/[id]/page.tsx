@@ -1,0 +1,298 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Loader2,
+  Pause,
+  Play,
+  RefreshCw,
+  Rocket,
+  Square,
+  Tag,
+  Zap,
+} from "lucide-react";
+import { toast } from "sonner";
+import { apiFetch } from "@/lib/api";
+import { useApiQuery } from "@/hooks/useApiQuery";
+import type {
+  CampaignRecord,
+  CampaignStatus,
+  ConductorTickResult,
+  ContentItemRecord,
+} from "@/app/campaigns/types";
+import { CampaignKanbanBoard } from "@/app/campaigns/_components/CampaignKanbanBoard";
+import { PageHeader } from "@/components/vc/PageHeader";
+import { Card } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+
+const STATUS_BADGE: Record<
+  CampaignStatus,
+  { label: string; tone: "emerald" | "amber" | "neutral" }
+> = {
+  active: { label: "Đang chạy", tone: "emerald" },
+  paused: { label: "Tạm dừng", tone: "amber" },
+  ended: { label: "Đã kết thúc", tone: "neutral" },
+};
+
+interface CampaignKanbanBundle {
+  campaign: CampaignRecord;
+  items: ContentItemRecord[];
+}
+
+export default function CampaignDetailKanbanPage() {
+  const params = useParams<{ id: string }>();
+  const campaignId = Number(params?.id || 0);
+  const [busyAction, setBusyAction] = useState(false);
+
+  const { data, loading, error, reload } = useApiQuery<CampaignKanbanBundle>(
+    (signal) =>
+      apiFetch<CampaignKanbanBundle>(`/api/v1/campaigns/${campaignId}/items`, {
+        signal,
+      }),
+    [campaignId],
+    {
+      enabled: campaignId > 0,
+      fallbackError: "Không thể tải bảng Kanban của chiến dịch",
+    }
+  );
+
+  const campaign = data?.campaign || null;
+  const items = data?.items || [];
+
+  const hasInFlightItems = items.some(
+    (it) =>
+      it.stage !== "posted" && it.stage !== "failed" && it.stage !== "dropped"
+  );
+  const shouldPoll = Boolean(
+    campaign && (campaign.status === "active" || hasInFlightItems)
+  );
+
+  // Poll on the same 3500ms cadence as `/trends`, skipping hidden tabs
+  useEffect(() => {
+    if (!shouldPoll) return;
+    const timer = window.setInterval(() => {
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "hidden"
+      ) {
+        return;
+      }
+      void reload();
+    }, 3500);
+    return () => window.clearInterval(timer);
+  }, [shouldPoll, reload]);
+
+  const handleManualTick = async () => {
+    if (!campaign) return;
+    setBusyAction(true);
+    try {
+      const res = await apiFetch<{ result: ConductorTickResult }>(
+        `/api/v1/campaigns/${campaign.id}/tick`,
+        { method: "POST" }
+      );
+      const r = res.result;
+      toast.success(
+        `Đã chạy lượt điều phối: tạo mới ${r.created}, đẩy tiếp ${r.advanced}, chờ ngân sách ${r.held_by_budget}, thiếu xu hướng ${r.no_candidates}.`
+      );
+      await reload();
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Không thể chạy lượt điều phối"
+      );
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handlePauseResume = async () => {
+    if (!campaign) return;
+    setBusyAction(true);
+    try {
+      if (campaign.status === "active") {
+        await apiFetch(`/api/v1/campaigns/${campaign.id}/pause`, {
+          method: "POST",
+        });
+        toast.info("Đã tạm dừng chiến dịch.");
+      } else if (campaign.status === "paused") {
+        await apiFetch(`/api/v1/campaigns/${campaign.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ status: "active" }),
+        });
+        toast.success("Đã tiếp tục chiến dịch.");
+      }
+      await reload();
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Không thể cập nhật trạng thái chiến dịch"
+      );
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleEnd = async () => {
+    if (!campaign) return;
+    setBusyAction(true);
+    try {
+      await apiFetch(`/api/v1/campaigns/${campaign.id}/end`, {
+        method: "POST",
+      });
+      toast.info("Đã kết thúc chiến dịch.");
+      await reload();
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Không thể kết thúc chiến dịch"
+      );
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const stMeta = campaign
+    ? STATUS_BADGE[campaign.status] || STATUS_BADGE.active
+    : STATUS_BADGE.active;
+  const readyCount = items.filter((it) => it.stage === "ready").length;
+
+  return (
+    <div className="max-w-[1440px] mx-auto space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Link
+          href="/campaigns"
+          className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+        >
+          <ArrowLeft className="w-4 h-4" /> Danh sách Chiến dịch
+        </Link>
+
+        {readyCount > 0 && (
+          <Button asChild size="sm" variant="emerald">
+            <Link href="/approval">
+              <CheckCircle2 className="w-3.5 h-3.5" /> Mở Hàng chờ Duyệt (
+              {readyCount} video sẵn sàng)
+            </Link>
+          </Button>
+        )}
+      </div>
+
+      <PageHeader
+        icon={<Rocket className="w-5 h-5" />}
+        title={campaign ? campaign.name : `Chiến dịch #${campaignId}`}
+        badges={
+          campaign ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge tone={stMeta.tone}>{stMeta.label}</Badge>
+              <Badge tone="cluster" className="tabular-nums">
+                Mục tiêu: {campaign.daily_target} video/ngày
+              </Badge>
+              <Badge tone="neutral">Mức tự động 1 (chờ duyệt)</Badge>
+            </div>
+          ) : undefined
+        }
+        description={
+          campaign
+            ? campaign.offer
+              ? `Gắn Offer "${campaign.offer.name}" (${campaign.offer.kind === "affiliate" ? "Affiliate" : "Sản phẩm của tôi"}) — tự động chia tỷ lệ Tăng trưởng / Quảng bá theo giai đoạn kênh.`
+              : "Chế độ Chỉ kéo traffic — 100% nội dung tăng trưởng (growth) nuôi kênh."
+            : "Theo dõi trực quan tiến trình từng mục nội dung từ Ý tưởng tới Đã đăng."
+        }
+        actions={
+          campaign ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={loading}
+                onClick={() => void reload()}
+              >
+                <RefreshCw className="w-3.5 h-3.5" /> Làm mới
+              </Button>
+              {campaign.status === "active" && (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={busyAction}
+                  onClick={() => void handleManualTick()}
+                >
+                  {busyAction ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Zap className="w-3.5 h-3.5" />
+                  )}
+                  Chạy điều phối ngay
+                </Button>
+              )}
+              {campaign.status !== "ended" && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={busyAction}
+                  onClick={() => void handlePauseResume()}
+                >
+                  {campaign.status === "active" ? (
+                    <>
+                      <Pause className="w-3.5 h-3.5" /> Tạm dừng
+                    </>
+                  ) : (
+                    <>
+                      <Play className="w-3.5 h-3.5" /> Tiếp tục
+                    </>
+                  )}
+                </Button>
+              )}
+              {campaign.status !== "ended" && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="danger"
+                  disabled={busyAction}
+                  onClick={() => void handleEnd()}
+                >
+                  <Square className="w-3.5 h-3.5" /> Kết thúc
+                </Button>
+              )}
+            </div>
+          ) : undefined
+        }
+      />
+
+      {campaign?.offer && campaign.offer.status !== "active" && (
+        <div
+          role="status"
+          className="rounded-[11px] border border-[var(--st-amber-bd)] bg-[var(--st-amber-bg)] px-4 py-2.5 text-[12.5px] text-[var(--st-amber-tx)] flex items-center gap-2"
+        >
+          <Tag className="w-4 h-4 shrink-0" />
+          <span>
+            Offer gắn kèm hiện ở trạng thái{" "}
+            <strong>{campaign.offer.status}</strong>; Conductor tự động chuyển
+            sang tạo 100% nội dung tăng trưởng cho tới khi Offer hoạt động lại.
+          </span>
+        </div>
+      )}
+
+      {error && (
+        <div
+          role="alert"
+          className="rounded-[11px] border border-[var(--st-rose-bd)] bg-[var(--st-rose-bg)] px-4 py-2.5 text-[13px] text-[var(--st-rose-tx)]"
+        >
+          {error}
+        </div>
+      )}
+
+      {loading && !data ? (
+        <Card className="py-14 flex items-center justify-center gap-2 text-[13.5px] text-[var(--text-muted)]">
+          <Loader2 className="w-4 h-4 animate-spin" /> Đang tải bảng Kanban...
+        </Card>
+      ) : (
+        <CampaignKanbanBoard items={items} />
+      )}
+    </div>
+  );
+}

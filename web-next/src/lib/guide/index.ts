@@ -81,6 +81,9 @@ export function resolvePageGuide(pathname: string): PageGuide {
   if (/^\/videos\/[^/]+$/.test(clean) && PAGE_GUIDE_BY_ROUTE["/videos/[id]"]) {
     return PAGE_GUIDE_BY_ROUTE["/videos/[id]"];
   }
+  if (/^\/campaigns\/[^/]+$/.test(clean) && PAGE_GUIDE_BY_ROUTE["/campaigns/[id]"]) {
+    return PAGE_GUIDE_BY_ROUTE["/campaigns/[id]"];
+  }
   for (const guide of ALL_PAGE_GUIDES) {
     if (guide.route !== "/" && !guide.route.includes("[") && clean.startsWith(`${guide.route}/`)) {
       return guide;

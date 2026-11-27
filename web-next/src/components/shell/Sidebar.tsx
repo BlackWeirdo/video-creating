@@ -32,13 +32,13 @@ import { NavItemRow } from "@/components/shell/NavItem";
 import { WorkspaceSwitcher } from "@/components/shell/WorkspaceSwitcher";
 import { cn } from "@/lib/utils";
 
-const DEFAULT_FAVS = ["/localize", "/approval"];
+const DEFAULT_FAVS = ["/campaigns", "/approval"];
 const DEFAULT_OPEN: Record<ClusterId, boolean> = {
+  produce: true,
   source: true,
-  produce: false,
-  adapt: true,
   edit: false,
   publish: true,
+  adapt: false,
 };
 
 export function Sidebar({

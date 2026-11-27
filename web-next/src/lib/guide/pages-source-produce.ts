@@ -218,6 +218,107 @@ export const SOURCE_AND_PRODUCE_GUIDES: PageGuide[] = [
     keywords: "xu huong trend quet tiktok youtube google trends apify cong thuc hook",
   },
   {
+    route: "/campaigns",
+    title: "Chiến dịch & Điều phối Sản xuất Tự động",
+    clusterId: "produce",
+    clusterLabel: "Chiến dịch",
+    allowedPolicies: ["strict_footage", "hybrid_remix", "full_ai"],
+    purpose:
+      "Trung tâm điều hành chiến dịch theo kênh: chỉ cần chọn Kênh, gắn Offer (hoặc chế độ Chỉ kéo traffic) và đặt sản lượng mục tiêu mỗi ngày; Campaign Conductor sẽ tự động vận hành dây chuyền từ ý tưởng tới video chờ duyệt.",
+    doBefore: [
+      {
+        label: "Hồ sơ kênh (/settings?tab=channel)",
+        href: "/settings?tab=channel",
+        reason: "Thiết lập persona và tỷ lệ Tăng trưởng / Quảng bá theo giai đoạn kênh.",
+      },
+      {
+        label: "Offer & Liên kết bán (/offers)",
+        href: "/offers",
+        reason: "Nếu muốn chạy chiến dịch bán hàng hoặc tiếp thị liên kết.",
+      },
+    ],
+    prerequisites: [
+      "Kênh đã có ít nhất 1 nguồn xu hướng hoạt động hoặc video xu hướng đã phân tích để Conductor lấy làm nguyên liệu ý tưởng.",
+    ],
+    steps: [
+      {
+        title: "Bấm 'Tạo Chiến dịch Mới' và làm theo Wizard 4 bước",
+        detail:
+          "Chọn kênh, chọn 'Chỉ kéo traffic' hoặc gắn Offer đang hoạt động, chọn sản lượng 1–6 video/ngày và xác nhận Mức tự động 1 (chờ duyệt).",
+        buttonLabel: "Tạo Chiến dịch Mới",
+      },
+      {
+        title: "Bấm 'Chạy ngay' hoặc để lịch tự động 10 phút/lần vận hành",
+        detail:
+          "Hệ thống tự bổ sung ý tưởng còn thiếu trong ngày, kiểm ngân sách Muse/dựng và đẩy từng mục sang sinh cảnh, viết kịch bản, dựng MP4.",
+        buttonLabel: "Chạy ngay",
+      },
+      {
+        title: "Bấm 'Mở Bảng Kanban' để theo dõi chi tiết từng mục nội dung",
+        detail:
+          "Xem ngay số mục ở từng cột từ Ý tưởng tới Sẵn sàng duyệt, hoặc tạm dừng/kết thúc chiến dịch bất kỳ lúc nào.",
+        buttonLabel: "Mở Bảng Kanban",
+      },
+    ],
+    outputWhere:
+      "Mỗi mục nội dung hoàn tất dựng & kiểm định sẽ vào cột Sẵn sàng trên Kanban, hiển thị tại Duyệt & Lịch đăng (/approval) và được tổng hợp vào tin Telegram lúc 20:00.",
+    doAfter: [{ label: "Duyệt & Lịch đăng", href: "/approval" }],
+    commonErrors: [
+      {
+        problem: "Bấm 'Chạy ngay' báo thiếu xu hướng (no_candidates)",
+        fix: "Mỗi video xu hướng đã phân tích chỉ dùng cho 1 đề xuất. Hãy vào trang Xu hướng & Công thức (/trends) quét thêm hoặc dán thêm liên kết mới.",
+      },
+    ],
+    keywords: "chien dich campaign dieu phoi conductor traffic offer kanban",
+  },
+  {
+    route: "/campaigns/[id]",
+    title: "Bảng Kanban Tiến trình Chiến dịch",
+    clusterId: "produce",
+    clusterLabel: "Chiến dịch",
+    allowedPolicies: ["strict_footage", "hybrid_remix", "full_ai"],
+    purpose:
+      "Theo dõi trực quan 8 cột trạng thái của một chiến dịch (Ý tưởng → Sinh cảnh → Kịch bản → Dựng → Kiểm định → Sẵn sàng → Đã lên lịch → Đã đăng), tiến độ sinh cảnh AI và khu vực Lỗi / Bỏ.",
+    doBefore: [
+      {
+        label: "Danh sách Chiến dịch (/campaigns)",
+        href: "/campaigns",
+        reason: "Khởi tạo hoặc chọn chiến dịch cần theo dõi.",
+      },
+    ],
+    prerequisites: [
+      "Bảng Kanban tự động làm mới mỗi 3,5 giây khi tab đang mở và chiến dịch có mục đang xử lý.",
+    ],
+    steps: [
+      {
+        title: "Theo dõi tiến độ sinh cảnh AI ở các thẻ chưa có video",
+        detail:
+          "Thẻ ở giai đoạn Sinh cảnh hiển thị số cảnh sẵn sàng/tổng số cảnh; bấm 'Cảnh AI' trên thẻ để xem trạng thái từng nhịp.",
+        buttonLabel: "Cảnh AI",
+      },
+      {
+        title: "Bấm vào tiêu đề thẻ hoặc mã 'Video #' để mở chi tiết video",
+        detail:
+          "Khi mục nội dung đã sinh kịch bản và video, bấm trực tiếp vào thẻ để sang trang /videos/[id] xem trước MP4, phụ đề và điểm kiểm định.",
+      },
+      {
+        title: "Mở mục 'Lỗi / Bỏ' ở cuối bảng nếu cần kiểm tra sự cố",
+        detail:
+          "Các mục dựng lỗi quá 3 lần thử lại hoặc bị từ chối được gom gọn kèm nguyên nhân cụ thể.",
+      },
+    ],
+    outputWhere:
+      "Các thẻ ở cột 'Sẵn sàng' sẵn sàng để duyệt đăng tại /approval hoặc qua nút duyệt nhanh trên Telegram.",
+    doAfter: [{ label: "Duyệt & Lịch đăng", href: "/approval" }],
+    commonErrors: [
+      {
+        problem: "Thẻ dừng ở cột 'Ý tưởng' dù đã qua lượt điều phối",
+        fix: "Kiểm tra xem chiến dịch đã chạm giới hạn cảnh Muse/ngày hoặc lượt dựng/ngày trong cấu hình ngân sách hay chưa.",
+      },
+    ],
+    keywords: "kanban chien dich chi tiet tien trinh sinh canh san sang loi bo",
+  },
+  {
     route: "/offers",
     title: "Offer & Liên kết Khai thác Doanh thu",
     clusterId: "source",

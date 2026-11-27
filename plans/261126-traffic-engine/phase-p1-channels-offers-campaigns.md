@@ -170,13 +170,11 @@ CREATE INDEX idx_content_items_campaign_stage ON content_items(campaign_id, stag
 - Callback `dg_ok:<campaign_id>` trong `tg/callback_video.py`: chạy lại `evaluate_hard_gates` trước khi gọi `approvals.bulk_approve`, chỉ duyệt video `pending_approval` thuộc campaign có `hard_gates` rỗng.
 - Test: `tests/test_p1_digest.py`.
 
-## WP-1.11 Giao diện lấy Campaign làm trung tâm
+## WP-1.11 Giao diện lấy Campaign làm trung tâm ✅
 
-- Trang `/campaigns`: danh sách campaign; trang chi tiết là **kanban theo `content_items.stage`** (cột: Ý tưởng → Sinh cảnh → Kịch bản → Dựng → Kiểm định → Sẵn sàng → Đã lên lịch → Đã đăng), mỗi thẻ mở `/videos/[id]`.
-- Wizard tạo campaign: chọn kênh → chọn offer hoặc "Chỉ kéo traffic" → `daily_target` → mức tự động.
-- Sidebar (`components/shell/Sidebar.tsx`): nhóm "Chiến dịch" lên đầu; 9 Studio gom vào nhóm "Nâng cao".
-- Dùng `useApiQuery` + `apiFetch`; kiểu dữ liệu đặt trong `app/campaigns/types.ts`; chữ hiển thị tiếng Việt.
-- Sau khi sửa frontend: `npm run lint` và `npm run build` (app desktop chạy từ `.next/standalone`).
+- Trang `/campaigns` (`app/campaigns/page.tsx`) + kiểu dữ liệu `app/campaigns/types.ts`: danh sách chiến dịch theo workspace, nút chạy điều phối ngay, tạm dừng/tiếp tục/kết thúc, và Wizard 4 bước (`CampaignWizardModal.tsx`: chọn kênh → chọn Offer đang hoạt động hoặc "Chỉ kéo traffic" → `daily_target` 1–6 → mức tự động 1 kèm ghi chú "Mức 2/3 có ở bản sau").
+- Trang chi tiết `/campaigns/[id]` (`app/campaigns/[id]/page.tsx` + `CampaignKanbanBoard.tsx`): bảng Kanban 8 cột theo `content_items.stage` (`Ý tưởng` → `Sinh cảnh` → `Kịch bản` → `Dựng` → `Kiểm định` → `Sẵn sàng` → `Đã lên lịch` → `Đã đăng`) + khu thu gọn `"Lỗi / Bỏ"` hiển thị `error`; thẻ có `video_id` mở `/videos/[id]`, thẻ chưa có video hiển thị tiến độ sinh cảnh AI như `/trends`; poll `useApiQuery` chu kỳ 3,5 giây và tự bỏ qua khi tab ẩn.
+- Sidebar (`config/navigation.ts` + `components/shell/Sidebar.tsx`): nhóm `"Chiến dịch"` lên đầu (`/campaigns`, `/offers`), gom các Studio chuyển thể và sản xuất chuyên biệt vào nhóm `"Nâng cao"` (giữ nguyên toàn bộ đường dẫn trang).
 
 ---
 
