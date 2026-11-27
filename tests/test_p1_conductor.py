@@ -324,7 +324,7 @@ def test_conductor_muse_budget_holds_idea_and_failed_video_retries_then_fails_on
         budgets={"muse_tasks_per_day": 6},
     )
 
-    t0 = datetime.now(timezone.utc).replace(microsecond=0)
+    t0 = datetime(2026, 11, 27, 2, 0, tzinfo=timezone.utc)
     writer = ConductorSuggestWriter(shot_id=shot_id)
 
     # Tick 1 creates 1 `idea` item
@@ -335,9 +335,10 @@ def test_conductor_muse_budget_holds_idea_and_failed_video_retries_then_fails_on
     item_id = items[0]["id"]
     sid = int(items[0]["suggestion_id"])
 
-    # Seed 3 Muse tasks today for this suggestion -> 3 + 4 = 7 > 6 (`muse_tasks_per_day`)!
+    # Seed 3 Muse tasks today (`t0`) for this suggestion -> 3 + 4 = 7 > 6 (`muse_tasks_per_day`)!
+    muse_task_ids: list[int] = []
     for idx in range(3):
-        create_muse_task(
+        mt = create_muse_task(
             paths.db_file,
             workspace_id=ws_id,
             kind="video",
@@ -346,6 +347,12 @@ def test_conductor_muse_budget_holds_idea_and_failed_video_retries_then_fails_on
             ref_type="suggestion",
             ref_id=sid,
             prompt=f"Scene {idx}",
+        )
+        muse_task_ids.append(int(mt["id"]))
+    with get_conn(paths.db_file) as conn:
+        conn.execute(
+            f"UPDATE muse_tasks SET created_at = '2026-11-27T02:01:00Z' WHERE id IN ({','.join('?' for _ in muse_task_ids)})",
+            muse_task_ids,
         )
 
     # Tick 2 holds item at `idea` due to Muse budget!
