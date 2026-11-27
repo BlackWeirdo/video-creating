@@ -439,12 +439,30 @@ def request_assets(
         if isinstance(formula_obj.get("trend_analysis"), dict)
         else {}
     )
-    product = _select_workspace_product(
-        paths.db_file,
-        ws_id,
-        str(sug.get("text") or ""),
-        str(trend_analysis.get("hook") or ""),
-    )
+    content_kind = str(
+        sug.get("content_kind") or formula_obj.get("content_kind") or "promo"
+    ).strip().lower()
+
+    product: dict[str, Any] | None = None
+    if content_kind != "growth":
+        raw_fpid = formula_obj.get("product_id")
+        if raw_fpid is not None and str(raw_fpid).isdigit() and int(raw_fpid) > 0:
+            cand_prod = get_product(paths.db_file, int(raw_fpid))
+            if (
+                cand_prod is not None
+                and int(cand_prod.get("workspace_id") or 0) == ws_id
+                and cand_prod.get("images")
+                and isinstance(cand_prod["images"], list)
+                and str(cand_prod["images"][0] or "").strip()
+            ):
+                product = cand_prod
+        else:
+            product = _select_workspace_product(
+                paths.db_file,
+                ws_id,
+                str(sug.get("text") or ""),
+                str(trend_analysis.get("hook") or ""),
+            )
     prod_refs: list[dict[str, Any]] = []
     if product is not None:
         first_img = str(product["images"][0]).strip()

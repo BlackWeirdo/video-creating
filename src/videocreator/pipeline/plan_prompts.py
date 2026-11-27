@@ -151,15 +151,23 @@ def build_planner_prompt(
     fix_hint: str | None = None,
     feedback_hint: str | None = None,
     channel: str = DEFAULT_CHANNEL_LABEL,
+    content_kind: str = "promo",
 ) -> str:
-    shot_lines = _grouped_shot_lines(shots, products)
+    clean_kind = str(content_kind or "promo").strip().lower()
+    is_growth = clean_kind == "growth"
+
+    if is_growth:
+        shot_lines = [_shot_line(s) for s in shots]
+    else:
+        shot_lines = _grouped_shot_lines(shots, products)
 
     prod_lines = []
-    for p in products:
-        prod_lines.append(
-            f"- Sản phẩm #{p['id']} '{p['name']}': chất liệu='{p['material']}', "
-            f"thông số={json.dumps(p['facts'], ensure_ascii=False)}"
-        )
+    if not is_growth:
+        for p in products:
+            prod_lines.append(
+                f"- Sản phẩm #{p['id']} '{p['name']}': chất liệu='{p['material']}', "
+                f"thông số={json.dumps(p['facts'], ensure_ascii=False)}"
+            )
 
     formulas_str = ", ".join(DEFAULT_FORMULAS[: max(1, count)])
     lang_label = "Tiếng Việt" if caption_lang == "vi" else "Tiếng Anh (English)"
@@ -170,6 +178,11 @@ def build_planner_prompt(
     )
 
     extra_blocks = ""
+    if is_growth:
+        extra_blocks += (
+            "\nĐỊNH HƯỚNG NỘI DUNG TĂNG TRƯỞNG KÊNH (growth):\n"
+            "- Tập trung giữ chân khán giả trong 1–3 giây đầu, mang lại giá trị/kiến thức/giải trí trong ngách, không quảng cáo bán hàng.\n"
+        )
     analysis: dict[str, Any] = {}
     if formula:
         if isinstance(formula, dict):
@@ -195,6 +208,24 @@ def build_planner_prompt(
             "Tránh lặp lại các lỗi trên trong kịch bản mới.\n"
         )
 
+    facts_section = (
+        ""
+        if is_growth
+        else (
+            "\n\nNGUỒN SỰ THẬT SẢN PHẨM (facts_json):\n"
+            + (
+                "\n".join(prod_lines)
+                if prod_lines
+                else "- Không có thông số sản phẩm. Cấm tự bịa chất liệu/đá/kích thước/giá."
+            )
+        )
+    )
+    rule_2 = (
+        "2. Tuyệt đối KHÔNG tự bịa chất liệu, thành phần, kích thước, trọng lượng, giá tiền hay công dụng cụ thể không kiểm chứng được.\n"
+        if is_growth
+        else "2. Tuyệt đối KHÔNG tự bịa chất liệu, thành phần, kích thước, trọng lượng, giá tiền hay công dụng nếu không có trong NGUỒN SỰ THẬT SẢN PHẨM.\n"
+    )
+
     return (
         f"Hãy lập {count} kịch bản video ngắn 9:16 khác nhau cho {channel}.\n"
         f"- Thời lượng mục tiêu mỗi kịch bản: khoảng {target_duration_s:.0f} giây.\n"
@@ -205,12 +236,11 @@ def build_planner_prompt(
         + extra_blocks
         + "\nDANH SÁCH SHOT CÓ THẬT (CHỈ ĐƯỢC CHỌN shot_id TRONG DANH SÁCH NÀY):\n"
         + "\n".join(shot_lines)
-        + "\n\nNGUỒN SỰ THẬT SẢN PHẨM (facts_json):\n"
-        + ("\n".join(prod_lines) if prod_lines else "- Không có thông số sản phẩm. Cấm tự bịa chất liệu/đá/kích thước/giá.")
+        + facts_section
         + "\n\nQUY TẮC BẮT BUỘC (BR-PRD-04..05, BR-CAP-01):\n"
         "1. Chỉ dùng `shot_id` có trong danh sách trên; `start_s` và `duration_s` phải nằm trong phạm vi của shot đó (`duration_s >= 0.7`).\n"
-        "2. Tuyệt đối KHÔNG tự bịa chất liệu, thành phần, kích thước, trọng lượng, giá tiền hay công dụng nếu không có trong NGUỒN SỰ THẬT SẢN PHẨM.\n"
-        "3. Mỗi kịch bản trả về đủ 4 caption riêng biệt: `facebook` (3-5 hashtag), `instagram` (3-8 hashtag), `threads` (<=500 ký tự, tối đa 1 hashtag), `tiktok` (3-6 hashtag).\n"
+        + rule_2
+        + "3. Mỗi kịch bản trả về đủ 4 caption riêng biệt: `facebook` (3-5 hashtag), `instagram` (3-8 hashtag), `threads` (<=500 ký tự, tối đa 1 hashtag), `tiktok` (3-6 hashtag).\n"
         "4. Mỗi kịch bản chỉ dùng shot của MỘT sản phẩm (được thêm shot 'Không gắn sản phẩm'), trừ khi `formula` chứa `collection` hoặc `suu-tap`.\n"
         "5. Có PHÂN TÍCH VIDEO MẪU thì bám theo mở đầu, cấu trúc và nhịp cắt của nó; không chép nguyên lời hay caption của video mẫu."
     )

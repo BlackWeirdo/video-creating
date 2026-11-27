@@ -52,11 +52,11 @@ def trim_analysis(analysis: dict[str, Any]) -> dict[str, Any]:
 
 
 def load_suggestion_formula(db_file: Path, suggestion_id: int) -> dict[str, Any] | None:
-    """`suggestions.formula_json` plus `trend_analysis` and `trend_item_id` read from the linked trend item."""
+    """`suggestions.formula_json` plus `trend_analysis`, `content_kind`, `offer_id`, `format_id`, and `trend_item_id`."""
     row = query_one(
         db_file,
         """
-        SELECT s.trend_item_id, s.formula_json, t.analysis_json
+        SELECT s.trend_item_id, s.formula_json, s.content_kind, s.offer_id, s.format_id, t.analysis_json
         FROM suggestions s
         LEFT JOIN trend_items t ON t.id = s.trend_item_id
         WHERE s.id = ?
@@ -70,6 +70,11 @@ def load_suggestion_formula(db_file: Path, suggestion_id: int) -> dict[str, Any]
         formula = {"formula": str(formula)}
     if row.get("trend_item_id") is not None:
         formula["trend_item_id"] = int(row["trend_item_id"])
+    formula.setdefault("content_kind", str(row.get("content_kind") or "promo"))
+    if row.get("offer_id") is not None:
+        formula.setdefault("offer_id", int(row["offer_id"]))
+    if row.get("format_id") is not None:
+        formula.setdefault("format_id", int(row["format_id"]))
     analysis = loads_or(row.get("analysis_json"), {})
     if isinstance(analysis, dict):
         trimmed = trim_analysis(analysis)

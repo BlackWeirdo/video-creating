@@ -67,7 +67,22 @@ CRITERIA: tuple[tuple[str, str], ...] = (
     ("pacing_sync", "Khớp hình và lời"),
 )
 
+GROWTH_CRITERIA: tuple[tuple[str, str], ...] = (
+    ("hook", "Mở đầu"),
+    ("product_clarity", "Giữ chân & giá trị"),
+    ("text_safe_zone", "Chữ trong vùng an toàn"),
+    ("pacing_sync", "Khớp hình và lời"),
+)
+
 TREND_CRITERION: tuple[str, str] = ("trend_alignment", "Độ bám xu hướng")
+
+
+def criteria_labels(content_kind: str = "promo") -> tuple[tuple[str, str], ...]:
+    """Returns criterion `(field_key, label)` pairs for `promo` or `growth` while keeping schema keys unchanged."""
+    if str(content_kind or "promo").strip().lower() == "growth":
+        return GROWTH_CRITERIA
+    return CRITERIA
+
 
 RUBRIC = (
     "Thang điểm có mốc cho từng tiêu chí:\n"
@@ -83,30 +98,66 @@ RUBRIC = (
     "Nếu ảnh/video không đủ để chấm thì đặt can_judge = false và ghi lý do."
 )
 
+GROWTH_RUBRIC = (
+    "Thang điểm có mốc cho từng tiêu chí (nội dung tăng trưởng kênh — KHÔNG yêu cầu xuất hiện sản phẩm):\n"
+    "1. Mở đầu (ảnh 0.3s, 1.3s, 2.3s): 2 = hình tối/mờ, tĩnh lặng nhàm chán; 5 = vào đề hơi chậm; "
+    "8 = gây chú ý rõ ngay trong 1–3 giây đầu bằng chuyển động hoặc chữ mở đầu cuốn hút; "
+    "10 = mở đầu cực kỳ bắt mắt và kích thích tò mò ngay ảnh đầu.\n"
+    "2. Giữ chân & giá trị (ghi vào trường `product_clarity`): 2 = nội dung lan man, hình ảnh vô nghĩa hoặc lặp lại nhàm chán; "
+    "5 = có thông tin/giải trí cơ bản nhưng đều đều; 8 = hình ảnh rõ nét, nhịp chuyển cảnh cuốn hút, mang lại giá trị hữu ích hoặc giải trí rõ rệt; "
+    "10 = giữ chân xuyên suốt từ đầu tới cuối, giàu giá trị chia sẻ trong ngách.\n"
+    "3. Chữ trong vùng an toàn (không chạm 15% trên, 25% dưới, 12% mép phải): 2 = chữ bị che/cắt; "
+    "5 = sát mép; 8 = gọn trong vùng an toàn; 10 = gọn và dễ đọc. Không có chữ thì cho 8.\n"
+    "4. Khớp hình và lời: 2 = lời nói về thứ không có trong hình; 5 = khớp một phần; 8 = lời khớp cảnh; "
+    "10 = lời và nhịp cảnh khớp hoàn toàn.\n"
+    "Với mỗi tiêu chí, ghi `evidence` (giây + điều thấy được) TRƯỚC rồi mới cho `score`. "
+    "Nếu ảnh/video không đủ để chấm thì đặt can_judge = false và ghi lý do."
+)
+
 TREND_RUBRIC_ADDON = (
     "\n5. Độ bám xu hướng (`trend_alignment`): 2 = lệch hẳn nhịp cắt, mở đầu chậm hoặc bố cục chữ trái ngược bản mẫu; "
     "5 = chỉ bám một phần; 8 = khớp rõ vai trò mở đầu, tốc độ chuyển cảnh và bố cục chữ (`hook_layout`) của mẫu xu hướng; "
     "10 = bám sát tinh thần & nhịp điệu mẫu xu hướng mà vẫn giữ nguyên vẻ chân thực của sản phẩm."
 )
 
+GROWTH_TREND_RUBRIC_ADDON = (
+    "\n5. Độ bám xu hướng (`trend_alignment`): 2 = lệch hẳn nhịp cắt, mở đầu chậm hoặc bố cục chữ trái ngược bản mẫu; "
+    "5 = chỉ bám một phần; 8 = khớp rõ vai trò mở đầu, tốc độ chuyển cảnh và bố cục chữ (`hook_layout`) của mẫu xu hướng; "
+    "10 = bám sát tinh thần & nhịp điệu mẫu xu hướng một cách tự nhiên và cuốn hút."
+)
 
-def _active_criteria(res: VideoQualityScore) -> list[tuple[str, str]]:
-    items = list(CRITERIA)
+
+def _active_criteria(res: VideoQualityScore, content_kind: str = "promo") -> list[tuple[str, str]]:
+    items = list(criteria_labels(content_kind))
     if res.trend_alignment is not None:
         items.append(TREND_CRITERION)
     return items
 
 
-def overall_from(res: VideoQualityScore) -> float:
+def overall_from(res: VideoQualityScore, content_kind: str = "promo") -> float:
     """Overall score computed from the active criteria (4 standard, or 5 when trend-linked)."""
-    return round(mean(getattr(res, key).score for key, _ in _active_criteria(res)), 2)
+    return round(mean(getattr(res, key).score for key, _ in _active_criteria(res, content_kind)), 2)
 
 
-def weakest_hint(res: VideoQualityScore) -> str:
+def weakest_hint(res: VideoQualityScore, content_kind: str = "promo") -> str:
     """The lowest criterion with its evidence, e.g. "Mở đầu 5/10: 0-2s chưa thấy sản phẩm"."""
-    key, label = min(_active_criteria(res), key=lambda kv: getattr(res, kv[0]).score)
+    key, label = min(_active_criteria(res, content_kind), key=lambda kv: getattr(res, kv[0]).score)
     crit: CriterionScore = getattr(res, key)
     return f"{label} {crit.score}/10: {crit.evidence.strip()[:200]}"
+
+
+def resolve_video_content_kind(db_file: Path, row: dict[str, Any]) -> str:
+    """Reads `suggestions.content_kind` via `videos.suggestion_id`, defaulting to `'promo'`."""
+    sug_id = row.get("suggestion_id")
+    if not sug_id:
+        return "promo"
+    sug_row = query_one(
+        db_file,
+        "SELECT content_kind FROM suggestions WHERE id = ?",
+        (int(sug_id),),
+    )
+    kind = str((sug_row or {}).get("content_kind") or "promo").strip().lower()
+    return kind if kind in ("growth", "promo") else "promo"
 
 
 def _shot_summary(plan: dict[str, Any]) -> str:
@@ -126,7 +177,11 @@ def build_score_prompt(
     has_storyboard: bool = False,
     channel: str = DEFAULT_CHANNEL_LABEL,
     feedback_hint: str | None = None,
+    content_kind: str = "promo",
 ) -> str:
+    is_growth = str(content_kind or "promo").strip().lower() == "growth"
+    active_rubric = GROWTH_RUBRIC if is_growth else RUBRIC
+    active_trend_addon = GROWTH_TREND_RUBRIC_ADDON if is_growth else TREND_RUBRIC_ADDON
     frame_list = "\n".join(
         f"Ảnh {i} = {t:.1f}s" + (" (mở đầu)" if t < 3.0 else "") for i, t in enumerate(times, start=1)
     )
@@ -140,7 +195,7 @@ def build_score_prompt(
         return (
             f"Hãy chấm điểm video ngắn 9:16 của {channel} theo 4 tiêu chí.\n"
             f"Các ảnh trích từ video theo thứ tự thời gian:\n{frame_list}\n"
-            f"Lời/phụ đề theo kịch bản:\n{_shot_summary(plan)}\n\n{RUBRIC}{feedback_block}"
+            f"Lời/phụ đề theo kịch bản:\n{_shot_summary(plan)}\n\n{active_rubric}{feedback_block}"
         )
 
     bp_lines = []
@@ -165,7 +220,7 @@ def build_score_prompt(
         f"Lời/phụ đề theo kịch bản:\n{_shot_summary(plan)}\n"
         "Bản thiết kế xu hướng mục tiêu:\n"
         + ("\n".join(bp_lines) or "- Bám cấu trúc mở đầu nhanh")
-        + f"\n\n{RUBRIC}{TREND_RUBRIC_ADDON}{feedback_block}"
+        + f"\n\n{active_rubric}{active_trend_addon}{feedback_block}"
     )
 
 
@@ -323,6 +378,7 @@ def _judge(
             thumbs.append(storyboard)
         schema_cls: type[VideoQualityScore] = TrendVideoQualityScore if blueprint else VideoQualityScore
         ws_id = int(row.get("workspace_id") or 1)
+        content_kind = resolve_video_content_kind(paths.db_file, row)
         try:
             res = vis.describe_video(
                 video_file,
@@ -333,6 +389,7 @@ def _judge(
                     has_storyboard=bool(blueprint and storyboard is not None),
                     channel=channel_label(paths.db_file, ws_id),
                     feedback_hint=recent_feedback_hint(paths.db_file, ws_id),
+                    content_kind=content_kind,
                 ),
                 schema_cls,
                 thumbnails=thumbs,
@@ -347,8 +404,8 @@ def _judge(
         shutil.rmtree(work_dir, ignore_errors=True)
     if not res.can_judge:
         return None, f"{UNJUDGED_PREFIX}: {res.cannot_judge_reason.strip()[:160] or 'mô hình không chấm được'}", ""
-    hint = weakest_hint(res)
-    return overall_from(res), f"{hint} | {res.notes.strip()}", hint
+    hint = weakest_hint(res, content_kind=content_kind)
+    return overall_from(res, content_kind=content_kind), f"{hint} | {res.notes.strip()}", hint
 
 
 def score_studio_video(

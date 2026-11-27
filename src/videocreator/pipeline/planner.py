@@ -8,6 +8,8 @@ from videocreator.ai import AIProvider, get_provider
 from videocreator.approvals import recent_feedback_hint
 from videocreator.channels import channel_brief
 from videocreator.db import get_conn, query_one, record_audit
+from videocreator.jsonutil import loads_or
+from videocreator.offers import get_offer
 from videocreator.paths import AppPaths
 from videocreator.pipeline.plan_prompts import build_planner_prompt, check_plan_facts
 from videocreator.pipeline.plan_schema import RemixPlansBatch
@@ -66,15 +68,33 @@ def create_remix_plans(
             paths.db_file, "SELECT workspace_id FROM footage WHERE id = ?", (source_footage_id,)
         )
         eff_ws_id = int((ftg_ws or {}).get("workspace_id") or 0)
-    if eff_ws_id <= 0 and suggestion_id is not None:
-        sug_ws = query_one(
-            paths.db_file, "SELECT workspace_id FROM suggestions WHERE id = ?", (int(suggestion_id),)
+    sug_row: dict[str, Any] | None = None
+    if suggestion_id is not None:
+        sug_row = query_one(
+            paths.db_file,
+            "SELECT workspace_id, content_kind, offer_id, formula_json FROM suggestions WHERE id = ?",
+            (int(suggestion_id),),
         )
-        eff_ws_id = int((sug_ws or {}).get("workspace_id") or 0)
+    if eff_ws_id <= 0 and sug_row is not None:
+        eff_ws_id = int(sug_row.get("workspace_id") or 0)
     if eff_ws_id <= 0:
         eff_ws_id = 1
 
-    formula_dict = formula if isinstance(formula, dict) else {}
+    formula_dict = dict(formula) if isinstance(formula, dict) else {}
+    if sug_row is not None:
+        stored_f = loads_or(sug_row.get("formula_json"), {})
+        if isinstance(stored_f, dict):
+            for k, v in stored_f.items():
+                formula_dict.setdefault(k, v)
+        if sug_row.get("content_kind"):
+            formula_dict.setdefault("content_kind", str(sug_row["content_kind"]))
+        if sug_row.get("offer_id") is not None:
+            formula_dict.setdefault("offer_id", int(sug_row["offer_id"]))
+
+    eff_content_kind = str(formula_dict.get("content_kind") or "promo").strip().lower()
+    if eff_content_kind not in ("growth", "promo"):
+        eff_content_kind = "promo"
+
     formula_name = str(formula_dict.get("formula") or (formula if isinstance(formula, str) else ""))
     shots = [
         with_parsed_lists(row)
@@ -90,10 +110,25 @@ def create_remix_plans(
     only_asset_shots = bool(shots) and all(
         shot.get("asset_id") and not shot.get("footage_id") for shot in shots
     )
-    referenced_product_ids = {pid for shot in shots for pid in shot["product_ids"]}
 
     product_map = {p["id"]: p for p in list_products(paths.db_file, include_hidden=True)}
-    linked_products = [product_map[pid] for pid in sorted(referenced_product_ids) if pid in product_map]
+    formula_product_id: int | None = None
+    if eff_content_kind == "promo":
+        raw_fpid = formula_dict.get("product_id")
+        if raw_fpid is not None and str(raw_fpid).isdigit() and int(raw_fpid) > 0:
+            formula_product_id = int(raw_fpid)
+        elif formula_dict.get("offer_id") is not None and str(formula_dict["offer_id"]).isdigit():
+            linked_offer = get_offer(paths.db_file, int(formula_dict["offer_id"]))
+            if linked_offer is not None:
+                formula_product_id = int(linked_offer["product_id"])
+
+    if eff_content_kind == "growth":
+        linked_products = []
+    else:
+        referenced_product_ids = {pid for shot in shots for pid in shot["product_ids"]}
+        if formula_product_id is not None and formula_product_id in product_map:
+            referenced_product_ids.add(formula_product_id)
+        linked_products = [product_map[pid] for pid in sorted(referenced_product_ids) if pid in product_map]
 
     # Existing shot sets enforce Jaccard <= 0.70 deduplication
     existing_sets, existing_formulas = existing_plan_index(
@@ -117,11 +152,12 @@ def create_remix_plans(
         voice_lang=voice_lang,
         caption_lang=caption_lang,
         target_duration_s=target_duration_s,
-        formula=formula,
+        formula=formula_dict or formula,
         preset_body=preset_body,
         fix_hint=clean_fix_hint,
         feedback_hint=feedback_hint,
         channel=planner_channel,
+        content_kind=eff_content_kind,
     )
     batch = writer.generate_json(prompt, RemixPlansBatch)
 
@@ -170,6 +206,11 @@ def create_remix_plans(
 
         if normalized["formula"].lower() in existing_formulas:
             normalized["formula"] = f"{normalized['formula']}-{len(existing_formulas) + 1}"
+
+        if eff_content_kind == "promo" and formula_product_id is not None and formula_product_id in product_map:
+            normalized["product_ids"] = sorted({*normalized["product_ids"], formula_product_id})
+        elif eff_content_kind == "growth":
+            normalized["product_ids"] = []
 
         unverified = check_plan_facts(
             paths,

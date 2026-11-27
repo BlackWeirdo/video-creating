@@ -74,11 +74,22 @@ def evaluate_hard_gates(paths: AppPaths, video_id: int) -> list[str]:
     vid = int(video_id)
     row = query_one(
         paths.db_file,
-        "SELECT id, plan_json, product_ids_json, unsupported_claims_json FROM videos WHERE id = ?",
+        "SELECT id, suggestion_id, plan_json, product_ids_json, unsupported_claims_json FROM videos WHERE id = ?",
         (vid,),
     )
     if row is None:
         raise LookupError(f"Video #{vid} not found")
+
+    content_kind = "promo"
+    if row.get("suggestion_id"):
+        sug_row = query_one(
+            paths.db_file,
+            "SELECT content_kind FROM suggestions WHERE id = ?",
+            (int(row["suggestion_id"]),),
+        )
+        raw_ck = str((sug_row or {}).get("content_kind") or "promo").strip().lower()
+        if raw_ck in ("growth", "promo"):
+            content_kind = raw_ck
 
     plan = loads_or(row.get("plan_json"), {})
     if not isinstance(plan, dict):
@@ -119,12 +130,12 @@ def evaluate_hard_gates(paths: AppPaths, video_id: int) -> list[str]:
     ):
         violations.append("backdrop_only")
 
-    # 2. product_late
+    # 2. product_late (applies only to `promo` content)
     product_ids = sorted(
         set(parse_int_list(row.get("product_ids_json")))
         | set(parse_int_list(plan.get("product_ids")))
     )
-    if product_ids:
+    if content_kind == "promo" and product_ids:
         has_early_product = False
         cursor_s = 0.0
         for ps in planned_shots:
