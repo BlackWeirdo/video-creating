@@ -19,6 +19,7 @@ Hiện trạng lúc bàn giao: 17/17 test P0 pass (`uv run pytest -q tests/test_
 | F5 | Lý do từ chối: bỏ nhiễu và tách khỏi `fix_hint` | Trung bình | `tg/callback_video.py`, `approvals.py`, `pipeline/planner.py`, `pipeline/plan_prompts.py` | `fix(qa): ...` |
 | F6 | Không gắn bừa sản phẩm đầu tiên | Trung bình | `pipeline/asset_resolver.py` | `fix(assets): ...` |
 | F7 | Cập nhật tài liệu phase P0 cho khớp code | Thấp | `phase-p0-close-the-gaps.md` | `docs(plans): ...` |
+| F8 | Nhánh sinh lại cảnh sau fidelity không đạt không được làm kẹt đề xuất (bổ sung sau review vòng 1) | Cao | `pipeline/asset_resolver.py` | `fix(assets): ...` |
 
 F2 và F3 cùng sửa `asset_resolver.py` + `qa_gates.py`: làm F2 xong, commit, rồi mới làm F3.
 
@@ -170,6 +171,39 @@ Sửa [phase-p0-close-the-gaps.md](phase-p0-close-the-gaps.md) cho khớp code s
 - WP-0.5: cờ `assets.meta_json.fidelity_rejected` (F3) và trạng thái `fidelity_unchecked` (F2).
 - WP-0.6: thêm luật thứ 5 `fidelity_unchecked`; ghi rõ feedback đi vào planner qua khối riêng (F5).
 - Thêm mục "Hạn chế đã biết của v1" liệt kê các việc ở phần "Không làm" bên dưới.
+
+---
+
+## F8 — Nhánh sinh lại cảnh sau fidelity không đạt không được làm kẹt đề xuất
+
+> Bổ sung sau review vòng 1. F1–F7 đã xong (commit `c99631c` → `f6dda92`); chỉ làm F8.
+
+**Vấn đề:**
+- Trong `on_muse_task_finished`, nhánh fidelity không đạt, code ghi `asset_requests.status = 'rejected'` trước, rồi mới gọi `_enqueue_fidelity_retry_task(...)` (khối `if attempts < MAX_FIDELITY_ATTEMPTS:`). Lệnh gọi này **không** được bọc `try`.
+- `_enqueue_fidelity_retry_task` có thể ném lỗi từ `validate_muse_refs_policy` (ví dụ workspace vừa đổi sang `strict_footage`, ảnh sản phẩm không hợp lệ) hoặc từ `create_muse_task`.
+- Khi đó `run_downstream_hooks_for_task` nuốt lỗi và chỉ ghi log. Request nằm ở `rejected` nhưng không có muse task nào đang chạy, và `_finalize_suggestion_assets_into_plan` không được gọi. Nếu đây là request cuối cùng của đề xuất thì job `plan` không bao giờ được enqueue.
+- Đây cùng loại lỗi với F2; handoff F2 chỉ nhắc tới lệnh gọi `check_product_fidelity` nên sót nhánh này.
+
+**Sửa:**
+- Bọc lệnh gọi `_enqueue_fidelity_retry_task(...)` trong `try/except Exception as exc`. Khi có lỗi:
+  - `logger.error(...)` kèm `req_id`, `shot_id` và lỗi.
+  - Cập nhật `asset_requests.error` thành lý do fidelity cũ nối thêm ` | retry_failed: <str(exc)[:200]>` (cắt tổng ≤ 500 ký tự). Giữ `status = 'rejected'`.
+  - Ghi `record_audit(action="asset_resolver.fidelity_retry_failed", ...)`.
+  - Coi như không sinh lại được (`retry_tid = None`), để code chạy tiếp xuống `_finalize_suggestion_assets_into_plan(paths, suggestion_id)` đang có ngay bên dưới.
+- Không đổi thứ tự các `UPDATE` hiện có (cờ `fidelity_rejected`, `quality = 1`, `status = 'rejected'` vẫn ghi trước lệnh gọi sinh lại).
+- Không sửa `dispatcher.py`, không sửa `_enqueue_fidelity_retry_task`.
+- Phase doc: thêm một câu vào mục WP-0.5 "Khi không đạt": nếu tạo task sinh lại lỗi thì giữ `rejected`, ghi lý do và vẫn hoàn tất đưa đề xuất vào `plan`.
+
+**Test** (`tests/test_p0_fidelity.py`, theo đúng cách trigger SQLite đã dùng ở `test_create_muse_task_error_marks_single_beat_failed_without_orphaning_or_blocking_siblings`):
+- Đề xuất có **1** nhịp kèm sản phẩm. Provider vision viết tay trả `same_product=False`. Trước khi chạy dispatcher cho lần sinh đầu, tạo trigger `BEFORE INSERT ON muse_tasks` chặn các prompt chứa chuỗi `"Product fidelity correction"` (chuỗi có sẵn trong `retry_prompt`), tức là chặn đúng task sinh lại.
+- Chạy luồng dispatcher với `FakeMuseGatewayServer`. Assert:
+  - Request `status = 'rejected'`, `attempts = 1`, `error` chứa `retry_failed:`.
+  - Chỉ có 1 hàng `muse_tasks` của đề xuất.
+  - Job `plan` (`ref_id = -suggestion_id`) **đã được enqueue**.
+  - Shot bị loại có `fidelity_rejected = true` và không nằm trong `recommended_shot_ids` của plan.
+- Các test fidelity hiện có (sinh lại thành công đúng 1 lần) vẫn xanh.
+
+**Hoàn thành F8:** 1 commit `fix(assets): ...` (sửa code + test + phase doc); `uv run pytest -q tests/test_p0_*.py` và 4 test kiến trúc xanh; chạy full suite `uv run pytest -q` và báo số pass/fail thật. Vòng trước full suite và `npm run lint`/`npm run build` chưa được kiểm lại, nên lần này chạy cả hai và báo kết quả.
 
 ---
 
