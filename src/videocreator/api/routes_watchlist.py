@@ -95,9 +95,9 @@ def add_watch_item_route(
     with get_conn(paths.db_file) as conn:
         conn.execute(
             """
-            INSERT INTO watch_items (source, kind, value, enabled)
-            VALUES (?, ?, ?, 1)
-            ON CONFLICT(source, kind, value) DO UPDATE SET enabled = 1
+            INSERT INTO watch_items (source, kind, value, enabled, workspace_id)
+            VALUES (?, ?, ?, 1, 1)
+            ON CONFLICT(workspace_id, source, kind, value) DO UPDATE SET enabled = 1
             """,
             (source.strip(), kind.strip(), clean_val),
         )

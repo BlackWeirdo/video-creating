@@ -166,15 +166,17 @@ def api_v1_create_watch_item(
             """
             INSERT INTO watch_items (source, kind, value, enabled, workspace_id)
             VALUES (?, ?, ?, 1, ?)
-            ON CONFLICT(source, kind, value) DO UPDATE SET
-                enabled = 1,
-                workspace_id = excluded.workspace_id
+            ON CONFLICT(workspace_id, source, kind, value) DO UPDATE SET
+                enabled = 1
             """,
             (src_name, kind_name, clean_val, ws_id),
         )
         row = conn.execute(
-            "SELECT * FROM watch_items WHERE source = ? AND kind = ? AND value = ?",
-            (src_name, kind_name, clean_val),
+            """
+            SELECT * FROM watch_items
+            WHERE workspace_id = ? AND source = ? AND kind = ? AND value = ?
+            """,
+            (ws_id, src_name, kind_name, clean_val),
         ).fetchone()
         item_dict = dict(row) if row is not None else {}
         record_audit(

@@ -60,7 +60,7 @@ def _configure_ready_youtube_and_ai(paths: AppPaths, *, watch_values: list[str] 
                 """
                 INSERT INTO watch_items (source, kind, value, enabled, workspace_id)
                 VALUES ('youtube', 'keyword', ?, 1, ?)
-                ON CONFLICT(source, kind, value) DO UPDATE SET enabled = 1, workspace_id = excluded.workspace_id
+                ON CONFLICT(workspace_id, source, kind, value) DO UPDATE SET enabled = 1
                 """,
                 (val, ws_id),
             )
