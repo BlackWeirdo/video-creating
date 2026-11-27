@@ -154,6 +154,17 @@ class AppScheduler:
             max_instances=1,
         )
 
+        # 12. Daily campaign digest at schedule.campaign_digest_at (default 20:00)
+        dig_h, dig_m = parse_hhmm(settings.schedule.campaign_digest_at, (20, 0))
+        self._scheduler.add_job(
+            self._tick_campaign_digest,
+            "cron",
+            hour=dig_h,
+            minute=dig_m,
+            id="campaign_digest",
+            replace_existing=True,
+        )
+
         self._scheduler.start()
         logger.info(
             "Started APScheduler (publish_due, token_check, nightly_backup, daily_report, weekly_report, collect_metrics, daily_trend_scan, inbox_and_deferred, autopilot_tick)"
@@ -271,6 +282,14 @@ class AppScheduler:
             await asyncio.to_thread(run_conductor_tick, self.paths)
         except Exception as exc:
             logger.error("Error in conductor_tick: %s", exc)
+
+    async def _tick_campaign_digest(self) -> None:
+        try:
+            from videocreator.campaigns.digest import send_campaign_digest
+
+            await asyncio.to_thread(send_campaign_digest, self.paths)
+        except Exception as exc:
+            logger.error("Error in campaign_digest tick: %s", exc)
 
     def stop(self) -> None:
         if self._scheduler is not None and self._scheduler.running:

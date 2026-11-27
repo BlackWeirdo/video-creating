@@ -525,7 +525,7 @@ def test_app_scheduler_respects_role_and_registers_all_background_jobs(tmp_path:
     client_sched.start()
     assert client_sched._scheduler is None
 
-    # 2. Server role registers all 10 scheduled jobs and ticks cleanly against real SQLite
+    # 2. Server role registers all 12 scheduled jobs and ticks cleanly against real SQLite
     server_paths = get_paths(tmp_path / "server_data")
     migrate(server_paths.db_file)
     server_sched = AppScheduler(server_paths)
@@ -539,6 +539,8 @@ def test_app_scheduler_respects_role_and_registers_all_background_jobs(tmp_path:
         await server_sched._tick_publish_due()
         await server_sched._tick_token_check()
         await server_sched._tick_inbox_and_deferred()
+        await server_sched._tick_conductor()
+        await server_sched._tick_campaign_digest()
         server_sched.stop()
         assert server_sched._scheduler is None
         return job_ids
@@ -546,8 +548,10 @@ def test_app_scheduler_respects_role_and_registers_all_background_jobs(tmp_path:
     registered = asyncio.run(_exercise())
     assert registered == [
         "autopilot_tick",
+        "campaign_digest",
         "check_expiring_tokens",
         "collect_due_metrics",
+        "conductor_tick",
         "daily_report",
         "daily_trend_scan",
         "inbox_and_deferred",

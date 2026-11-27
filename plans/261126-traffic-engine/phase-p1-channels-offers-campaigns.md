@@ -122,21 +122,23 @@ CREATE INDEX idx_formats_ws_status ON formats(workspace_id, status, trend_score 
 - Nếu Gemini tốt hơn và có API key: đề xuất route `vision = ["gemini_api", "claude_api"]` trên tab Cài đặt AI (không tự đổi cấu hình người dùng).
 - Lưu ý ghi trong UI: gói Gemini Ultra (app/CLI) không bao gồm hạn mức Gemini API.
 
-## WP-1.9 Campaign & Content Item + Conductor
+## WP-1.9 Campaign & Content Item + Conductor ✅
 
 Migration `041_campaigns.sql`:
 ```sql
 CREATE TABLE campaigns (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     workspace_id INTEGER NOT NULL,
-    offer_id INTEGER,                          -- NULL = chỉ kéo traffic
+    offer_id INTEGER,                          -- NULL = chỉ kéo traffic (100% growth theo D3)
     name TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paused', 'ended')),
     daily_target INTEGER NOT NULL DEFAULT 2,
-    autonomy_level INTEGER NOT NULL DEFAULT 1 CHECK (autonomy_level IN (1, 2, 3)),
+    autonomy_level INTEGER NOT NULL DEFAULT 1 CHECK (autonomy_level IN (1, 2, 3)), -- P1 chỉ nhận 1 (D7)
     budgets_json TEXT NOT NULL DEFAULT '{}',   -- {"muse_tasks_per_day":12,"renders_per_day":4}
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
+CREATE INDEX idx_campaigns_ws_status ON campaigns(workspace_id, status);
+
 CREATE TABLE content_items (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     campaign_id INTEGER NOT NULL,
@@ -144,7 +146,8 @@ CREATE TABLE content_items (
     kind TEXT NOT NULL CHECK (kind IN ('growth', 'promo')),
     stage TEXT NOT NULL DEFAULT 'idea' CHECK (stage IN
         ('idea','accepted','assets','scripting','rendering','qa','ready','scheduled','posted','failed','dropped')),
-    suggestion_id INTEGER, video_id INTEGER, format_id INTEGER, angle TEXT NOT NULL DEFAULT '',
+    suggestion_id INTEGER UNIQUE,
+    video_id INTEGER, format_id INTEGER, angle TEXT NOT NULL DEFAULT '',
     attempts INTEGER NOT NULL DEFAULT 0,
     next_action_at TEXT, error TEXT,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
@@ -152,17 +155,20 @@ CREATE TABLE content_items (
 );
 CREATE INDEX idx_content_items_campaign_stage ON content_items(campaign_id, stage);
 ```
-- `src/videocreator/campaigns/conductor.py::run_conductor_tick(paths, now_dt=None)` — thêm job `"conductor"` 10 phút/lần vào `scheduler.py` (mẫu `_tick_trend_scan`):
-  1. **Bổ sung**: với mỗi campaign `active`, số item tạo hôm nay < `daily_target` → tạo item theo `current_mix` (growth/promo), sinh đề xuất qua `make_suggestions(content_kind, offer_id)` cho đúng workspace.
-  2. **Quan sát & đẩy**: máy trạng thái **dựa trên quan sát** trạng thái thật (suggestion `accepted`, `asset_requests`, `videos.status`, `posts.status`) — không thay thế job cũ, chỉ gọi bước kế tiếp (`accept_suggestion`, render…) khi bước trước xong. Mỗi bước idempotent; lỗi → `attempts+1`, `next_action_at` lùi 1h/6h/24h, quá 3 lần → `failed`.
-  3. **Ngân sách**: trước khi tạo muse task/render, kiểm `budgets_json` theo ngày.
-- `trends.auto_produce_top_n` giữ để tương thích; workspace có campaign active thì Conductor quản lý, bỏ qua auto-produce.
-- Test (`tests/test_p1_conductor.py`): campaign `daily_target=2` mix 50/50 tạo đúng 1 growth + 1 promo; item lỗi lùi lịch đúng; ngân sách hết thì không tạo muse task; chạy tick 2 lần không tạo trùng.
+- `src/videocreator/campaigns/` (`crud.py`, `conductor.py`): `derive_stage` thuần + `run_conductor_tick(paths, *, now_dt=None, writer_provider=None, campaign_id=None)` — chạy 10 phút/lần qua `scheduler._tick_conductor`:
+  1. **Quan sát & thử lại (D12)**: đồng bộ `stage` / `video_id` từ trạng thái thật; lỗi trước khi có video (`plan` lỗi, mọi cảnh Muse lỗi) chuyển `failed` ngay; video `failed` tự xếp lại `render` với lịch lùi 1h/6h/24h (quá 3 lần → `failed`).
+  2. **Đẩy & Ngân sách**: kiểm `muse_tasks_per_day` (+4 cảnh) và `renders_per_day` theo ngày trước khi `accept_suggestion(..., actor="conductor")`.
+  3. **Bổ sung (D3, D4, D11)**: bù đủ `daily_target` hôm nay qua `make_suggestions(..., enforce_daily_cap=False, notify=False, auto_produce=False)`.
+- D10: `trends/links.py::suggest_after_analysis` và `auto_produce_top_n` bỏ qua workspace có campaign `active`; `tg/notify.py` bỏ qua đề xuất thuộc `content_items`; dọn `offers.py::_is_offer_referenced` truy vấn thẳng `suggestions.offer_id` và `campaigns.offer_id`.
+- API `/api/v1/campaigns` (`routes_campaigns_v1.py`: list/get/create/patch/pause/end, `GET /{id}/items`, `POST /{id}/tick`).
+- Test: `tests/test_p1_conductor.py`.
 
-## WP-1.10 Telegram digest
+## WP-1.10 Telegram digest ✅
 
-- 1 lần/ngày (giờ cấu hình trong `channel_profiles` hoặc `schedule`): danh sách item `ready` theo campaign, nút "✅ Duyệt tất cả đạt luật cứng" / "Xem từng video". Dùng `tg/sender.send_text` + bàn phím (mẫu `tg/messages.py`), callback mới trong `tg/callback_video.py`.
-- Test: digest liệt kê đúng item, callback duyệt-tất-cả chỉ duyệt video có `hard_gates` rỗng.
+- `ScheduleConfig.campaign_digest_at = "20:00"` (D18) + cron `campaign_digest` trong `scheduler.py`.
+- `src/videocreator/campaigns/digest.py::send_campaign_digest`: mỗi workspace có campaign `active` gửi 1 tin tóm tắt sản lượng hôm nay theo `stage` và tối đa 10 video `ready` kèm kết quả chạy mới `evaluate_hard_gates`, nút `"✅ Duyệt tất cả đạt luật cứng"` (`dg_ok:<campaign_id>`) và `"Xem từng video"` (`cmd:pending`).
+- Callback `dg_ok:<campaign_id>` trong `tg/callback_video.py`: chạy lại `evaluate_hard_gates` trước khi gọi `approvals.bulk_approve`, chỉ duyệt video `pending_approval` thuộc campaign có `hard_gates` rỗng.
+- Test: `tests/test_p1_digest.py`.
 
 ## WP-1.11 Giao diện lấy Campaign làm trung tâm
 

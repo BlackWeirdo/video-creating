@@ -16,12 +16,14 @@ from videocreator.campaigns.crud import (
     pause_campaign,
     update_campaign,
 )
+from videocreator.campaigns.digest import build_workspace_campaign_digest, send_campaign_digest
 
 __all__ = [
     "TERMINAL_CONTENT_STAGES",
     "VALID_BUDGET_KEYS",
     "VALID_CAMPAIGN_STATUSES",
     "VALID_CONTENT_STAGES",
+    "build_workspace_campaign_digest",
     "create_campaign",
     "derive_stage",
     "end_campaign",
@@ -31,5 +33,6 @@ __all__ = [
     "list_campaigns",
     "pause_campaign",
     "run_conductor_tick",
+    "send_campaign_digest",
     "update_campaign",
 ]

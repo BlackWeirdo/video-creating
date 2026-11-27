@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 
-from videocreator.approvals import REJECT_REASON_LABELS, approve, post_now, reject
-from videocreator.db import get_conn, query_one
+from videocreator.approvals import REJECT_REASON_LABELS, approve, bulk_approve, post_now, reject
+from videocreator.db import get_conn, query_all, query_one
+from videocreator.pipeline.qa_gates import evaluate_hard_gates
 from videocreator.redo import redo_video
 from videocreator.tg.access import CallbackResult, TelegramAction
 from videocreator.tg.messages import KeyboardRows, build_approval_keyboard, build_post_now_confirm_keyboard
@@ -141,6 +142,73 @@ def back_to_main(action: TelegramAction, video_id: int, parts: list[str]) -> Cal
     return True, "Đã quay lại.", False, build_approval_keyboard(video_id)
 
 
+def approve_campaign_digest(
+    action: TelegramAction, campaign_id: int, parts: list[str]
+) -> CallbackResult:
+    """`dg_ok:<campaign_id>`: bulk-approves `pending_approval` campaign videos whose fresh `hard_gates` is empty."""
+    db_file = action.paths.db_file
+    camp = query_one(
+        db_file,
+        "SELECT id, name FROM campaigns WHERE id = ?",
+        (int(campaign_id),),
+    )
+    if camp is None:
+        return True, f"Không tìm thấy chiến dịch #{campaign_id}.", False, None
+
+    cand_rows = query_all(
+        db_file,
+        """
+        SELECT DISTINCT v.id
+        FROM videos v
+        JOIN content_items ci
+          ON (ci.video_id = v.id OR (ci.suggestion_id IS NOT NULL AND ci.suggestion_id = v.suggestion_id))
+        WHERE ci.campaign_id = ?
+          AND v.status = 'pending_approval'
+        ORDER BY v.id ASC
+        """,
+        (int(campaign_id),),
+    )
+    if not cand_rows:
+        return (
+            True,
+            f"Đã duyệt 0 video đạt luật cứng, bỏ qua 0 video (không còn video chờ duyệt cho chiến dịch #{campaign_id}).",
+            False,
+            None,
+        )
+
+    eligible_ids: list[int] = []
+    gate_skipped_ids: list[int] = []
+    for r in cand_rows:
+        vid = int(r["id"])
+        gates = evaluate_hard_gates(action.paths, vid)
+        if gates:
+            gate_skipped_ids.append(vid)
+        else:
+            eligible_ids.append(vid)
+
+    approved_count = 0
+    extra_skipped = 0
+    if eligible_ids:
+        res = bulk_approve(
+            db_file,
+            eligible_ids,
+            by=action.actor,
+            config_file=action.paths.config_file,
+            now_dt=action.now_dt,
+            enforce_policy=True,
+        )
+        approved_count = len(res["approved_ids"])
+        extra_skipped = len(res["skipped_ids"]) + len(res["errors"])
+
+    skipped_count = len(gate_skipped_ids) + extra_skipped
+    return (
+        True,
+        f"✅ Đã duyệt {approved_count} video đạt luật cứng, bỏ qua {skipped_count} video (bởi {action.display_user}).",
+        approved_count > 0,
+        None,
+    )
+
+
 VIDEO_CALLBACKS = {
     "ok": approve_video,
     "no": reject_video,
@@ -151,4 +219,5 @@ VIDEO_CALLBACKS = {
     "now_yes": confirm_post_now,
     "now_cancel": cancel_post_now,
     "back": back_to_main,
+    "dg_ok": approve_campaign_digest,
 }

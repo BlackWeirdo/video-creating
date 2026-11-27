@@ -33,6 +33,7 @@ class ScheduleConfig(BaseModel):
     )
     daily_report_at: str = "21:30"
     weekly_report_at: str = "MON 09:00"
+    campaign_digest_at: str = "20:00"
 
 
 class TelegramConfig(BaseModel):
