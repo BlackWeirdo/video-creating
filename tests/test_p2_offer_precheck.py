@@ -265,7 +265,7 @@ def test_precheck_price_drift_404_auto_pause_403_unverified_and_out_of_stock(
         server.server_close()
 
 
-def test_precheck_transient_connection_refused_empty_source_url_and_6h_cache_invalidation(
+def test_precheck_connection_refused_503_uncached_empty_source_url_and_6h_cache_invalidation(
     tmp_path: Path,
 ) -> None:
     app = create_app(data_dir=tmp_path / "data_cache", start_worker=False)
@@ -284,7 +284,7 @@ def test_precheck_transient_connection_refused_empty_source_url_and_6h_cache_inv
     sched_iso = base_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
     fb_poster = InProcessPoster("facebook")
 
-    # 5. Closed local port -> connection error -> `TransientPostError`: post returns to `scheduled` with `next_attempt_at`, offer & cache untouched!
+    # 5a. Closed local port -> connection error -> `unverified` (post `posted`, `checked_at` stays NULL, offer unchanged)
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.bind(("127.0.0.1", 0))
     closed_port = int(sock.getsockname()[1])
@@ -298,37 +298,79 @@ def test_precheck_transient_connection_refused_empty_source_url_and_6h_cache_inv
         source_url=f"http://127.0.0.1:{closed_port}/item",
         price=289000,
     )
+    down_results: list[dict[str, Any]] = []
+
+    def _recording_down_checker(p, oid: int) -> dict[str, Any]:
+        res = check_offer_before_publish(p, oid, allow_private_hosts=True, now_dt=base_dt)
+        down_results.append(res)
+        return res
+
     pid_down = _seed_scheduled_promo_post(
         paths, ws_id=ws_id, acc_id=acc_fb, offer_id=offer_down["id"], scheduled_iso=sched_iso, tag="down"
     )
     publish_due_posts(
         paths,
         poster_overrides={"facebook": fb_poster},
-        offer_checker=lambda p, oid: check_offer_before_publish(
-            p, oid, allow_private_hosts=True, now_dt=base_dt
-        ),
+        offer_checker=_recording_down_checker,
         now_dt=base_dt + timedelta(seconds=5),
     )
-    p_down = query_one(
-        paths.db_file,
-        "SELECT status, attempts, next_attempt_at FROM posts WHERE id = ?",
-        (pid_down,),
-    )
-    assert p_down is not None
-    assert p_down["status"] == "scheduled"
-    assert int(p_down["attempts"]) == 1
-    assert p_down["next_attempt_at"] is not None
+    assert len(down_results) == 1
+    assert down_results[0]["status"] == "unverified"
+    p_down = query_one(paths.db_file, "SELECT status FROM posts WHERE id = ?", (pid_down,))
+    assert p_down is not None and p_down["status"] == "posted"
     down_after = get_offer(paths.db_file, offer_down["id"])
     assert down_after is not None
     assert down_after["status"] == "active"
     assert down_after["checked_at"] is None
 
-    # Clear `pid_down` so subsequent runs only process new posts
-    with get_conn(paths.db_file) as conn:
-        conn.execute("UPDATE posts SET status = 'cancelled' WHERE id = ?", (pid_down,))
-
     server, port, srv_state = _start_configurable_offer_server()
     try:
+        # 5b. HTTP 503 -> `unverified`, post `posted`, NOT cached so a second post triggers a second HTTP request!
+        srv_state["requests"].clear()
+        srv_state["status_code"] = 503
+        srv_state["body"] = "Service Unavailable"
+        offer_503 = create_offer(
+            paths.db_file,
+            ws_id,
+            name="Offer 503 Tạm Quá Tải",
+            kind="own",
+            source_url=f"http://127.0.0.1:{port}/temp-503",
+            price=289000,
+        )
+        res_503_list: list[dict[str, Any]] = []
+
+        def _checker_503(p, oid: int) -> dict[str, Any]:
+            r = check_offer_before_publish(
+                p, oid, allow_private_hosts=True, now_dt=base_dt + timedelta(seconds=30)
+            )
+            res_503_list.append(r)
+            return r
+
+        pid_503_1 = _seed_scheduled_promo_post(
+            paths, ws_id=ws_id, acc_id=acc_fb, offer_id=offer_503["id"], scheduled_iso=sched_iso, tag="503_1"
+        )
+        publish_due_posts(
+            paths,
+            poster_overrides={"facebook": fb_poster},
+            offer_checker=_checker_503,
+            now_dt=base_dt + timedelta(seconds=30),
+        )
+        assert len(srv_state["requests"]) == 1
+        assert res_503_list[-1]["status"] == "unverified"
+        assert query_one(paths.db_file, "SELECT status FROM posts WHERE id = ?", (pid_503_1,))["status"] == "posted"  # type: ignore[index]
+        assert get_offer(paths.db_file, offer_503["id"])["checked_at"] is None  # type: ignore[index]
+
+        pid_503_2 = _seed_scheduled_promo_post(
+            paths, ws_id=ws_id, acc_id=acc_fb, offer_id=offer_503["id"], scheduled_iso=sched_iso, tag="503_2"
+        )
+        publish_due_posts(
+            paths,
+            poster_overrides={"facebook": fb_poster},
+            offer_checker=_checker_503,
+            now_dt=base_dt + timedelta(seconds=45),
+        )
+        assert len(srv_state["requests"]) == 2
+        assert query_one(paths.db_file, "SELECT status FROM posts WHERE id = ?", (pid_503_2,))["status"] == "posted"  # type: ignore[index]
         # 6. Affiliate offer with empty `source_url` (and `affiliate_url` pointing to local server):
         #    MUST NEVER fetch `affiliate_url` -> 0 server requests, post `posted`, `unverified`!
         srv_state["requests"].clear()

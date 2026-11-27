@@ -12,7 +12,6 @@ from videocreator.net_safety import is_public_http_url
 from videocreator.offers import format_price_fact, get_offer
 from videocreator.offers_intake import PageFetchError, fetch_page, parse_offer_page_html
 from videocreator.paths import AppPaths
-from videocreator.posting.base import TransientPostError
 from videocreator.timeutil import parse_iso_utc, utc_now, utc_now_iso
 
 OFFER_CHECK_CACHE_TTL = timedelta(hours=6)
@@ -48,7 +47,7 @@ def check_offer_before_publish(
     """Checks `offers.source_url` before publishing a promo post (D8–D12).
 
     Returns `{"status": "ok" | "unverified" | "blocked", "reason": str, "dead_link": bool}`.
-    Raises `TransientPostError` (without caching) on network/timeout/5xx errors.
+    Network/timeout/5xx errors return `"unverified"` without writing the 6h cache.
     """
     oid = int(offer_id)
     offer = get_offer(paths.db_file, oid)
@@ -101,7 +100,11 @@ def check_offer_before_publish(
     except PageFetchError as exc:
         code = exc.status_code
         if code is None or code >= 500:
-            raise TransientPostError(str(exc)) from exc
+            return {
+                "status": "unverified",
+                "reason": f"không kết nối được trang sản phẩm ({exc})",
+                "dead_link": False,
+            }
         if code in (404, 410):
             res = {
                 "status": "blocked",
