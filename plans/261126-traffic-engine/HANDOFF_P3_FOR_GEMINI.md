@@ -31,7 +31,7 @@ Cả hai viết **trọn một lần ở Đợt A** (migration đã chạy thì 
 | D4 | Số follower chỉ đọc cho YouTube (`channels.list?part=statistics&mine=true` → `subscriberCount`; scope `youtube.readonly` đã có trong `posting/oauth.py`), Facebook Page (`GET /{page_id}?fields=followers_count`), Instagram (`GET /{ig_id}?fields=followers_count`). Threads, TikTok → `NULL`. Lỗi đọc → `NULL` + `logger.warning`, không làm hỏng lượt thu | Threads cần `threads_manage_insights`, TikTok cần `user.info.stats`; thêm scope bắt người dùng nối lại tài khoản |
 | D5 | Cảnh báo giảm tiếp cận (theo từng tài khoản): lấy `views` của checkpoint `72h` (P2-D18, `NULL` = 0). "Gần đây" = bài `posted_at` trong `[now − 10 ngày, now − 3 ngày)`, "nền" = bài trong `[now − 31 ngày, now − 3 ngày)`. Cần ≥ 3 bài gần đây và ≥ 10 bài nền. Báo khi trung vị gần đây < 50% trung vị nền | Bài < 3 ngày chưa có `72h`; một mốc thống nhất để so |
 | D6 | Cảnh báo follower: 4 ngày `channel_stats` liên tiếp có `followers` khác `NULL` và giảm ngặt (`f[d-3] > f[d-2] > f[d-1] > f[d]`) | "Giảm 3 ngày liền" đo được |
-| D7 | Mỗi loại cảnh báo của một tài khoản gửi tối đa 1 lần / 7 ngày; mốc lần gửi cuối lưu ở `settings` khóa `network_alert:<account_id>:<reach|followers>`. Gửi bằng `send_text(..., respect_quiet_hours=True)` như digest | Tránh spam mỗi đêm |
+| D7 | Mỗi loại cảnh báo của một tài khoản gửi tối đa 1 lần / 7 ngày; mốc lần gửi cuối lưu ở `settings` khóa `network_alert:<account_id>:<reach|followers>`. Gửi bằng `send_text(..., respect_quiet_hours=True)`; hàm này **bỏ** tin trong giờ yên lặng và trả `[]`, nên chỉ ghi mốc khi thật sự gửi được và `send_network_alerts` chạy **mỗi giờ** (không chạy lúc 02:30). *(Sửa sau review đợt A: bản đầu cho rằng tin được hoãn tới sáng.)* | Tránh spam; tin đi ở lần chạy đầu tiên ngoài giờ yên lặng |
 | D8 | Luật chuyển giai đoạn thêm `min_followers` (tổng `followers` mới nhất khác `NULL` của các tài khoản thuộc workspace). Có cả `min_posts` và `min_followers` thì phải đạt **cả hai** | P1-D5 để dành `min_followers` cho P3 |
 | D9 | Series: tối đa 1 item / series / ngày địa phương. `daily` = mọi ngày; `weekdays` = thứ 2–6; `weekly` = cùng thứ trong tuần với `series.created_at` (giờ địa phương). Item series do **campaign `active` có `id` nhỏ nhất** của workspace tạo, là item `growth`, tính vào `daily_target` của campaign đó, và được tạo **trước** phần growth/promo còn lại | Một chỗ tạo duy nhất, không vượt sản lượng |
 | D10 | Tiêu đề tập = `title_template.replace("{n}", str(next_number))`; `next_number` tăng bằng một câu `UPDATE ... SET next_number = next_number + 1` ngay khi tạo item. Lưu `formula_json.series = {"id", "number", "title"}`. `build_publish_caption` đặt tiêu đề tập làm **dòng đầu**, được giữ khi cắt như dòng link (P2-D7) | Giữ khung nhận diện của series trên mọi nền tảng |
@@ -54,7 +54,7 @@ Cả hai viết **trọn một lần ở Đợt A** (migration đã chạy thì 
 | Đợt | WP | Dừng báo cáo sau khi |
 |---|---|---|
 | A — Nền mạng lưới | WP-3.0 → WP-3.1 | Hai kênh quét cùng video ra 2 hàng riêng; `/network` hiện sức khỏe kênh; cảnh báo giảm tiếp cận/follower gửi qua Telegram với số liệu SQL giả lập tụt; migration `044`, `045` chạy được trên DB mới **và** bản sao DB thật |
-| B — Phân phối | WP-3.2 → WP-3.3 | Series tạo đúng 1 item/ngày theo nhịp; một promotion được phân tới đúng các kênh hợp, mỗi kênh có offer và nội dung riêng, không vượt mix và `max_items_per_channel` |
+| B — Phân phối | A1 (sửa sau review đợt A) → WP-3.2 → WP-3.3 | Series tạo đúng 1 item/ngày theo nhịp; một promotion được phân tới đúng các kênh hợp, mỗi kênh có offer và nội dung riêng, không vượt mix và `max_items_per_channel` |
 | C — Offer & khán giả | WP-3.4 → WP-3.6 → WP-3.7 | Nhập CSV feed, top 5 đúng điểm, "Tạo offer" chạy; trang bio có CTA kèm UTM; gói đăng tay có nhãn; báo cáo `reports/platform-comment-apis.md` |
 | D — Người dẫn AI | WP-3.5 | Nhịp `presenter` của kênh có người dẫn tạo task Muse có ref nhân vật; kênh không có người dẫn giữ hành vi cũ |
 | E — Tùy chọn | WP-3.8 | Chỉ khi người dùng đồng ý (D22) |
@@ -169,7 +169,7 @@ Mỗi WP một commit (đợt nào có UI thì UI đi cùng commit của WP đó
     - `sender: Callable[[str], Any] | None` để test ghi lại tin; mặc định `send_text(paths, text, respect_quiet_hours=True)`.
   - `network_overview(db, *, now_dt=None) -> list[dict]`: mỗi workspace chưa lưu trữ: `workspace_id`, `name`, `niche`, `stage`, `stage_suggestion`, `mix` (`current_mix`), `accounts`: `[{account_id, platform, name, followers, followers_delta_28d, median_recent, median_baseline, series_28d: [{day, followers, posts, median_views_72h}], alerts: [...] }]` (`alerts` = cảnh báo đang đúng tại thời điểm gọi).
 - `channels.py`: `ALLOWED_STAGE_RULE_KEYS` thêm `min_followers` (số nguyên ≥ 1); `_parse_stored_stage_rules`, `_validate_stage_rules` nhận cả hai khóa; `evaluate_stage_transition` theo D8. Sửa thông điệp lỗi khóa lạ thành `"... chưa được hỗ trợ (chỉ hỗ trợ 'min_posts', 'min_followers')."`. Sửa test đang so chuỗi cũ.
-- Scheduler `_tick_nightly_backup`: thêm một khối `try/except` riêng (như `refresh_format_stats`) chạy `collect_channel_stats(paths, day=<hôm qua>)` rồi `send_network_alerts(paths)`, **trước** khối `evaluate_all_stage_transitions` (để `min_followers` dùng số mới).
+- Scheduler `_tick_nightly_backup`: thêm một khối `try/except` riêng (như `refresh_format_stats`) chạy `collect_channel_stats(paths, day=<hôm qua>)`, **trước** khối `evaluate_all_stage_transitions` (để `min_followers` dùng số mới). `send_network_alerts` chạy mỗi giờ trong `_tick_collect_metrics` (D7, sửa ở A1).
 - API (file mới `api/v1/routes_network_v1.py`): `GET /api/v1/network` → `network_overview`; `POST /api/v1/network/refresh` → `collect_channel_stats(paths)` cho hôm nay, trả `{"accounts": n}`. Cập nhật snapshot route.
 - UI trang mới `/network` (thêm vào `Sidebar.tsx`, nhãn "Mạng lưới"): mỗi kênh một thẻ: tên, ngách, giai đoạn (+ đề xuất chuyển giai đoạn nếu có), tỷ lệ growth/promo; trong thẻ, mỗi tài khoản: nền tảng, tên, follower (`—` khi `NULL`) và chênh lệch 28 ngày, view trung vị 72h gần đây / nền, cảnh báo. Nút "Cập nhật ngay". Không cần biểu đồ; một dãy số 28 ngày dạng sparkline đơn giản là đủ, không thêm thư viện. Không poll.
 - **Test** `tests/test_p3_channel_health.py` (dữ liệu tạo bằng SQL thật; `follower_reader` và `sender` viết tay ghi lại lời gọi):
@@ -178,6 +178,25 @@ Mỗi WP một commit (đợt nào có UI thì UI đi cùng commit của WP đó
   - Follower 100 → 99 → 98 → 97 → 1 tin; có một ngày `NULL` hoặc bằng nhau → không gửi.
   - `min_followers`: tổng follower ≥ ngưỡng mà `min_posts` chưa đạt → không đề xuất; đạt cả hai → đề xuất. `stage_rules` có khóa lạ → 400 với thông điệp mới.
   - `GET /api/v1/network` trả đủ khóa; workspace lưu trữ không có mặt.
+
+### A1 — Sửa sau review đợt A (làm trước WP-3.2)
+
+> Đợt A đạt phần lớn (commit `f804d13`, `b6acf56`). Full suite 409 pass, 1 skip; `npm run lint`, `npm test` (26/26), `npm run build` xanh; migration `044`, `045` chạy được trên bản sao DB thật (43 → 45, số hàng và `id` giữ nguyên, `foreign_key_check` rỗng). Làm 2 việc dưới đây, mỗi việc một commit, rồi chạy full suite (không `-x`) và dán dòng tổng kết vào báo cáo.
+
+1. **Cảnh báo mạng lưới bị bỏ trong giờ yên lặng** (commit `fix(network): ...`, theo D7 và bẫy 7 đã cập nhật):
+   - Hiện tại: `scheduler._tick_nightly_backup` gọi `send_network_alerts` lúc 02:30. `tg/sender.py::send_text_async` gặp `respect_quiet_hours=True` trong giờ yên lặng (mặc định `22:00-07:00`) thì **bỏ** tin và trả `[]`. Vì vậy mọi cảnh báo đều mất, và mốc `network_alert:*` không bao giờ được ghi.
+   - Sửa:
+     - Bỏ lời gọi `send_network_alerts` khỏi `_tick_nightly_backup` (giữ `collect_channel_stats(..., day=<hôm qua>)` ở đó).
+     - Thêm vào `_tick_collect_metrics` (chạy mỗi giờ) một khối `try/except` **riêng**, sau khối hiện có: `await asyncio.to_thread(send_network_alerts, self.paths)`, lỗi ghi `logger.error("Error in hourly network alerts: %s", exc)`. Không đổi khối hiện có.
+     - `network/health.py::send_network_alerts`: thống nhất "đã gửi" = kết quả **truthy** cho cả `sender` viết tay và `send_text` (`did_send = bool(result)`), bỏ `is not False`. Sửa docstring nói rõ tin bị bỏ trong giờ yên lặng sẽ được gửi lại ở lượt sau.
+   - Test (thêm vào `tests/test_p3_channel_health.py`): dữ liệu giảm tiếp cận như test hiện có; `sender` trả `[]` → hàm trả `0` và không có hàng `settings` khóa `network_alert:<id>:reach`; gọi lại với `sender` trả `[1]` → hàm trả `1`, mốc được ghi; gọi lần ba trong 7 ngày → `0`. Sửa các `sender` đang có (`lambda m: sent_msgs.append(m) or True`) nếu cần cho khớp quy ước mới.
+
+2. **Test gọi mạng thật** (commit `test(network): ...`):
+   - Hiện tại: `test_min_followers_stage_transition_and_network_api_and_nightly_tick` tạo tài khoản YouTube/Instagram bằng `upsert_account(..., access_token=...)` (có `secret_key`), rồi gọi `POST /api/v1/network/refresh` và `AppScheduler._tick_nightly_backup()`. Hai đường này dùng `fetch_follower_count` mặc định nên gửi request thật tới `graph.facebook.com` và `googleapis.com` (đã kiểm bằng `httpx` event hook). Test vẫn pass chỉ vì API trả lỗi.
+   - Sửa: trước khi gọi `/network/refresh` và tick hằng đêm, xoá token của các tài khoản test (`UPDATE accounts SET secret_key = '' WHERE id IN (...)`); `fetch_follower_count` sẽ trả `None` trước mọi request (đã có nhánh `if not secret_key: return None`). Thêm assert `followers IS NULL` cho hàng `channel_stats` hôm nay của 2 tài khoản đó. Không thêm tham số mới cho API hay scheduler.
+   - Grep các test P3 khác có gọi `collect_channel_stats` mà không truyền `follower_reader` và có tài khoản kèm token; sửa cùng cách.
+
+**Không làm trong A1:** hàng đợi hoãn tin Telegram dùng chung, đổi giờ yên lặng, đổi cách `/link` chọn workspace.
 
 ---
 
@@ -299,7 +318,7 @@ Mỗi WP một commit (đợt nào có UI thì UI đi cùng commit của WP đó
 4. `format_platform_caption` vẫn dùng ở 3 nơi (P2 bẫy 1). WP-3.7 chỉ thêm nhãn bên ngoài nó.
 5. Offer Scout dùng lại hàm CSV của `tracking/conversions.py` và chuẩn hoá chữ dùng chung giữa các module: không import tên `_private` từ module khác; cần thì thêm hàm public ở module gốc (test kiến trúc mục 5 của handoff gốc).
 6. Đọc follower gọi mạng thật: test luôn truyền `follower_reader`; code mặc định không được chạy trong test (không có token thì trả `None`, không ném).
-7. Tin cảnh báo gửi lúc 02:30 rơi vào giờ yên lặng: dùng `respect_quiet_hours=True` để hoãn tới sáng, đừng tự kiểm giờ.
+7. `send_text(..., respect_quiet_hours=True)` **bỏ** tin trong giờ yên lặng (không có hàng đợi hoãn chung) và trả `[]`. Tin không gấp phải được gửi lại ở lượt chạy sau, nên chỉ ghi "đã gửi" khi kết quả khác rỗng; đừng tự kiểm giờ. *(Sửa sau review đợt A.)*
 8. `random` trong Conductor (P2 bẫy 9) vẫn áp dụng; series và promotion không dùng ngẫu nhiên.
 9. Prompt chấm độ hợp đưa dữ liệu offer (lấy từ trang web) vào: luôn bọc khối dữ liệu không tin cậy.
 
