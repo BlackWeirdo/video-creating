@@ -1,0 +1,20 @@
+{
+  "data": [
+    {
+      "id": "th_rep_1",
+      "username": "duy.khang",
+      "from": { "id": "th_user_1" },
+      "text": "Tip này hay quá, lưu lại liền!",
+      "timestamp": "2026-11-27T11:30:00+0000",
+      "is_reply_owned_by_me": false
+    },
+    {
+      "id": "th_rep_own",
+      "username": "other_alias",
+      "from": { "id": "th_user_2" },
+      "text": "Cảm ơn bạn nhiều nha!",
+      "timestamp": "2026-11-27T11:31:00+0000",
+      "is_reply_owned_by_me": true
+    }
+  ]
+}

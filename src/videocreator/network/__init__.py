@@ -1,6 +1,16 @@
 """Channel network health tracking, reach/follower drop alerts, and follower readers (WP-3.1)."""
 from __future__ import annotations
 
+from videocreator.network.comments import (
+    CommentPermissionError,
+    CommentSendError,
+    dismiss_comment,
+    draft_comment_replies,
+    fetch_new_comments,
+    list_comment_fetch_errors,
+    list_comments,
+    send_comment_reply,
+)
 from videocreator.network.followers import fetch_follower_count
 from videocreator.network.health import (
     collect_channel_stats,
@@ -11,10 +21,18 @@ from videocreator.network.health import (
 )
 
 __all__ = [
+    "CommentPermissionError",
+    "CommentSendError",
     "collect_channel_stats",
     "detect_follower_drop",
     "detect_reach_drop",
+    "dismiss_comment",
+    "draft_comment_replies",
     "fetch_follower_count",
+    "fetch_new_comments",
+    "list_comment_fetch_errors",
+    "list_comments",
     "network_overview",
+    "send_comment_reply",
     "send_network_alerts",
 ]

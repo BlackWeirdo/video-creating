@@ -2932,6 +2932,38 @@
     "methods": [
       "GET"
     ],
+    "path": "/api/v1/comments",
+    "module": "videocreator.api.v1.routes_comments_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/comments/{comment_id}/send",
+    "module": "videocreator.api.v1.routes_comments_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/comments/{comment_id}/dismiss",
+    "module": "videocreator.api.v1.routes_comments_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/comments/refresh",
+    "module": "videocreator.api.v1.routes_comments_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "GET"
+    ],
     "path": "/freecut/{subpath:path}",
     "module": "videocreator.api.mounts.freecut_bridge"
   },

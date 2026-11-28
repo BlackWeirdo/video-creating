@@ -274,6 +274,43 @@ class AppScheduler:
         except Exception as exc:
             logger.error("Error in hourly network alerts: %s", exc)
 
+        # WP-4.5 (D11-D12): fetch new comments and draft replies only — NEVER auto-send in any job.
+        try:
+            from videocreator.ai.base import BudgetExceeded
+            from videocreator.db import query_all
+            from videocreator.jobs import QuotaWaitRequested
+            from videocreator.network.comments import (
+                draft_comment_replies,
+                fetch_new_comments,
+            )
+
+            fetcher = getattr(self, "comment_fetcher", None)
+            writer = getattr(self, "comment_writer", None)
+            await asyncio.to_thread(fetch_new_comments, self.paths, fetcher=fetcher)
+            ws_rows = await asyncio.to_thread(
+                query_all,
+                self.paths.db_file,
+                "SELECT DISTINCT workspace_id FROM comment_replies WHERE status = 'new' ORDER BY workspace_id ASC",
+            )
+            for ws_row in ws_rows:
+                ws_id = int(ws_row["workspace_id"])
+                try:
+                    await asyncio.to_thread(
+                        draft_comment_replies,
+                        self.paths,
+                        workspace_id=ws_id,
+                        writer_provider=writer,
+                    )
+                except (QuotaWaitRequested, BudgetExceeded) as exc:
+                    logger.info("Comment reply drafting paused due to AI quota/budget: %s", exc)
+                    break
+                except Exception as exc:
+                    logger.error(
+                        "Error drafting comment replies for workspace #%s: %s", ws_id, exc
+                    )
+        except Exception as exc:
+            logger.error("Error in hourly comment fetch/draft tick: %s", exc)
+
     async def _tick_trend_scan(self) -> None:
         try:
             from videocreator.trends.auto_hunter import run_auto_trend_hunter_tick

@@ -1,0 +1,18 @@
+{
+  "data": [
+    {
+      "id": "ig_cmt_1",
+      "username": "lan.huong",
+      "from": { "id": "ig_user_1", "username": "lan.huong" },
+      "text": "Có màu trắng không shop?",
+      "timestamp": "2026-11-27T10:00:00+0000"
+    },
+    {
+      "id": "ig_cmt_own",
+      "username": "my_ig_channel",
+      "from": { "id": "ig_own_id", "username": "my_ig_channel" },
+      "text": "Cảm ơn bạn đã quan tâm!",
+      "timestamp": "2026-11-27T10:01:00+0000"
+    }
+  ]
+}

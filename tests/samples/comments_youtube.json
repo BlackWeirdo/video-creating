@@ -1,0 +1,32 @@
+{
+  "items": [
+    {
+      "id": "yt_thread_1",
+      "snippet": {
+        "topLevelComment": {
+          "id": "yt_cmt_1",
+          "snippet": {
+            "authorDisplayName": "Minh Anh",
+            "authorChannelId": { "value": "UC_VIEWER_01" },
+            "textOriginal": "Sản phẩm này dùng bền không bạn ơi?",
+            "publishedAt": "2026-11-27T08:15:00Z"
+          }
+        }
+      }
+    },
+    {
+      "id": "yt_thread_own",
+      "snippet": {
+        "topLevelComment": {
+          "id": "yt_cmt_own",
+          "snippet": {
+            "authorDisplayName": "My YouTube Channel",
+            "authorChannelId": { "value": "UC_OWN_CHANNEL" },
+            "textOriginal": "Link mình để ở bio nhé!",
+            "publishedAt": "2026-11-27T08:16:00Z"
+          }
+        }
+      }
+    }
+  ]
+}

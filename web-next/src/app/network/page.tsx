@@ -20,6 +20,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { PromotionsSection } from "@/app/network/PromotionsSection";
 import { CrossPromotionsSection } from "@/app/network/CrossPromotionsSection";
+import { CommentsSection } from "@/app/network/CommentsSection";
 
 interface SeriesPoint {
   day: string;
@@ -379,6 +380,13 @@ export default function NetworkHealthPage() {
       />
 
       <CrossPromotionsSection
+        channels={channels.map((ch) => ({
+          workspace_id: ch.workspace_id,
+          name: ch.name,
+        }))}
+      />
+
+      <CommentsSection
         channels={channels.map((ch) => ({
           workspace_id: ch.workspace_id,
           name: ch.name,
