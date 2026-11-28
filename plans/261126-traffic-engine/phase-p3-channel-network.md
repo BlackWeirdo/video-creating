@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS channel_stats (
     PRIMARY KEY (account_id, day)
 );
 ```
-- `src/videocreator/network/followers.py::fetch_follower_count`: đọc follower chỉ đọc cho YouTube (`channels.list?part=statistics&mine=true`), Facebook Page (`/{page_id}?fields=followers_count`), Instagram (`/{ig_id}?fields=followers_count`); Threads/TikTok hoặc lỗi đọc trả `None` (D4).
+- `src/videocreator/network/followers.py::fetch_follower_count`: đọc follower chỉ đọc cho YouTube (`channels.list?part=statistics&mine=true`), Facebook Page (`/{page_id}?fields=followers_count`), Instagram (`/{ig_id}?fields=followers_count`); Threads/TikTok hoặc lỗi đọc trả `None` (D4; làm ở P4 — xem HANDOFF_P4_FOR_GEMINI.md).
 - `src/videocreator/network/health.py`:
   - `collect_channel_stats` (chạy hằng đêm trong `scheduler._tick_nightly_backup` cho ngày hôm trước, trước `evaluate_all_stage_transitions`; nút `"Cập nhật ngay"` chạy cho hôm nay theo D3).
   - `detect_reach_drop` (D5: `views` checkpoint `72h`, cửa sổ `[now-10d, now-3d)` ≥ 3 bài so với `[now-31d, now-3d)` ≥ 10 bài, trung vị gần đây < 50% trung vị nền) và `detect_follower_drop` (D6: 4 ngày liên tiếp giảm ngặt).
@@ -81,7 +81,7 @@ CREATE TABLE promotion_assignments (
 ```
 - `campaigns/router.py`: `assign_promotion(paths, promotion_id)` gọi một lần `writer` chấm độ hợp (0–1) mọi workspace có campaign `active` bật `accept_promotions = 1` (D11, D12). Kênh đạt `fit ≥ 0.6` khác workspace nguồn được nhân bản offer + product + ảnh sang workspace đó với audit `offer.cloned_for_promotion` (D13). Số bài đã đăng tính khi đọc từ `posts.status = 'posted'` (D15).
 - Conductor dùng `choose_promo_offer` cho từng slot `promo` của campaign `accept_promotions = 1` (cân bằng trong 7 ngày qua giữa offer riêng và các assignment hiệu lực), tôn trọng `current_mix` và `max_items_per_channel` (D14).
-- Quảng bá chéo (`target_workspace_id`) chuyển sang bản sau (D23).
+- Quảng bá chéo (`target_workspace_id`) chuyển sang bản sau (D23; làm ở P4 — xem HANDOFF_P4_FOR_GEMINI.md).
 - API: `/api/v1/promotions*` (`routes_promotions_v1.py`), UI khối "Quảng bá" trên `/network` và công tắc nhận quảng bá trên `/campaigns/[id]`.
 - Test: `tests/test_p3_promotions.py`.
 
@@ -125,7 +125,7 @@ CREATE TABLE offer_candidates (
 
 - `channels.py`: `bio_ctas` tối đa 3 mục (`zalo`, `telegram`, `email`, `label` 1–40 ký tự, `url` HTTP/HTTPS), lưu `channel_profiles.bio_ctas_json` (D19).
 - `tracking/bio_page.py`: khối CTA ở đầu trang Link-in-Bio kèm UTM (`utm_source=bio&utm_medium=cta&utm_campaign=<slug>&utm_content=<kind>`), escape HTML toàn bộ chuỗi; đăng lại trang ngay cả khi chỉ có CTA mà chưa có link theo dõi. UI khối `"Nút trên trang bio"` ở tab `"Hồ sơ kênh"`.
-- Báo cáo nghiên cứu API đọc/trả lời bình luận: [reports/platform-comment-apis.md](reports/platform-comment-apis.md) (D20 — chỉ nghiên cứu, code ở bản sau).
+- Báo cáo nghiên cứu API đọc/trả lời bình luận: [reports/platform-comment-apis.md](reports/platform-comment-apis.md) (D20 — chỉ nghiên cứu, code làm ở P4 — xem HANDOFF_P4_FOR_GEMINI.md).
 - Test: `tests/test_p3_bio_cta.py`.
 
 ## WP-3.7 Nhãn công khai trong gói đăng tay ✅

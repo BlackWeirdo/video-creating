@@ -110,7 +110,7 @@ CREATE TABLE IF NOT EXISTS format_stats (
 
 ## WP-2.6 Mức tự động 2 ✅
 
-- `campaigns.autonomy_level` (theo D20–D23; mức 3 chuyển sang P3):
+- `campaigns.autonomy_level` (theo D20–D23; mức 3 làm ở P4 — xem HANDOFF_P4_FOR_GEMINI.md):
   1. Mọi video chờ duyệt (mặc định khi tạo campaign mới).
   2. Tự duyệt (`approved_by = "campaign_autopilot"`) + lên lịch tự động khi đạt đủ tất cả cổng D22: `evaluate_hard_gates` rỗng, `validate_video_policy_for_approval` rỗng, `qc_json.passed is True`, `quality_score ≥ min_score`, preflight của mọi tài khoản đích sạch, và số video `campaign_autopilot` trong ngày của workspace nhỏ hơn `channel_profiles.daily_post_cap`; thiếu một điều kiện thì giữ `pending_approval`.
 - Chặn nâng mức (`campaigns/crud.py::autonomy_eligibility`): chỉ cho `PATCH autonomy_level=2` khi **10 video đã có quyết định gần nhất** của campaign (bỏ qua `superseded`) đều được duyệt không bị từ chối và không có `audit_log` chỉnh sửa (`video.plan_updated`, `video.caption_updated`, `video.updated`, `video.restyled`). Hạ về mức 1 luôn được; `autonomy_level=3` trả `400` `"Mức 3 có ở bản sau."`.
@@ -125,7 +125,7 @@ CREATE TABLE IF NOT EXISTS format_stats (
 - Báo cáo đối chiếu tài liệu API chính thức của cả 5 poster (`youtube.py`, `tiktok.py`, `facebook.py`, `instagram.py`, `threads.py`) theo D26 (chưa sửa code poster ở P2): [reports/platform-ai-labels.md](reports/platform-ai-labels.md).
 - Test: `tests/test_p2_disclosure.py`.
 
-## WP-2.8 Biến thể hook tự động (chuyển sang P3 theo D27)
+## WP-2.8 Biến thể hook tự động (chuyển sang P3 theo D27; làm ở P4 — xem HANDOFF_P4_FOR_GEMINI.md)
 
 - Chuyển sang Phase P3 theo quyết định **D27** trong [HANDOFF_P2_FOR_GEMINI.md](HANDOFF_P2_FOR_GEMINI.md): chỉ tự động chọn biến thể hook bằng điểm AI sau khi thang điểm AI được hiệu chỉnh ổn định từ dữ liệu duyệt thực tế của P2.
 
