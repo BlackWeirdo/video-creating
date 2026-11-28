@@ -19,6 +19,8 @@ from videocreator.muse_gateway.store import (
 )
 from videocreator.paths import AppPaths
 from videocreator.pipeline.render import render_video
+from videocreator.safe_paths import resolve_within
+from videocreator.trends.download import get_live_reference_video_rel
 from videocreator.workspaces import require_workspace
 
 logger = logging.getLogger("videocreator.muse_gateway.studio_bridge")
@@ -117,13 +119,28 @@ def create_trend_motion_remix_task(
     """Queues a Muse motion-remix video task using a downloaded trend clip (`full_ai` + consent only)."""
     trend_row = query_one(
         paths.db_file,
-        "SELECT id, caption, ref_video_path FROM trend_items WHERE id = ?",
-        (int(trend_id),),
+        "SELECT id, caption FROM trend_items WHERE id = ? AND workspace_id = ?",
+        (int(trend_id), int(workspace_id)),
     )
     if trend_row is None:
         raise LookupError(f"Trend #{trend_id} not found")
-    if not trend_row.get("ref_video_path"):
-        raise ValueError(f"Trend #{trend_id} chưa có video tham chiếu trên đĩa; hãy tải clip trước.")
+
+    settings = load_settings(paths.config_file)
+    keep_days = max(1, int(settings.trends.reference_keep_days))
+    missing_msg = (
+        f"Xu hướng #{int(trend_id)} chưa có video tham chiếu trên máy "
+        f"(chưa tải hoặc đã tự dọn sau {keep_days} ngày). "
+        "Hãy bấm Phân tích lại để tải clip, rồi thử Remix."
+    )
+    rel = get_live_reference_video_rel(paths.db_file, int(trend_id))
+    if not rel:
+        raise ValueError(missing_msg)
+    try:
+        ref_file = resolve_within(paths.media_dir, rel)
+    except ValueError as exc:
+        raise ValueError(missing_msg) from exc
+    if not ref_file.is_file():
+        raise ValueError(missing_msg)
 
     refs = [
         {
@@ -134,7 +151,7 @@ def create_trend_motion_remix_task(
         }
     ]
     validate_muse_refs_policy(paths, workspace_id=workspace_id, refs=refs, actor=actor)
-    cfg = load_settings(paths.config_file).muse_gateway
+    cfg = settings.muse_gateway
     clean_prompt = (prompt or "").strip() or f"Tạo biến thể chuyển động mới từ ý tưởng: {str(trend_row.get('caption') or '')[:120]}"
     return create_muse_task(
         paths.db_file,

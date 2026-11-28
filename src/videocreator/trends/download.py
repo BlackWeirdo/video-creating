@@ -100,6 +100,17 @@ def count_today_reference_downloads(
     return int(row["c"]) if row else 0
 
 
+def get_live_reference_video_rel(db_file: Path, trend_item_id: int) -> str | None:
+    """Relative path (under media_dir) of the trend's downloaded reference clip, or None if missing/cleaned up."""
+    row = query_one(
+        db_file,
+        "SELECT path FROM reference_videos WHERE trend_item_id = ? AND deleted_at IS NULL",
+        (int(trend_item_id),),
+    )
+    rel = str((row or {}).get("path") or "").strip()
+    return rel or None
+
+
 def fetch_reference_video(
     paths: AppPaths,
     trend_item_id: int,

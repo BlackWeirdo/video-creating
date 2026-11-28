@@ -12,6 +12,7 @@ from videocreator.muse_gateway.errors import MuseInputError
 from videocreator.paths import AppPaths
 from videocreator.pipeline.ffmpeg import run_ffmpeg
 from videocreator.safe_paths import resolve_within, validated_extension
+from videocreator.trends.download import get_live_reference_video_rel
 from videocreator.workspaces import require_workspace
 
 MAX_MUSE_IMAGE_REF_BYTES = 20 * 1024 * 1024  # 20 MB
@@ -181,11 +182,12 @@ def resolve_task_refs_to_data_urls(
             out.append(_file_to_data_url(frame_png))
         elif rtype == "trend_clip":
             tid = int(ref.get("id") or 0)
-            trow = query_one(paths.db_file, "SELECT ref_video_path FROM trend_items WHERE id = ?", (tid,))
-            rel = str((trow or {}).get("ref_video_path") or "")
+            rel = get_live_reference_video_rel(paths.db_file, tid)
             if not rel:
-                raise MuseInputError(f"Trend #{tid} chưa tải video tham chiếu")
+                raise MuseInputError(f"Trend #{tid} chưa tải video tham chiếu hoặc clip đã bị dọn")
             src_vid = resolve_within(paths.media_dir, rel)
+            if not src_vid.is_file():
+                raise MuseInputError(f"Trend #{tid} chưa tải video tham chiếu hoặc clip đã bị dọn")
             dur = min(15.0, max(2.0, float(ref.get("max_seconds") or 12.0)))
             trimmed = paths.work_dir / "muse_refs" / f"trend_{tid}_{int(dur)}s.mp4"
             trimmed.parent.mkdir(parents=True, exist_ok=True)
