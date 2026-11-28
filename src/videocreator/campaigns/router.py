@@ -130,21 +130,36 @@ def _clone_offer_for_promotion(
         temp_dir = paths.work_dir / "promo_clone_tmp"
         temp_dir.mkdir(parents=True, exist_ok=True)
         for idx, rel_img in enumerate(src_images):
+            tmp_copy: Path | None = None
             try:
                 src_path = resolve_within(paths.media_dir, str(rel_img))
-            except Exception:
-                continue
-            if not src_path.is_file():
-                continue
-            tmp_copy = temp_dir / f"clone_{promotion_id}_{cloned_pid}_{idx}_{src_path.name}"
-            shutil.copy2(src_path, tmp_copy)
-            add_product_image(
-                paths,
-                cloned_pid,
-                temp_file=tmp_copy,
-                original_filename=src_path.name,
-                actor=actor,
-            )
+                if not src_path.is_file():
+                    logger.warning(
+                        "Skipping missing image %s while cloning offer #%d (source #%s)",
+                        rel_img,
+                        int(cloned["id"]),
+                        source_offer.get("id"),
+                    )
+                    continue
+                tmp_copy = temp_dir / f"clone_{promotion_id}_{cloned_pid}_{idx}_{src_path.name}"
+                shutil.copy2(src_path, tmp_copy)
+                add_product_image(
+                    paths,
+                    cloned_pid,
+                    temp_file=tmp_copy,
+                    original_filename=src_path.name,
+                    actor=actor,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "Failed copying image %s for cloned offer #%d: %s",
+                    rel_img,
+                    int(cloned["id"]),
+                    exc,
+                )
+            finally:
+                if tmp_copy is not None:
+                    tmp_copy.unlink(missing_ok=True)
 
     with get_conn(paths.db_file) as conn:
         record_audit(

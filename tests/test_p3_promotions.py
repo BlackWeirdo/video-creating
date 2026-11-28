@@ -1,6 +1,7 @@
 """Real SQLite + FastAPI TestClient tests for WP-3.3 Promotion Router (no mocks)."""
 from __future__ import annotations
 
+import json
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -514,3 +515,65 @@ def test_create_promotion_persists_with_assign_error_on_ai_or_quota_failure(
         )
         assert res_quota.status_code == 201
         assert "hết hạn mức" in res_quota.json()["assign_error"]
+
+
+def test_clone_offer_isolates_missing_and_invalid_images_without_orphan_offers(
+    tmp_path: Path,
+) -> None:
+    app = create_app(data_dir=tmp_path / "data_promo_bad_img", start_worker=False)
+    paths = app.state.paths
+
+    ws_src = create_workspace(paths.db_file, name="Nguồn Ảnh Lỗi", niche="Gia dụng")
+    ws_dst = create_workspace(paths.db_file, name="Đích Ảnh Lỗi", niche="Bếp")
+    camp_dst = create_campaign(paths.db_file, ws_dst, name="Camp Đích", daily_target=2)
+    update_campaign(paths.db_file, camp_dst["id"], {"accept_promotions": True})
+
+    src_offer = create_offer(
+        paths.db_file,
+        ws_src,
+        name="Chảo chống dính",
+        kind="own",
+        source_url="https://shop.example.com/chao",
+    )
+    src_pid = int(src_offer["product_id"])
+    for fname in ("valid_keep.png", "valid_missing.png"):
+        f_up = tmp_path / fname
+        f_up.write_bytes(b"\x89PNG\r\n\x1a\nok_img")
+        add_product_image(paths, src_pid, temp_file=f_up, original_filename=fname)
+
+    full_src = get_offer(paths.db_file, int(src_offer["id"]))
+    assert full_src is not None
+    rel_keep, rel_missing = full_src["product"]["images"]
+    # Delete the 2nd image from disk and inject a disallowed .bmp path into `images_json` via SQL
+    resolve_within(paths.media_dir, rel_missing).unlink()
+    bad_rel = f"products/{src_pid}/bad_ext.bmp"
+    bad_abs = resolve_within(paths.media_dir, bad_rel)
+    bad_abs.parent.mkdir(parents=True, exist_ok=True)
+    bad_abs.write_bytes(b"BMfake")
+    with get_conn(paths.db_file) as conn:
+        conn.execute(
+            "UPDATE products SET images_json = ? WHERE id = ?",
+            (json.dumps([rel_missing, bad_rel, rel_keep]), src_pid),
+        )
+
+    ai = DeterministicPromotionRouterAI(
+        fit_scores={ws_dst: (0.9, "Hợp kênh bếp")}
+    )
+    promo = create_promotion(
+        paths,
+        workspace_id=ws_src,
+        offer_id=int(src_offer["id"]),
+        name="Đẩy chảo B1",
+        writer_provider=ai,
+    )
+    asgns = promo["assignments"]
+    assert len(asgns) == 1
+    assert asgns[0]["selected"] is True
+    cloned_oid = int(asgns[0]["offer_id"])
+    cloned_offer = get_offer(paths.db_file, cloned_oid)
+    assert cloned_offer is not None
+    assert len(cloned_offer["product"]["images"]) == 1
+
+    # Re-assigning does not duplicate the cloned offer
+    assign_promotion(paths, int(promo["id"]), writer_provider=ai)
+    assert len(query_all(paths.db_file, "SELECT id FROM offers WHERE workspace_id = ?", (ws_dst,))) == 1
