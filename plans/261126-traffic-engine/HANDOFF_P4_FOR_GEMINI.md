@@ -49,7 +49,7 @@ Viết **trọn một lần ở Đợt A**. Không viết `BEGIN/COMMIT`.
 |---|---|---|
 | A — Mức 3 & việc nhỏ | WP-4.1 → WP-4.7 | Mức 3 đúng D1–D4; tab "Hồ sơ kênh" sửa được tên, ngách, chat Telegram; job bio im lặng khi chưa có R2; migration `046` chạy được trên DB mới **và** bản sao DB thật |
 | B — Biến thể hook | A1 (sửa sau review đợt A) → WP-4.2 | Item promo mức 2 với `hook_variants = 3` ra 3 video, đúng 1 được giữ, 2 `superseded`; không tin Telegram nào trước khi chọn xong |
-| C — Quảng bá chéo, follower, cờ quảng cáo | WP-4.3 → WP-4.4 → WP-4.6 | 1 item/tuần, caption đúng D9; follower TikTok/Threads; payload cờ quảng cáo đúng khi bật, giống hệt khi tắt |
+| C — Quảng bá chéo, follower, cờ quảng cáo | A2 (sửa sau review đợt B) → WP-4.3 → WP-4.4 → WP-4.6 | 1 item/tuần, caption đúng D9; follower TikTok/Threads; payload cờ quảng cáo đúng khi bật, giống hệt khi tắt |
 | D — Trả lời bình luận | WP-4.5 | Thu, soạn nháp, duyệt, gửi chạy với server cục bộ; không gửi gì khi người dùng chưa bấm |
 
 Mỗi WP một commit (UI đi cùng commit của WP đó). Scope gợi ý: `campaigns`, `approvals`, `network`, `posting`, `tg`, `tracking`, `ui`.
@@ -182,6 +182,28 @@ CREATE INDEX IF NOT EXISTS idx_comment_replies_ws_status ON comment_replies(work
 ---
 
 ## Đợt C
+
+### A2 — Sửa sau review đợt B (làm trước WP-4.3)
+
+> A1 (commit `7a291d9`) đúng handoff. WP-4.2 (commit `7764bd1`) đạt phần lớn D5–D7: giữ nhóm, chọn theo điểm, `superseded` kèm audit, D7, ngân sách `renders_per_day` đều đúng và có test. Full suite 435 pass, 1 skip; `npm run lint`, `npm test` (26/26), `npm run build` xanh. Làm 2 việc dưới đây trong **một** commit `fix(campaigns): ...`, rồi chạy full suite (không `-x`) và dán dòng tổng kết vào báo cáo.
+
+1. **Item mất dấu khi người dùng "Làm lại" video đã được chọn.**
+   - Hiện tại: sau `resolve_variant_group`, video được chọn thường vẫn ở `pending_approval` (không qua cổng, chạm `daily_post_cap`, hoặc mức 1 sau khi hạ mức), nên người dùng hay bấm "Làm lại" ở `/approval`. `redo.py::redo_video` chuyển video đó sang `superseded` và tạo hàng mới với `supersedes_id = <video cũ>`, cùng `suggestion_id`. Ở tick sau, `conductor.py` bước 1 nhánh `chosen_vid is not None` truy vấn `... WHERE id = ? AND status != 'superseded'` nên trả `None`. Rơi xuống nhánh `video_row is None`: `derive_stage` trả `"accepted"` (plan job đã xong, suggestion `accepted`). Item kẹt ở `accepted` mãi (bước 2 chỉ đẩy `idea`), video làm lại không bao giờ được theo dõi, item không bao giờ tới `posted`. Trước WP-4.2 nhánh `suggestion_id` lấy video mới nhất không `superseded` nên không bị lỗi này.
+   - Sửa:
+     - `campaigns/variants.py`: hàm public `follow_chosen_video(db_file, chosen_video_id) -> dict | None`. Video còn tồn tại và không `superseded` → trả hàng (`id, status, error`). Đã `superseded` → đi theo chuỗi kế nhiệm (`SELECT ... FROM videos WHERE supersedes_id = ? ORDER BY id DESC LIMIT 1`, tối đa 10 bước) tới hàng đầu tiên không `superseded`. Không có kế nhiệm → `None`.
+     - `conductor.py` bước 1 nhánh `chosen_vid`: dùng `follow_chosen_video`. Hàng trả về có `id` khác `chosen_vid` → cập nhật `content_items.chosen_video_id` (và `video_id`) sang `id` mới trong cùng lần ghi stage. Không gọi lại `resolve_variant_group`, không supersede gì thêm.
+   - Test (thêm vào `tests/test_p4_hook_variants.py`): nhóm 3 video đã chọn xong, video được chọn ở `pending_approval` (vd mức 1 hoặc không qua cổng). Gọi `redo_video(db, chosen, by="ui")` (hàm thật). Tick → `chosen_video_id` = id mới, `stage = 'rendering'`. Đưa video mới sang `pending_approval` → tick → `stage = 'ready'`, `variants_resolved` = 0, không video nào trong nhóm đổi trạng thái.
+
+2. **Đổi `hook_variants` giữa chừng làm nhiều biến thể cùng được duyệt.**
+   - Hiện tại: `variant_group_pending` đọc `campaigns.hook_variants` **hiện tại**. Còn Conductor coi item là nhóm biến thể khi `len(variant_group) > 1`, không xét `hook_variants`. Nếu người dùng hạ `hook_variants` từ 3 về 1 khi nhóm đang dựng, các biến thể không còn bị giữ: mỗi video xong sẽ được `try_autopilot_approve` (mức ≥ 2) và gửi Telegram riêng. `resolve_variant_group` sau đó chỉ supersede video còn `pending_approval`, nên 2–3 biến thể đã duyệt cùng đăng lên một kênh (trái D6).
+   - Sửa: bỏ điều kiện `hook_variants <= 1` trong `variant_group_pending`, để cả hai nơi dùng cùng một quy tắc: video thuộc item campaign, `chosen_video_id IS NULL`, nhóm có > 1 video không `superseded`. Đường cũ không đổi vì item một video chỉ có đúng 1 video không `superseded`: retry P1-D12 dựng lại chính hàng đó, còn `redo_video` supersede hàng cũ trước khi tạo hàng mới. Cập nhật docstring cho đúng.
+   - Test: nhóm 2 video (`pending_approval` + `rendering`) của campaign mức 2. Đặt `hook_variants = 1` bằng SQL → `variant_group_pending` vẫn `True`, `try_autopilot_approve` trả `False`.
+   - Dọn kèm trong commit này: `tests/test_p4_hook_variants.py` dòng `"chosen_video_id": v3 and None` → `None`.
+
+**Không làm trong A2** (giới hạn đã biết, ghi vào báo cáo cuối P4):
+- `pipeline/planner.py::create_remix_plans` insert và enqueue `render` từng biến thể trong vòng lặp, xen giữa là lời gọi fact-check AI. Nếu video đầu xong trước khi video sau được insert (hiếm, vd khi chờ quota), video đó qua kiểm giữ một mình và có thể được duyệt hoặc gửi Telegram trước. Lần chọn sau vẫn chỉ giữ 1 video (nhánh `already_decided`), nên không đăng trùng.
+- Người dùng bấm duyệt tay một video thua đúng lúc `_supersede_siblings` chạy (bẫy 3): video đó và video được chọn có thể cùng được duyệt.
+- Biến thể (`count > 1`) luôn đi đường FFmpeg, không qua Studio (`accept_suggestion` chỉ mở Studio khi `count == 1`).
 
 ### WP-4.3 Quảng bá chéo
 
