@@ -7,7 +7,7 @@ Phạm vi theo quyết định **D20**: Ở P3 **chỉ nghiên cứu và đối 
 
 ## Tổng quan So sánh Scope Hiện có vs Scope Cần thêm
 
-| Nền tảng | Scope hiện xin trong [oauth.py](file:///C:/Users/ADMIN/video-creating/src/videocreator/posting/oauth.py) / [meta_auth.py](file:///C:/Users/ADMIN/video-creating/src/videocreator/posting/meta_auth.py) | Endpoint đọc & trả lời | Scope / Quyền cần xin thêm | Giới hạn tốc độ ghi trong tài liệu |
+| Nền tảng | Scope hiện xin trong [oauth.py](../../../src/videocreator/posting/oauth.py) / [meta_auth.py](../../../src/videocreator/posting/meta_auth.py) | Endpoint đọc & trả lời | Scope / Quyền cần xin thêm | Giới hạn tốc độ ghi trong tài liệu |
 |---|---|---|---|---|
 | **YouTube** | `youtube.upload`, `youtube.readonly` | Đọc: `GET https://www.googleapis.com/youtube/v3/commentThreads`<br>Trả lời: `POST https://www.googleapis.com/youtube/v3/comments` | `https://www.googleapis.com/auth/youtube.force-ssl` (do `youtube.readonly` chỉ đọc) | Quota mặc định **10.000 units/ngày**: `commentThreads.list` tốn **1 unit**, `comments.insert` tốn **50 units/lượt** |
 | **Facebook Page** | Dán Page/User Access Token thủ công (không qua OAuth trong `oauth.py`) | Đọc: `GET /{post-id}/comments` & `GET /{comment-id}/comments`<br>Trả lời: `POST /{comment-id}/comments` | `pages_read_engagement` (đọc), `pages_manage_engagement` (trả lời) cùng `pages_show_list` + Page Access Token | Giới hạn động theo app/Page (Graph API rate limit BUC); không công bố hằng số cố định chung cho replies — **chưa kiểm chứng** con số cụ thể cho từng Page |
