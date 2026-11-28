@@ -15,7 +15,7 @@ from videocreator.pipeline.export import extract_cover_frame
 from videocreator.pipeline.preflight import check_all_platforms
 from videocreator.pipeline.probe import probe_video
 from videocreator.pipeline.qc import run_video_qc
-from videocreator.safe_paths import safe_upload_stem
+from videocreator.safe_paths import UnsafePathError, resolve_within, safe_upload_stem
 
 _LIVE_HEARTBEATS: dict[str, str] = {}
 
@@ -34,12 +34,72 @@ def find_freecut_dist_dir() -> Path | None:
     return None
 
 
+def _parse_job_key(job_key: str | None) -> tuple[str, int] | None:
+    raw = str(job_key or "").strip()
+    if not raw:
+        return None
+    if raw.isdigit() and int(raw) > 0:
+        return ("video", int(raw))
+    if raw.startswith("shot-") and raw[5:].isdigit() and int(raw[5:]) > 0:
+        return ("shot", int(raw[5:]))
+    return None
+
+
+def _load_shot_media_row(db_file: Path, shot_id: int) -> dict[str, Any] | None:
+    return query_one(
+        db_file,
+        """
+        SELECT s.id, s.description, COALESCE(f.path, a.path) AS media_path,
+               COALESCE(f.workspace_id, a.workspace_id, 1) AS workspace_id
+        FROM shots s
+        LEFT JOIN footage f ON s.footage_id = f.id
+        LEFT JOIN assets a ON s.asset_id = a.id
+        WHERE s.id = ?
+        """,
+        (int(shot_id),),
+    )
+
+
 def get_bridge_job_state(paths: AppPaths, job_key: str) -> dict[str, Any]:
-    """Builds the FreeCut `BridgeState` JSON for `/api/editor/jobs/{job}`."""
-    try:
-        video_id = int(str(job_key).strip())
-    except ValueError:
+    """Builds the FreeCut `BridgeState` JSON for `/api/editor/jobs/{job}`.
+
+    Supports numeric video IDs (`"7"`) and `shot-<id>` jobs (`"shot-13"`). Shot jobs open
+    the shot's full backing media file without trimming by `start_s`/`end_s`.
+    """
+    parsed = _parse_job_key(job_key)
+    if parsed is None:
         return {"state": "missing"}
+    kind, obj_id = parsed
+
+    if kind == "shot":
+        s_row = _load_shot_media_row(paths.db_file, obj_id)
+        if s_row is None or not s_row.get("media_path"):
+            return {"state": "missing"}
+        rel_media = str(s_row["media_path"]).lstrip("/")
+        try:
+            mp4_path = resolve_within(paths.media_dir, rel_media)
+        except (ValueError, UnsafePathError):
+            return {"state": "missing"}
+        if not mp4_path.is_file():
+            return {"state": "missing"}
+        info = probe_video(mp4_path)
+        return {
+            "state": "ready",
+            "project": {
+                "job": f"shot-{obj_id}",
+                "name": str(s_row.get("description") or "").strip() or f"Shot #{obj_id}",
+                "width": info.width or 1080,
+                "height": info.height or 1920,
+                "fps": int(round(info.fps)) or 30,
+                "duration": round(info.duration_s, 3),
+                "file_name": mp4_path.name,
+                "video_url": f"/files/{rel_media}",
+                "sub_style": {"font_size": 52, "bottom": 280},
+                "subs": [],
+            },
+        }
+
+    video_id = obj_id
 
     v_row = query_one(paths.db_file, "SELECT * FROM videos WHERE id = ?", (video_id,))
     if v_row is None or not v_row.get("output_path"):
@@ -132,13 +192,18 @@ def save_editor_result(
     safe_orig = f"{safe_upload_stem(filename, fallback='export')}{ext}"
 
     target_video_id: int | None = None
-    if job_key:
-        try:
-            cand_id = int(str(job_key).strip())
-            if query_one(paths.db_file, "SELECT id FROM videos WHERE id = ?", (cand_id,)):
-                target_video_id = cand_id
-        except ValueError:
-            target_video_id = None
+    effective_workspace_id = int(workspace_id)
+    parsed = _parse_job_key(job_key)
+    if parsed is not None:
+        kind, obj_id = parsed
+        if kind == "video":
+            if query_one(paths.db_file, "SELECT id FROM videos WHERE id = ?", (obj_id,)):
+                target_video_id = obj_id
+        elif kind == "shot":
+            s_row = _load_shot_media_row(paths.db_file, obj_id)
+            if s_row is None:
+                raise ValueError(f"Shot #{obj_id} không tồn tại")
+            effective_workspace_id = int(s_row.get("workspace_id") or 1)
 
     token = secrets.token_hex(4)
     rel_out = (
@@ -195,7 +260,7 @@ def save_editor_result(
                 VALUES (?, 'ffmpeg', 'pending_approval', '{}', ?, ?, ?, ?, ?)
                 """,
                 (
-                    int(workspace_id),
+                    effective_workspace_id,
                     rel_out,
                     rel_cover or None,
                     round(info.duration_s, 3),

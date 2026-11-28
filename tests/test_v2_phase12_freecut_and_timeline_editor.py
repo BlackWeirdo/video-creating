@@ -12,6 +12,7 @@ from videocreator.db import get_conn, query_one
 from videocreator.paths import get_paths
 from videocreator.pipeline.ffmpeg import run_ffmpeg
 from videocreator.pipeline.probe import probe_video
+from videocreator.workspaces import create_workspace
 
 pytestmark = pytest.mark.local
 
@@ -148,3 +149,87 @@ def test_freecut_bridge_and_multitrack_timeline_composer(tmp_path: Path) -> None
         assert out_row is not None
         assert json.loads(out_row["qc_json"])["passed"] is True
         assert probe_video(paths.media_dir / str(out_row["output_path"])).duration_s >= 4.4
+
+
+def test_freecut_bridge_shot_jobs(tmp_path: Path) -> None:
+    paths = get_paths(tmp_path / "data_shot")
+    app = create_app(paths.data_dir, start_worker=False)
+    ws_id = int(
+        create_workspace(
+            paths.db_file,
+            name="Muse Full AI Bridge WS",
+            niche="jewelry",
+            content_policy="full_ai",
+        )
+    )
+    assert ws_id != 1
+
+    clip_path = _make_sample_clip(
+        paths.media_dir / "assets" / "muse_shot_test.mp4",
+        duration_s=2.4,
+        freq=480,
+    )
+    exported_bytes = _make_sample_clip(
+        tmp_path / "shot_exported.mp4",
+        duration_s=2.8,
+        freq=540,
+    ).read_bytes()
+
+    with get_conn(paths.db_file) as conn:
+        asset_id = int(
+            conn.execute(
+                """
+                INSERT INTO assets (workspace_id, kind, path, duration_s, meta_json)
+                VALUES (?, 'broll', 'assets/muse_shot_test.mp4', 2.4, '{"source": "muse"}')
+                """,
+                (ws_id,),
+            ).lastrowid
+            or 0
+        )
+        shot_id = int(
+            conn.execute(
+                """
+                INSERT INTO shots (asset_id, idx, start_s, end_s, description, has_product, quality)
+                VALUES (?, 0, 0.0, 2.4, 'Muse remix clip test', 0, 8)
+                """,
+                (asset_id,),
+            ).lastrowid
+            or 0
+        )
+
+    with TestClient(app) as client:
+        ok_res = client.get(f"/api/editor/jobs/shot-{shot_id}")
+        assert ok_res.status_code == 200
+        payload = ok_res.json()
+        assert payload["state"] == "ready"
+        assert payload["project"]["job"] == f"shot-{shot_id}"
+        assert payload["project"]["video_url"] == "/files/assets/muse_shot_test.mp4"
+        assert payload["project"]["subs"] == []
+        assert float(payload["project"]["duration"]) > 0.0
+
+        assert client.get("/api/editor/jobs/shot-999999").json()["state"] == "missing"
+        assert client.get("/api/editor/jobs/abc").json()["state"] == "missing"
+
+        put_ok = client.put(
+            f"/api/editor/result?name=x.mp4&job=shot-{shot_id}",
+            content=exported_bytes,
+        )
+        assert put_ok.status_code == 200, put_ok.text
+        new_vid_id = int(put_ok.json()["video_id"])
+        vid_row = query_one(
+            paths.db_file,
+            "SELECT workspace_id, status, output_path FROM videos WHERE id = ?",
+            (new_vid_id,),
+        )
+        assert vid_row is not None
+        assert int(vid_row["workspace_id"]) == ws_id
+        assert vid_row["status"] == "pending_approval"
+
+        put_missing = client.put(
+            "/api/editor/result?name=x.mp4&job=shot-999999",
+            content=exported_bytes,
+        )
+        assert put_missing.status_code == 400
+
+        clip_path.unlink(missing_ok=True)
+        assert client.get(f"/api/editor/jobs/shot-{shot_id}").json()["state"] == "missing"
