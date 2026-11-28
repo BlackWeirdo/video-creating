@@ -410,7 +410,7 @@ def create_offer_from_candidate(
         existing_oid = row.get("offer_id")
         raise ValueError(f"Ứng viên đã được tạo thành Offer #{existing_oid}.")
     if cur_status == "ignored":
-        raise ValueError("Ứng viên đã bị bỏ qua; nhập lại file nếu muốn dùng lại.")
+        raise ValueError("Ứng viên đã bị bỏ qua.")
 
     ws_id = int(row["workspace_id"])
     aff_url = str(row.get("affiliate_url") or "").strip()

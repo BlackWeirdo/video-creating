@@ -287,4 +287,5 @@ def test_create_offer_from_promoted_or_ignored_candidate_returns_400(
         assert ig_res.status_code == 200
         ig_create = client.post(f"/api/v1/offer-candidates/{cand2['id']}/create-offer")
         assert ig_create.status_code == 400
+        assert ig_create.json()["detail"] == "Ứng viên đã bị bỏ qua."
         assert len(query_all(paths.db_file, "SELECT id FROM offers WHERE workspace_id = ?", (ws_id,))) == 1
