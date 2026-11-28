@@ -439,15 +439,10 @@ async def api_v1_add_trend_link(
     ws_id = resolve_workspace_id(paths.db_file, body.workspace_id, require_active=True)
     try:
         trend_id, _item = await asyncio.to_thread(
-            add_pasted_link, paths, body.url, actor="api"
+            add_pasted_link, paths, body.url, workspace_id=ws_id, actor="api"
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    with get_conn(paths.db_file) as conn:
-        conn.execute(
-            "UPDATE trend_items SET workspace_id = ? WHERE id = ?",
-            (ws_id, trend_id),
-        )
     row = query_one(paths.db_file, "SELECT * FROM trend_items WHERE id = ?", (trend_id,))
     assert row is not None
     return JSONResponse({"trend": _serialize_trend_item(row)}, status_code=201)

@@ -33,8 +33,21 @@ def handle_link_command(
     url = extract_first_url(args)
     if not url:
         return False, "Gửi kèm link: /link https://www.facebook.com/reel/..."
+    from videocreator.db import query_one
+
+    ws_id = 1
+    if chat_id is not None:
+        ws_row = query_one(
+            paths.db_file,
+            "SELECT id FROM workspaces WHERE tg_chat_id = ? AND archived = 0 ORDER BY id ASC LIMIT 1",
+            (str(chat_id),),
+        )
+        if ws_row is not None and ws_row.get("id") is not None:
+            ws_id = int(ws_row["id"])
     try:
-        trend_id, item = add_pasted_link(paths, url, actor=telegram_actor(user_id, user_name))
+        trend_id, item = add_pasted_link(
+            paths, url, workspace_id=ws_id, actor=telegram_actor(user_id, user_name)
+        )
     except ValueError as exc:
         return False, f"❌ {exc}"
     except Exception:  # never leave the user without a reply

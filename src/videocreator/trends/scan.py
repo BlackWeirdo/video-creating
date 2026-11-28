@@ -91,10 +91,10 @@ def upsert_trend_item_with_flag(
             peer_rows = conn.execute(
                 """
                 SELECT score, metrics_json FROM trend_items
-                WHERE source = ? AND author = ? AND external_id != ? AND score > 0
+                WHERE workspace_id = ? AND source = ? AND author = ? AND external_id != ? AND score > 0
                 ORDER BY id DESC LIMIT 20
                 """,
-                (item.source, item.author.strip(), item.external_id),
+                (ws_id, item.source, item.author.strip(), item.external_id),
             ).fetchall()
             if len(peer_rows) >= 2:
                 base_velocities: list[float] = []
@@ -133,8 +133,8 @@ def upsert_trend_item_with_flag(
             metrics_dict["outlier_mult"] = round(score / raw_no_boost, 2)
 
         existing = conn.execute(
-            "SELECT id, metrics_json FROM trend_items WHERE source = ? AND external_id = ?",
-            (item.source, item.external_id),
+            "SELECT id, metrics_json FROM trend_items WHERE workspace_id = ? AND source = ? AND external_id = ?",
+            (ws_id, item.source, item.external_id),
         ).fetchone()
         is_new = existing is None
         if existing and existing["metrics_json"] and "pinned" not in metrics_dict:
@@ -152,8 +152,7 @@ def upsert_trend_item_with_flag(
                 published_at, metrics_json, score, fetched_at
             )
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(source, external_id) DO UPDATE SET
-                workspace_id = excluded.workspace_id,
+            ON CONFLICT(workspace_id, source, external_id) DO UPDATE SET
                 url = excluded.url,
                 author = excluded.author,
                 caption = excluded.caption,
@@ -175,8 +174,8 @@ def upsert_trend_item_with_flag(
             ),
         )
         row = conn.execute(
-            "SELECT id FROM trend_items WHERE source = ? AND external_id = ?",
-            (item.source, item.external_id),
+            "SELECT id FROM trend_items WHERE workspace_id = ? AND source = ? AND external_id = ?",
+            (ws_id, item.source, item.external_id),
         ).fetchone()
         return (int(row["id"]) if row else 0), is_new
 

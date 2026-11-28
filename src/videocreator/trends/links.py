@@ -91,6 +91,7 @@ def add_pasted_link(
     paths: AppPaths,
     url: str,
     *,
+    workspace_id: int | None = None,
     actor: str = "ui",
     now_dt: datetime | None = None,
 ) -> tuple[int, TrendItem]:
@@ -100,7 +101,9 @@ def add_pasted_link(
     data = read_video_metadata(clean_url)
     item = parse_single_video(data, platform=platform, url=clean_url, now_dt=now_dt)
     _count_link(paths.db_file, now_dt=now_dt)
-    trend_id = upsert_trend_item(paths.db_file, item, now_dt=now_dt)
+    trend_id = upsert_trend_item(
+        paths.db_file, item, workspace_id=workspace_id, now_dt=now_dt
+    )
 
     enqueue_trend_analysis(paths, trend_id)
     with get_conn(paths.db_file) as conn:
