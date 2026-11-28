@@ -207,7 +207,7 @@ export async function proxyToBackend(
 
 export async function proxyFreeCutPage(
   request: Request,
-  prefix: "" | "editor" | "projects",
+  prefix: "" | "editor" | "projects" | "docs" | "changelog",
   segments?: string[]
 ): Promise<Response> {
   const sub = encodeBackendSegments(segments);
