@@ -65,6 +65,8 @@ export default function TrendsPage() {
   const [remixTarget, setRemixTarget] = useState<TrendItem | null>(null);
   const [remixPrompt, setRemixPrompt] = useState("");
   const [remixConsent, setRemixConsent] = useState(false);
+  const [remixBusy, setRemixBusy] = useState(false);
+  const [remixErr, setRemixErr] = useState("");
 
   // `/watchlist` evaluates every source's readiness (heavy); live analysis polling skips it.
   const skipWatchlistRef = useRef(false);
@@ -536,6 +538,8 @@ export default function TrendsPage() {
               setRemixTarget(t);
               setRemixPrompt(t.title || "");
               setRemixConsent(false);
+              setRemixBusy(false);
+              setRemixErr("");
             }}
           />
         </>
@@ -572,6 +576,14 @@ export default function TrendsPage() {
               Tôi xác nhận có quyền sử dụng clip này làm tham chiếu chuyển động
             </label>
           </div>
+          {remixErr && (
+            <div
+              role="alert"
+              className="rounded-[11px] border border-[var(--st-rose-bd)] bg-[var(--st-rose-bg)] px-4 py-2.5 text-[13px] text-[var(--st-rose-tx)]"
+            >
+              {remixErr}
+            </div>
+          )}
           <div className="flex justify-end gap-2">
             <Button
               type="button"
@@ -582,10 +594,11 @@ export default function TrendsPage() {
             </Button>
             <Button
               type="button"
-              disabled={!remixConsent}
+              disabled={!remixConsent || remixBusy}
               onClick={async () => {
-                if (!remixTarget) return;
-                setErr("");
+                if (!remixTarget || remixBusy) return;
+                setRemixBusy(true);
+                setRemixErr("");
                 try {
                   await apiFetch(`/api/v1/muse/trends/${remixTarget.id}/remix`, {
                     method: "POST",
@@ -603,15 +616,18 @@ export default function TrendsPage() {
                   setMsg(m);
                   toast.success(m);
                 } catch (e2) {
-                  setErr(
+                  const errMsg =
                     e2 instanceof Error
                       ? e2.message
-                      : "Không thể tạo Remix Muse"
-                  );
+                      : "Không thể tạo Remix Muse";
+                  setRemixErr(errMsg);
+                  toast.error(errMsg);
+                } finally {
+                  setRemixBusy(false);
                 }
               }}
             >
-              Tạo Remix Muse
+              {remixBusy ? "Đang tạo…" : "Tạo Remix Muse"}
             </Button>
           </div>
         </div>
