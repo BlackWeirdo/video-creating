@@ -10,13 +10,14 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
-from videocreator.ai import AIProvider
+from videocreator.ai import AIError, AIProvider
 from videocreator.app import create_app
 from videocreator.campaigns.conductor import run_conductor_tick
 from videocreator.campaigns.crud import create_campaign, update_campaign
-from videocreator.campaigns.router import create_promotion, update_promotion
+from videocreator.campaigns.router import assign_promotion, create_promotion, update_promotion
 from videocreator.channels import update_channel_profile
 from videocreator.db import get_conn, query_all, query_one
+from videocreator.jobs import QuotaWaitRequested
 from videocreator.offers import create_offer, get_offer
 from videocreator.products import add_product_image
 from videocreator.safe_paths import resolve_within
@@ -429,3 +430,87 @@ def test_conductor_promotion_routing_mix_balancing_and_limits(tmp_path: Path) ->
         promos_by_id = {int(p["id"]): p for p in list_res.json()["promotions"]}
         assert promos_by_id[promo_id]["assignments"][0]["items"] == 2
         assert promos_by_id[promo2_id]["assignments"][0]["items"] == 1
+
+
+class _FailingAI(AIProvider):
+    def __init__(self, exc: Exception) -> None:
+        self.exc = exc
+
+    def generate_text(
+        self, prompt: str, *, system: str = "", temperature: float = 0.7
+    ) -> str:
+        raise self.exc
+
+    def generate_json(
+        self, prompt: str, schema: type[T], *, system: str = ""
+    ) -> T:
+        raise self.exc
+
+
+def test_create_promotion_persists_with_assign_error_on_ai_or_quota_failure(
+    tmp_path: Path,
+) -> None:
+    app = create_app(data_dir=tmp_path / "data_promo_assign_err", start_worker=False)
+    paths = app.state.paths
+
+    ws_src = create_workspace(paths.db_file, name="Nguồn B1", niche="Gia dụng")
+    camp = create_campaign(paths.db_file, ws_src, name="Camp B1", daily_target=2)
+    update_campaign(paths.db_file, camp["id"], {"accept_promotions": True})
+    offer = create_offer(
+        paths.db_file,
+        ws_src,
+        name="Máy xay sinh tố",
+        kind="own",
+        source_url="https://shop.example.com/mayxay",
+    )
+
+    with TestClient(app) as client:
+        # 1. Writer raises AIError -> HTTP 201, non-empty assign_error, 1 promotion row, 0 assignment rows
+        app.state.writer_provider = _FailingAI(AIError("upstream fail"))
+        res_err = client.post(
+            "/api/v1/promotions",
+            json={
+                "workspace_id": ws_src,
+                "offer_id": offer["id"],
+                "name": "Quảng bá B1 lỗi AI",
+            },
+        )
+        assert res_err.status_code == 201
+        body_err = res_err.json()
+        assert body_err["assign_error"]
+        promo_id = int(body_err["promotion"]["id"])
+        assert (
+            len(query_all(paths.db_file, "SELECT id FROM promotions")) == 1
+        )
+        assert (
+            len(
+                query_all(
+                    paths.db_file,
+                    "SELECT promotion_id FROM promotion_assignments WHERE promotion_id = ?",
+                    (promo_id,),
+                )
+            )
+            == 0
+        )
+
+        # 2. Switch to working writer -> POST /assign populates assignments, still 1 promotion row
+        app.state.writer_provider = DeterministicPromotionRouterAI(
+            fit_scores={ws_src: (0.85, "Phù hợp kênh nguồn")}
+        )
+        re_res = client.post(f"/api/v1/promotions/{promo_id}/assign")
+        assert re_res.status_code == 200
+        assert len(re_res.json()["assignments"]) == 1
+        assert len(query_all(paths.db_file, "SELECT id FROM promotions")) == 1
+
+        # 3. Writer raises QuotaWaitRequested -> HTTP 201 with quota assign_error message
+        app.state.writer_provider = _FailingAI(QuotaWaitRequested("quota exhausted"))
+        res_quota = client.post(
+            "/api/v1/promotions",
+            json={
+                "workspace_id": ws_src,
+                "offer_id": offer["id"],
+                "name": "Quảng bá B1 hết quota",
+            },
+        )
+        assert res_quota.status_code == 201
+        assert "hết hạn mức" in res_quota.json()["assign_error"]

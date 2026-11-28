@@ -72,12 +72,13 @@ def api_v1_create_promotion(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (ValueError, RuntimeError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except (QuotaWaitRequested, BudgetExceeded) as exc:
-        raise HTTPException(
-            status_code=503,
-            detail="AI đang tạm hết hạn mức; hãy thử lại sau ít phút.",
-        ) from exc
-    return JSONResponse({"promotion": created}, status_code=201)
+    return JSONResponse(
+        {
+            "promotion": created,
+            "assign_error": str(created.get("assign_error") or ""),
+        },
+        status_code=201,
+    )
 
 
 @router.patch("/promotions/{promotion_id}")

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import shutil
 from datetime import date, datetime, timedelta
@@ -21,6 +22,8 @@ from videocreator.products import add_product_image
 from videocreator.safe_paths import resolve_within
 from videocreator.timeutil import local_day, utc_now, utc_now_iso
 from videocreator.workspaces import require_workspace
+
+logger = logging.getLogger("videocreator.campaigns.router")
 
 VALID_PROMOTION_STATUSES: tuple[str, ...] = ("active", "paused", "ended")
 FIT_SELECT_THRESHOLD = 0.6
@@ -463,9 +466,27 @@ def create_promotion(
             detail=f"ws={ws_id} offer={offer_id} max={clean_max_items}",
         )
 
-    assign_promotion(paths, promo_id, writer_provider=writer_provider)
+    assign_error = ""
+    try:
+        assign_promotion(paths, promo_id, writer_provider=writer_provider)
+    except RuntimeError as exc:
+        assign_error = str(exc)
+        logger.warning(
+            "Promotion #%d created but channel assignment failed: %s",
+            promo_id,
+            exc,
+        )
+    except (QuotaWaitRequested, BudgetExceeded) as exc:
+        assign_error = 'AI đang tạm hết hạn mức; bấm "Chấm lại" sau ít phút.'
+        logger.warning(
+            "Promotion #%d created but channel assignment deferred due to quota/budget: %s",
+            promo_id,
+            exc,
+        )
+
     created = get_promotion(paths.db_file, promo_id)
     assert created is not None
+    created["assign_error"] = assign_error
     return created
 
 

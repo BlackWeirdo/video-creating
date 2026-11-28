@@ -55,6 +55,7 @@ interface PromotionRecord {
   max_items_per_channel: number;
   status: "active" | "paused" | "ended" | string;
   created_at: string;
+  assign_error?: string;
   assignments: PromotionAssignmentRow[];
   ineligible_channels: IneligibleChannelRow[];
 }
@@ -142,7 +143,10 @@ export function PromotionsSection({ channels }: { channels: ChannelOption[] }) {
     }
     setCreating(true);
     try {
-      await apiFetch("/api/v1/promotions", {
+      const res = await apiFetch<{
+        promotion?: PromotionRecord;
+        assign_error?: string;
+      }>("/api/v1/promotions", {
         method: "POST",
         body: JSON.stringify({
           workspace_id: selectedWsNum,
@@ -154,7 +158,14 @@ export function PromotionsSection({ channels }: { channels: ChannelOption[] }) {
           end_day: endDay.trim() || null,
         }),
       });
-      toast.success("Đã tạo đợt quảng bá và chấm độ phù hợp các kênh.");
+      const assignErr = res.assign_error || res.promotion?.assign_error || "";
+      if (assignErr) {
+        toast.error(
+          `Đã tạo đợt quảng bá nhưng chưa chấm được kênh: ${assignErr}`
+        );
+      } else {
+        toast.success("Đã tạo đợt quảng bá và chấm độ phù hợp các kênh.");
+      }
       setPromoName("");
       setAudienceBrief("");
       setStartDay("");
