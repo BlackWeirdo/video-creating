@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from videocreator.ai import AIProvider, get_provider
 from videocreator.db import get_write_conn, query_one, record_audit
 from videocreator.jsonutil import loads_or
-from videocreator.offers import get_offer
+from videocreator.offers import get_offer, is_http_url
 from videocreator.paths import AppPaths
 from videocreator.secrets_store import SecretsStore
 from videocreator.timeutil import utc_now_iso
@@ -47,9 +47,12 @@ ALLOWED_PERSONA_KEYS: frozenset[str] = frozenset(
 PERSONA_STR_KEYS: frozenset[str] = frozenset({"voice", "audience", "visual_style"})
 PERSONA_LIST_KEYS: frozenset[str] = frozenset({"do", "dont"})
 ALLOWED_PATCH_KEYS: frozenset[str] = frozenset(
-    {"stage", "persona", "goal_mix", "stage_rules", "daily_post_cap"}
+    {"stage", "persona", "goal_mix", "stage_rules", "daily_post_cap", "bio_ctas"}
 )
 ALLOWED_STAGE_RULE_KEYS: frozenset[str] = frozenset({"min_posts", "min_followers"})
+VALID_BIO_CTA_KINDS: tuple[str, ...] = ("zalo", "telegram", "email")
+MAX_BIO_CTAS = 3
+MAX_BIO_CTA_LABEL_LEN = 40
 
 
 def _is_strict_int(val: Any) -> bool:
@@ -118,6 +121,62 @@ def _parse_stored_stage_rules(raw: Any) -> dict[str, dict[str, int]]:
     return out
 
 
+def _parse_stored_bio_ctas(raw: Any) -> list[dict[str, str]]:
+    parsed = loads_or(raw, []) if isinstance(raw, str) else raw
+    if not isinstance(parsed, list):
+        return []
+    out: list[dict[str, str]] = []
+    seen_kinds: set[str] = set()
+    for item in parsed:
+        if not isinstance(item, dict):
+            continue
+        kind = str(item.get("kind") or "").strip().lower()
+        label = str(item.get("label") or "").strip()
+        url = str(item.get("url") or "").strip()
+        if (
+            kind not in VALID_BIO_CTA_KINDS
+            or kind in seen_kinds
+            or not (1 <= len(label) <= MAX_BIO_CTA_LABEL_LEN)
+            or not is_http_url(url)
+        ):
+            continue
+        seen_kinds.add(kind)
+        out.append({"kind": kind, "label": label, "url": url})
+        if len(out) >= MAX_BIO_CTAS:
+            break
+    return out
+
+
+def _validate_bio_ctas(incoming: Any) -> list[dict[str, str]]:
+    if not isinstance(incoming, list):
+        raise ValueError("Trường 'bio_ctas' phải là danh sách JSON.")
+    if len(incoming) > MAX_BIO_CTAS:
+        raise ValueError(f"Tối đa {MAX_BIO_CTAS} nút CTA trên trang bio.")
+    out: list[dict[str, str]] = []
+    seen_kinds: set[str] = set()
+    for item in incoming:
+        if not isinstance(item, dict):
+            raise ValueError("Mỗi nút CTA phải là object JSON.")
+        kind = str(item.get("kind") or "").strip().lower()
+        if kind not in VALID_BIO_CTA_KINDS:
+            raise ValueError(f"Loại nút CTA chỉ hỗ trợ {VALID_BIO_CTA_KINDS}.")
+        if kind in seen_kinds:
+            raise ValueError(f"Không được trùng loại nút CTA '{kind}'.")
+        raw_label = item.get("label")
+        if not isinstance(raw_label, str) or not (
+            1 <= len(raw_label.strip()) <= MAX_BIO_CTA_LABEL_LEN
+        ):
+            raise ValueError(f"Nhãn nút CTA phải từ 1 đến {MAX_BIO_CTA_LABEL_LEN} ký tự.")
+        raw_url = item.get("url")
+        if not isinstance(raw_url, str) or not is_http_url(raw_url):
+            raise ValueError("URL của nút CTA phải bắt đầu bằng http:// hoặc https://.")
+        seen_kinds.add(kind)
+        out.append(
+            {"kind": kind, "label": raw_label.strip(), "url": raw_url.strip()}
+        )
+    return out
+
+
 def _hydrate_profile(workspace_id: int, row: dict[str, Any] | None) -> dict[str, Any]:
     if row is None:
         goal_mix = _default_goal_mix()
@@ -132,6 +191,7 @@ def _hydrate_profile(workspace_id: int, row: dict[str, Any] | None) -> dict[str,
             "daily_post_cap": DEFAULT_DAILY_POST_CAP,
             "bio_url": "",
             "bio_published_at": None,
+            "bio_ctas": [],
             "updated_at": "",
         }
 
@@ -142,6 +202,7 @@ def _hydrate_profile(workspace_id: int, row: dict[str, Any] | None) -> dict[str,
     persona = _parse_stored_persona(row.get("persona_json"))
     goal_mix = _parse_stored_goal_mix(row.get("goal_mix_json"))
     stage_rules = _parse_stored_stage_rules(row.get("stage_rules_json"))
+    bio_ctas = _parse_stored_bio_ctas(row.get("bio_ctas_json"))
     cap_raw = row.get("daily_post_cap")
     daily_post_cap = int(cap_raw) if _is_strict_int(cap_raw) and 1 <= int(cap_raw) <= 20 else DEFAULT_DAILY_POST_CAP
     return {
@@ -155,6 +216,7 @@ def _hydrate_profile(workspace_id: int, row: dict[str, Any] | None) -> dict[str,
         "daily_post_cap": daily_post_cap,
         "bio_url": str(row.get("bio_url") or ""),
         "bio_published_at": row.get("bio_published_at"),
+        "bio_ctas": bio_ctas,
         "updated_at": str(row.get("updated_at") or ""),
     }
 
@@ -312,6 +374,10 @@ def update_channel_profile(
     if "stage_rules" in patch and patch["stage_rules"] is not None:
         stage_rules = _validate_stage_rules(patch["stage_rules"])
 
+    bio_ctas = current.get("bio_ctas", [])
+    if "bio_ctas" in patch and patch["bio_ctas"] is not None:
+        bio_ctas = _validate_bio_ctas(patch["bio_ctas"])
+
     stage_suggestion = str(current["stage_suggestion"] or "")
     if stage_suggestion and VALID_STAGES.index(stage) >= VALID_STAGES.index(stage_suggestion):
         stage_suggestion = ""
@@ -320,21 +386,23 @@ def update_channel_profile(
     persona_json = json.dumps(persona, ensure_ascii=False)
     goal_mix_json = json.dumps(goal_mix, ensure_ascii=False)
     stage_rules_json = json.dumps(stage_rules, ensure_ascii=False)
+    bio_ctas_json = json.dumps(bio_ctas, ensure_ascii=False)
 
     with get_write_conn(db_file) as conn:
         conn.execute(
             """
             INSERT INTO channel_profiles (
                 workspace_id, stage, stage_suggestion, persona_json,
-                goal_mix_json, stage_rules_json, daily_post_cap, updated_at
+                goal_mix_json, stage_rules_json, bio_ctas_json, daily_post_cap, updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(workspace_id) DO UPDATE SET
                 stage = excluded.stage,
                 stage_suggestion = excluded.stage_suggestion,
                 persona_json = excluded.persona_json,
                 goal_mix_json = excluded.goal_mix_json,
                 stage_rules_json = excluded.stage_rules_json,
+                bio_ctas_json = excluded.bio_ctas_json,
                 daily_post_cap = excluded.daily_post_cap,
                 updated_at = excluded.updated_at
             """,
@@ -345,6 +413,7 @@ def update_channel_profile(
                 persona_json,
                 goal_mix_json,
                 stage_rules_json,
+                bio_ctas_json,
                 daily_post_cap,
                 now_iso,
             ),

@@ -43,6 +43,14 @@ export interface StageGoalMix {
   promo: number;
 }
 
+export type BioCtaKind = "zalo" | "telegram" | "email";
+
+export interface BioCtaItem {
+  kind: BioCtaKind;
+  label: string;
+  url: string;
+}
+
 export interface ChannelProfileData {
   workspace_id: number;
   stage: ChannelStage;
@@ -54,6 +62,7 @@ export interface ChannelProfileData {
   daily_post_cap: number;
   bio_url?: string;
   bio_published_at?: string | null;
+  bio_ctas?: BioCtaItem[];
   updated_at: string;
 }
 
@@ -131,6 +140,7 @@ export function ChannelProfileTab({ onMessage, onError }: ChannelProfileTabProps
   const [monetizeMinPosts, setMonetizeMinPosts] = useState("");
   const [bioUrl, setBioUrl] = useState("");
   const [bioPublishedAt, setBioPublishedAt] = useState<string | null>(null);
+  const [bioCtas, setBioCtas] = useState<BioCtaItem[]>([]);
   const [publishingBio, setPublishingBio] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -162,6 +172,7 @@ export function ChannelProfileTab({ onMessage, onError }: ChannelProfileTabProps
     );
     setBioUrl(p.bio_url || "");
     setBioPublishedAt(p.bio_published_at || null);
+    setBioCtas(Array.isArray(p.bio_ctas) ? p.bio_ctas : []);
   };
 
   const { loading, reload } = useApiQuery(
@@ -372,6 +383,11 @@ export function ChannelProfileTab({ onMessage, onError }: ChannelProfileTabProps
             goal_mix: goalMix,
             daily_post_cap: Number(dailyPostCap),
             stage_rules: stageRules,
+            bio_ctas: bioCtas.map((c) => ({
+              kind: c.kind,
+              label: c.label.trim(),
+              url: c.url.trim(),
+            })),
             persona: {
               voice: voice.trim(),
               audience: audience.trim(),
@@ -649,6 +665,112 @@ export function ChannelProfileTab({ onMessage, onError }: ChannelProfileTabProps
                 placeholder={"Không hứa hẹn công dụng thần tốc\nKhông mở đầu bằng câu chào dài dòng"}
               />
             </div>
+          </div>
+
+          <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-[13.5px] font-bold text-[var(--text-primary)]">
+                  Nút trên trang bio (tối đa 3)
+                </div>
+                <p className="text-[12px] text-[var(--text-muted)]">
+                  Gắn tối đa 3 nút Zalo / Telegram / Email ở đầu trang Link-in-Bio, tự gắn UTM đo lượt bấm về kênh.
+                </p>
+              </div>
+              {bioCtas.length < 3 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    const used = new Set(bioCtas.map((c) => c.kind));
+                    const nextKind =
+                      (["zalo", "telegram", "email"] as BioCtaKind[]).find(
+                        (k) => !used.has(k)
+                      ) || "zalo";
+                    setBioCtas((prev) => [
+                      ...prev,
+                      { kind: nextKind, label: "", url: "" },
+                    ]);
+                  }}
+                >
+                  + Thêm nút CTA
+                </Button>
+              )}
+            </div>
+
+            {bioCtas.length > 0 && (
+              <div className="space-y-2">
+                {bioCtas.map((cta, idx) => (
+                  <div
+                    key={idx}
+                    className="grid md:grid-cols-12 gap-2 items-end rounded-[9px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5"
+                  >
+                    <div className="md:col-span-3">
+                      <FieldLabel>Kênh liên hệ</FieldLabel>
+                      <SelectBox
+                        value={cta.kind}
+                        onChange={(e) => {
+                          const k = e.target.value as BioCtaKind;
+                          setBioCtas((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, kind: k } : item
+                            )
+                          );
+                        }}
+                      >
+                        <option value="zalo">Zalo OA</option>
+                        <option value="telegram">Telegram</option>
+                        <option value="email">Email / Form</option>
+                      </SelectBox>
+                    </div>
+                    <div className="md:col-span-4">
+                      <FieldLabel>Nhãn nút (1–40 ký tự)</FieldLabel>
+                      <TextInput
+                        maxLength={40}
+                        value={cta.label}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setBioCtas((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, label: v } : item
+                            )
+                          );
+                        }}
+                        placeholder="VD: Nhận tư vấn qua Zalo"
+                      />
+                    </div>
+                    <div className="md:col-span-4">
+                      <FieldLabel>Đường dẫn đích (https://...)</FieldLabel>
+                      <TextInput
+                        value={cta.url}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setBioCtas((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, url: v } : item
+                            )
+                          );
+                        }}
+                        placeholder="https://zalo.me/..."
+                      />
+                    </div>
+                    <div className="md:col-span-1 flex justify-end">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="danger"
+                        onClick={() =>
+                          setBioCtas((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                      >
+                        Xóa
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="flex justify-end pt-1">
