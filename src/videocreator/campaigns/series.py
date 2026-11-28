@@ -5,11 +5,15 @@ import json
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from videocreator.ai.budget import app_timezone
 from videocreator.db import get_conn, query_all, query_one, record_audit
-from videocreator.timeutil import local_day_start_utc_iso, parse_iso_utc, utc_now
+from videocreator.timeutil import (
+    local_day_start_utc_iso,
+    parse_iso_utc,
+    utc_now,
+    zone_or_default,
+)
 from videocreator.workspaces import require_workspace
 
 VALID_SERIES_CADENCES: tuple[str, ...] = ("daily", "weekdays", "weekly")
@@ -271,7 +275,7 @@ def due_series(
     """Returns enabled series of `workspace_id` due today that have no item created today yet (D9)."""
     ws_id = int(workspace_id)
     tz_name = app_timezone(db_file)
-    tz = ZoneInfo(tz_name)
+    tz = zone_or_default(tz_name)
     now_utc = utc_now(now_dt)
     local_now = now_utc.astimezone(tz)
     local_wd = local_now.weekday()  # Mon=0 .. Sun=6

@@ -385,3 +385,22 @@ def test_build_publish_caption_preserves_series_title_and_link_on_threads_trunca
     assert len(out) <= 500
     assert out.startswith("Mẹo 30 giây #4\n")
     assert tracked["tracked_url"] in out
+
+
+def test_due_series_invalid_timezone_falls_back_to_default(tmp_path: Path) -> None:
+    app = create_app(data_dir=tmp_path / "data_series_bad_tz", start_worker=False)
+    paths = app.state.paths
+    paths.config_file.write_text(
+        '[schedule]\ntimezone = "Khong/Hop_Le"\n',
+        encoding="utf-8",
+    )
+    ws_id = create_workspace(paths.db_file, name="Kênh TZ Lỗi", niche="Mẹo")
+    ser = create_series(
+        paths.db_file,
+        ws_id,
+        name="Series TZ",
+        cadence="daily",
+        title_template="Tập #{n}",
+    )
+    due = due_series(paths.db_file, ws_id)
+    assert [int(s["id"]) for s in due] == [int(ser["id"])]
