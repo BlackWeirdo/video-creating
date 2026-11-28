@@ -60,7 +60,7 @@ Ký hiệu `P1-Dn` là quyết định trong handoff P1.
 | A — Link & kiểm trước khi đăng | WP-2.1 → WP-2.2 | Bài promo đăng qua poster chạy trong tiến trình có đúng link/mã theo nền tảng; kiểm offer đúng D8–D12; migration `042` (đủ cả `conversions` và cột bio) chạy được trên DB mới **và** bản sao DB thật |
 | B — Kết quả | A1 (sửa sau review đợt A) → WP-2.3 → WP-2.4 | Nhập 2 định dạng CSV mẫu; tab "Kết quả"; trang bio sinh đúng và tải lên qua uploader chạy trong tiến trình |
 | C — Vòng học | B1 (sửa sau review đợt B) → WP-2.5 | `format_stats` tính đúng; bộ chọn epsilon-greedy ≈ 70/30; Conductor truyền format/góc ưu tiên; migration `043` trên bản sao DB thật |
-| D — Tự động có kiểm soát | WP-2.6 → WP-2.7 | Mức 2 đúng D20–D23; nhãn công khai đúng D24–D25; báo cáo `reports/platform-ai-labels.md` |
+| D — Tự động có kiểm soát | WP-2.6 → WP-2.7 → D1 (sửa sau review đợt D) | Mức 2 đúng D20–D23; nhãn công khai đúng D24–D25; báo cáo `reports/platform-ai-labels.md` |
 
 Mỗi WP một commit (đợt nào có UI thì UI đi cùng commit của WP đó). Scope commit gợi ý: `tracking`, `offers`, `conversions`, `learning`, `campaigns`, `posting`, `ui`.
 Đợt nào sửa `web-next/` thì chạy `npm run lint`, `npm test`, `npm run build`. Mọi đợt: full suite `uv run pytest -q` (không `-x`), dán dòng tổng kết vào báo cáo.
@@ -341,6 +341,23 @@ Mọi đường dẫn Python bên dưới nằm dưới `src/videocreator/`.
   - Video growth 100% footage → không thêm gì. Video growth có shot `ai_broll` → chỉ hashtag AI. Video chỉ có `studio_backdrop`/`text_card` → không có hashtag AI.
   - Hashtag sẵn có `#QuangCao` → không thêm `#quangcao` lần nữa.
   - Caption Threads ≤ 500 ký tự với lời dài + link + nhãn.
+
+### D1 — Sửa sau review đợt D (việc cuối của P2)
+
+> Đợt D (`d40bed9`, `59a6e61`) đạt. Full suite 403 pass, 1 skip; `npm run lint`, `npm test`, `npm run build` xanh. Làm 2 việc dưới đây, mỗi việc một commit, rồi chạy full suite (không `-x`) và viết báo cáo cuối P2 theo mục 7.
+
+1. **Giữ đúng `daily_post_cap` khi nhiều video cùng xong** (commit `fix(approvals): ...`):
+   - Hiện tại: nhánh `camp_level == 2` trong `approvals.py::try_autopilot_approve` gọi `count_campaign_autopilot_today` rồi mới gọi `approve`, hai bước tách rời. `try_autopilot_approve` được gọi từ nhiều luồng worker (`render.py` ở làn compute; `muse_gateway/studio_bridge.py`, `storyboard_assemble.py` và các studio có thể chạy ở làn io, tới 4 luồng). Hai video xong cùng lúc có thể cùng thấy còn chỗ và cùng được duyệt, vượt `daily_post_cap` (D22).
+   - Sửa: thêm `_CAMPAIGN_AUTOPILOT_LOCK = threading.Lock()` ở đầu module (theo mẫu `jobs._WAKE_LOCK`) và bọc **cả** đoạn đọc `daily_cap`, `count_campaign_autopilot_today` và `approve(..., by="campaign_autopilot", ...)` trong `with _CAMPAIGN_AUTOPILOT_LOCK:`. Không bọc các cổng kiểm phía trên (chúng không đụng tới bộ đếm). Nhánh autopilot của workspace không đổi.
+   - Giả định: worker chạy cùng tiến trình với app (`app.py` tạo `JobWorker`). Nếu thấy có chỗ chạy `try_autopilot_approve` ở tiến trình khác thì dừng và báo, không tự đổi sang khoá DB.
+   - Test (thêm vào `tests/test_p2_autonomy.py`): campaign mức 2, `daily_post_cap = 1`, hai video sạch đủ điểm; hai luồng `threading.Thread` cùng chờ một `threading.Barrier(2)` rồi gọi `try_autopilot_approve` cho mỗi video; lặp 5 vòng (mỗi vòng dùng ngày `now_dt` khác nhau). Mỗi vòng: đúng 1 video `approved_by = 'campaign_autopilot'`, video còn lại vẫn `pending_approval`. Test này không chứng minh được race một cách tất định; mục đích là chặn hồi quy.
+
+2. **Sửa thông điệp lỗi mức tự động** (commit `fix(campaigns): ...`):
+   - Hiện tại: `campaigns/crud.py::_validate_autonomy_level` với giá trị khác 1, 2, 3 vẫn trả `"Ở bản P1, mức tự động (autonomy_level) chỉ nhận giá trị 1 (luôn chờ duyệt)."`.
+   - Sửa thành `"Mức tự động (autonomy_level) chỉ nhận 1 (luôn chờ duyệt) hoặc 2 (tự duyệt khi đạt chuẩn)."`. Mức 3 giữ nguyên thông điệp D20. Sửa test nào đang so chuỗi cũ.
+   - Test: `PATCH autonomy_level=0` → 400 với thông điệp mới.
+
+**Không làm trong D1:** thêm nhãn và link theo dõi vào gói đăng tay (`build_manual_bundle_zip` dùng `format_platform_caption`), gửi cờ nhãn AI/quảng cáo qua API nền tảng (D26). Hai việc này chuyển sang P3.
 
 ---
 
