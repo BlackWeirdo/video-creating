@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import Counter
 import json
+import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,8 @@ from videocreator.paths import AppPaths
 from videocreator.pipeline.qa_gates import evaluate_hard_gates
 from videocreator.posting.slots import assign_auto_slots_for_video, default_target_account_ids
 from videocreator.state import InvalidTransitionError, transition
+
+_CAMPAIGN_AUTOPILOT_LOCK = threading.Lock()
 
 REJECT_REASON_LABELS: dict[str, str] = {
     "boring_hook": "Mở đầu nhạt / không giữ chân",
@@ -542,20 +545,21 @@ def try_autopilot_approve(
         from videocreator.channels import get_channel_profile
 
         ws_id = int(v_row.get("workspace_id") or 1)
-        daily_cap = int(
-            get_channel_profile(paths.db_file, ws_id).get("daily_post_cap") or 3
-        )
-        if count_campaign_autopilot_today(paths.db_file, ws_id, now_dt=now_dt) >= daily_cap:
-            return False
-        return approve(
-            paths.db_file,
-            video_id,
-            by="campaign_autopilot",
-            target_account_ids=target_ids,
-            config_file=paths.config_file,
-            now_dt=now_dt,
-            auto_schedule=True,
-        )
+        with _CAMPAIGN_AUTOPILOT_LOCK:
+            daily_cap = int(
+                get_channel_profile(paths.db_file, ws_id).get("daily_post_cap") or 3
+            )
+            if count_campaign_autopilot_today(paths.db_file, ws_id, now_dt=now_dt) >= daily_cap:
+                return False
+            return approve(
+                paths.db_file,
+                video_id,
+                by="campaign_autopilot",
+                target_account_ids=target_ids,
+                config_file=paths.config_file,
+                now_dt=now_dt,
+                auto_schedule=True,
+            )
 
     return approve(
         paths.db_file,

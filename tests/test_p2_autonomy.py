@@ -285,3 +285,93 @@ def test_level_2_gates_daily_post_cap_digest_and_level_1_blocks_workspace_autopi
     assert digest is not None
     digest_text, _ = digest
     assert "Tự duyệt hôm nay: 2/2" in digest_text
+
+
+def test_concurrent_level_2_approvals_never_exceed_daily_post_cap(
+    tmp_path: Path,
+) -> None:
+    import threading
+
+    app = create_app(data_dir=tmp_path / "data_concurrent_cap", start_worker=False)
+    paths = app.state.paths
+
+    ws_id = create_workspace(
+        paths.db_file,
+        name="Kênh Đua Luồng Tự Duyệt",
+        niche="Gia dụng",
+        content_policy="hybrid_remix",
+    )
+    update_channel_profile(
+        paths.db_file, ws_id, {"daily_post_cap": 1}, actor="test"
+    )
+    upsert_account(
+        paths,
+        platform="facebook",
+        external_id="fb_conc_1",
+        name="FB Concurrent",
+        access_token="tok_conc",
+        workspace_id=ws_id,
+    )
+
+    with get_conn(paths.db_file) as conn:
+        fid = int(
+            conn.execute(
+                "INSERT INTO footage (workspace_id, sha256, path, duration_s, width, height, status) VALUES (?, 'sha_conc', 'footage/conc.mp4', 4.0, 360, 640, 'ready')",
+                (ws_id,),
+            ).lastrowid
+            or 0
+        )
+        shot_id = int(
+            conn.execute(
+                "INSERT INTO shots (footage_id, idx, start_s, end_s, description, has_product, quality) VALUES (?, 0, 0.0, 3.0, 'Cảnh thật', 0, 9)",
+                (fid,),
+            ).lastrowid
+            or 0
+        )
+
+    camp = create_campaign(paths.db_file, ws_id, name="Campaign Mức 2 Trần 1")
+    for _ in range(10):
+        _seed_campaign_decided_video(paths.db_file, ws_id, camp["id"], status="posted")
+    update_campaign(paths.db_file, camp["id"], {"autonomy_level": 2}, actor="test")
+
+    for day_idx in range(5):
+        round_dt = datetime(2026, 11, 20 + day_idx, 3, 0, tzinfo=timezone.utc)
+        v1 = _seed_pending_video(
+            paths.db_file, ws_id, camp_id=camp["id"], shot_id=shot_id, quality_score=8.9
+        )
+        v2 = _seed_pending_video(
+            paths.db_file, ws_id, camp_id=camp["id"], shot_id=shot_id, quality_score=8.9
+        )
+
+        barrier = threading.Barrier(2)
+        results: dict[int, bool] = {}
+        errors: list[BaseException] = []
+
+        def _worker(vid: int) -> None:
+            try:
+                barrier.wait(timeout=10.0)
+                results[vid] = try_autopilot_approve(paths, vid, now_dt=round_dt)
+            except BaseException as exc:
+                errors.append(exc)
+
+        t1 = threading.Thread(target=_worker, args=(v1,))
+        t2 = threading.Thread(target=_worker, args=(v2,))
+        t1.start()
+        t2.start()
+        t1.join(timeout=15.0)
+        t2.join(timeout=15.0)
+
+        assert errors == []
+        assert sorted(results.values()) == [False, True]
+
+        r1 = query_one(paths.db_file, "SELECT status, approved_by FROM videos WHERE id = ?", (v1,))
+        r2 = query_one(paths.db_file, "SELECT status, approved_by FROM videos WHERE id = ?", (v2,))
+        assert r1 is not None and r2 is not None
+        rows = [r1, r2]
+        approved_rows = [r for r in rows if r["approved_by"] == "campaign_autopilot"]
+        waiting_rows = [r for r in rows if r["status"] == "pending_approval"]
+        assert len(approved_rows) == 1
+        assert approved_rows[0]["status"] == "scheduled"
+        assert len(waiting_rows) == 1
+        assert waiting_rows[0]["approved_by"] is None
+
