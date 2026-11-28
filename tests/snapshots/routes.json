@@ -2866,6 +2866,46 @@
   {
     "kind": "http",
     "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/offer-candidates/preview",
+    "module": "videocreator.api.v1.routes_offer_scout_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/offer-candidates/import",
+    "module": "videocreator.api.v1.routes_offer_scout_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/v1/offer-candidates",
+    "module": "videocreator.api.v1.routes_offer_scout_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/offer-candidates/{candidate_id}/create-offer",
+    "module": "videocreator.api.v1.routes_offer_scout_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/offer-candidates/{candidate_id}/ignore",
+    "module": "videocreator.api.v1.routes_offer_scout_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
       "GET"
     ],
     "path": "/freecut/{subpath:path}",

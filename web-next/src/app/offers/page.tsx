@@ -25,6 +25,7 @@ import {
   uploadProductImageFiles,
 } from "@/app/products/ProductImagesControl";
 import { PageHeader } from "@/components/vc/PageHeader";
+import { OfferScoutSection } from "@/app/offers/OfferScoutSection";
 import { EmptyState } from "@/components/vc/StatCard";
 import { Card, SectionHeading } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -418,6 +419,13 @@ export default function OffersPage() {
           {err}
         </div>
       )}
+
+      <OfferScoutSection
+        workspaceId={activeWorkspaceId}
+        onOfferCreated={async () => {
+          await load();
+        }}
+      />
 
       {intakeWarnings.length > 0 && (
         <div

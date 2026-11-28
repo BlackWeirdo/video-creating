@@ -58,6 +58,11 @@ def _decode_csv_text(raw: bytes) -> tuple[str, str]:
     return text, delimiter
 
 
+def decode_csv_text(raw: bytes) -> tuple[str, str]:
+    """Public wrapper decoding UTF-8/BOM CSV bytes within size limits and detecting delimiter."""
+    return _decode_csv_text(raw)
+
+
 def preview_csv(raw: bytes) -> dict[str, Any]:
     """Decodes UTF-8/BOM CSV bytes, detects delimiter (`,`, `;`, `\\t`), and returns header + up to 5 rows."""
     text, delimiter = _decode_csv_text(raw)
