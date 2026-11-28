@@ -48,7 +48,7 @@ Viết **trọn một lần ở Đợt A**. Không viết `BEGIN/COMMIT`.
 | Đợt | WP | Dừng báo cáo sau khi |
 |---|---|---|
 | A — Mức 3 & việc nhỏ | WP-4.1 → WP-4.7 | Mức 3 đúng D1–D4; tab "Hồ sơ kênh" sửa được tên, ngách, chat Telegram; job bio im lặng khi chưa có R2; migration `046` chạy được trên DB mới **và** bản sao DB thật |
-| B — Biến thể hook | WP-4.2 | Item promo mức 2 với `hook_variants = 3` ra 3 video, đúng 1 được giữ, 2 `superseded`; không tin Telegram nào trước khi chọn xong |
+| B — Biến thể hook | A1 (sửa sau review đợt A) → WP-4.2 | Item promo mức 2 với `hook_variants = 3` ra 3 video, đúng 1 được giữ, 2 `superseded`; không tin Telegram nào trước khi chọn xong |
 | C — Quảng bá chéo, follower, cờ quảng cáo | WP-4.3 → WP-4.4 → WP-4.6 | 1 item/tuần, caption đúng D9; follower TikTok/Threads; payload cờ quảng cáo đúng khi bật, giống hệt khi tắt |
 | D — Trả lời bình luận | WP-4.5 | Thu, soạn nháp, duyệt, gửi chạy với server cục bộ; không gửi gì khi người dùng chưa bấm |
 
@@ -138,6 +138,25 @@ CREATE INDEX IF NOT EXISTS idx_comment_replies_ws_status ON comment_replies(work
 ---
 
 ## Đợt B
+
+### A1 — Sửa sau review đợt A (làm trước WP-4.2)
+
+> Đợt A đạt (commit `7c13399`, `2a57791`, `06ea1cd`): D1–D4, WP-4.7 đúng handoff. Full suite 431 pass, 1 skip; `npm run lint`, `npm test` (26/26), `npm run build` xanh; migration `046` chạy được trên bản sao DB thật (43 → 46, `integrity_check` ok, `foreign_key_check` rỗng; DB thật hiện có 0 hàng ở `campaigns`, `content_items`, `accounts` nên phép so số hàng chưa nói lên gì — kiểm lại ở checklist máy thật). Làm 1 việc dưới đây trong một commit, rồi chạy full suite (không `-x`) và dán dòng tổng kết vào báo cáo.
+
+**Video bị giữ Telegram làm nghẽn tin hoãn và làm `/pending` im lặng** (commit `fix(tg): ...`). Lỗi do handoff (mục WP-4.1 ghi "`flush_deferred_notifications` không cần sửa"), không phải do code đợt A.
+
+- Hiện tại:
+  - `tg/notify.py::flush_deferred_notifications` lấy `videos` `pending_approval`, `tg_message_id IS NULL`, `output_path IS NOT NULL`, `ORDER BY id ASC LIMIT 10`. Video campaign mức 3 không đạt cổng ở lại `pending_approval` mãi (D2) và không bao giờ có `tg_message_id`. Khi có ≥ 10 video như vậy với `id` nhỏ, chúng chiếm hết 10 chỗ ở mọi lượt chạy (mỗi 2 phút): tin hoãn (giờ yên lặng, bot offline) của mọi video khác **không bao giờ được gửi**, và mỗi lượt ghi 10 dòng `logger.info`. Nhóm biến thể ở WP-4.2 (`variant_pending`) cũng đi đường này.
+  - `tg/bot_handlers.py` lệnh `pending`: gọi `notify_pending_async` cho từng video chờ; video bị giữ trả `[]` không báo gì. Nếu mọi video chờ đều bị giữ, người dùng gõ `/pending` và không nhận được câu trả lời nào.
+- Sửa:
+  - `approvals.py`: hàm public `split_held_videos(db_file, video_ids) -> tuple[list[int], list[int]]` trả `(gửi được, bị giữ)` theo `approval_notify_hold_reason`, giữ thứ tự đầu vào.
+  - `flush_deferred_notifications`: bỏ `LIMIT 10` trong SQL, tách bằng `split_held_videos`, gọi `notify_pending_async` cho **tối đa 10** video đầu tiên của nhóm gửi được. Không log gì cho video bị giữ ở đây (`_prepare_approval_payload` vẫn giữ kiểm ở dòng đầu như bẫy 1).
+  - Lệnh `pending`: tách bằng `split_held_videos`; gửi nhóm gửi được như cũ; nhóm bị giữ khác rỗng → thêm một tin `"Có <n> video đang được giữ, không gửi lên Telegram (campaign mức tự động 3 hoặc nhóm biến thể chưa chọn xong). Xem ở trang Duyệt video trên web."`. Không có video chờ nào → câu cũ. Chuỗi này đặt trong hàm thuần (vd `held_pending_text(n) -> str`) để test.
+- Test (thêm vào `tests/test_p4_autonomy_level3.py`; không gọi `notify_pending_async`, không cần token Telegram):
+  - 11 video campaign mức 3 `pending_approval` (id nhỏ) + 1 video không thuộc campaign + 1 video campaign mức 2: `split_held_videos` trả đúng 2 video gửi được (đúng thứ tự) và 11 video bị giữ.
+  - `held_pending_text(3)` chứa `"3 video"`.
+
+**Không làm trong A1:** đổi nhãn dòng digest "Không đạt cổng, chờ bạn xem" (hiện đếm cả video qua cổng nhưng chạm `daily_post_cap`; giữ như handoff), gộp phép tính ranh giới ngày đang lặp giữa `campaigns/digest.py` và `approvals.count_campaign_autopilot_today`, gửi video mức 3 qua `/pending`.
 
 ### WP-4.2 Biến thể hook
 
