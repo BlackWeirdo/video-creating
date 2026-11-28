@@ -10,7 +10,7 @@
 ## 0. Điều kiện cần có trước
 
 - [ ] **Checklist P2 đã đạt** ([P2_REAL_MACHINE_CHECKLIST.md](P2_REAL_MACHINE_CHECKLIST.md), mục 9). P3 dựa trên link theo dõi, kiểm offer và nhập CSV của P2.
-- [ ] **3 kênh (workspace) khác ngách**: vào `/settings` sửa `niche` của từng kênh (hiện cả 3 kênh đang là `general`), và điền persona trong tab "Hồ sơ kênh".
+- [ ] **3 kênh (workspace) khác ngách**: sửa ngách của từng kênh (hiện cả 3 kênh đang là `general`) ở khối "Thông tin kênh" trong tab "Hồ sơ kênh" của `/settings` (có sau P4), hoặc bằng bản nháp khởi tạo kênh bằng AI trong cùng tab; điền persona trong tab đó.
 - [ ] Mỗi kênh có ít nhất **1 tài khoản đăng bài đã kết nối**. Muốn thấy số follower thì cần YouTube, Facebook Page hoặc Instagram (Threads, TikTok luôn hiện `—`).
 - [ ] R2 đã cấu hình; bot Telegram đang chạy; vai `writer` AI hoạt động (cần cho chấm độ hợp promotion).
 - [ ] Mỗi kênh có ít nhất 1 campaign đang chạy.
