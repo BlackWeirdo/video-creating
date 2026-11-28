@@ -405,6 +405,13 @@ def create_offer_from_candidate(
     if row is None:
         raise LookupError(f"Không tìm thấy ứng viên offer #{cid}")
 
+    cur_status = str(row.get("status") or "new")
+    if cur_status == "promoted":
+        existing_oid = row.get("offer_id")
+        raise ValueError(f"Ứng viên đã được tạo thành Offer #{existing_oid}.")
+    if cur_status == "ignored":
+        raise ValueError("Ứng viên đã bị bỏ qua; nhập lại file nếu muốn dùng lại.")
+
     ws_id = int(row["workspace_id"])
     aff_url = str(row.get("affiliate_url") or "").strip()
     if not aff_url or not is_http_url(aff_url):
@@ -463,7 +470,7 @@ def create_offer_from_candidate(
             """
             UPDATE offer_candidates
             SET status = 'promoted', offer_id = ?, updated_at = ?
-            WHERE id = ?
+            WHERE id = ? AND status = 'new'
             """,
             (offer_id, now_iso, cid),
         )

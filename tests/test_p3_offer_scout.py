@@ -236,3 +236,55 @@ def test_create_offer_from_candidate_never_hits_affiliate_url_and_handles_offlin
         assert fb_body["fallback_manual"] is True
         assert fb_body["offer"]["name"] == "Bình Offline Fallback"
         assert float(fb_body["offer"]["price"]) == pytest.approx(199000.0)
+
+
+def test_create_offer_from_promoted_or_ignored_candidate_returns_400(
+    tmp_path: Path,
+) -> None:
+    app = create_app(data_dir=tmp_path / "data_scout_dup", start_worker=False)
+    paths = app.state.paths
+    ws_id = create_workspace(paths.db_file, name="Kênh Chống Trùng", niche="Gia dụng")
+
+    csv_bytes = (
+        "name;url;affiliate_url;price;commission_pct\n"
+        "SP Trùng 1;http://127.0.0.1:1/p1;http://127.0.0.1:1/aff1?sub={sub_id};150.000;10\n"
+        "SP Bỏ Qua 2;http://127.0.0.1:1/p2;http://127.0.0.1:1/aff2?sub={sub_id};200.000;12\n"
+    ).encode("utf-8")
+
+    with TestClient(app) as client:
+        imp_res = client.post(
+            "/api/v1/offer-candidates/import",
+            files={"file": ("dup.csv", csv_bytes, "text/csv")},
+            data={
+                "workspace_id": str(ws_id),
+                "network": "shopee",
+                "mapping": json.dumps(
+                    {
+                        "name": "name",
+                        "url": "url",
+                        "affiliate_url": "affiliate_url",
+                        "price": "price",
+                        "commission_pct": "commission_pct",
+                    }
+                ),
+            },
+        )
+        assert imp_res.status_code == 200
+        cands = client.get(f"/api/v1/offer-candidates?workspace_id={ws_id}&limit=5").json()["candidates"]
+        cand1 = next(c for c in cands if c["name"] == "SP Trùng 1")
+        cand2 = next(c for c in cands if c["name"] == "SP Bỏ Qua 2")
+
+        first_res = client.post(f"/api/v1/offer-candidates/{cand1['id']}/create-offer")
+        assert first_res.status_code == 201
+        created_oid = int(first_res.json()["offer"]["id"])
+
+        second_res = client.post(f"/api/v1/offer-candidates/{cand1['id']}/create-offer")
+        assert second_res.status_code == 400
+        assert f"Offer #{created_oid}" in second_res.json()["detail"]
+        assert len(query_all(paths.db_file, "SELECT id FROM offers WHERE workspace_id = ?", (ws_id,))) == 1
+
+        ig_res = client.post(f"/api/v1/offer-candidates/{cand2['id']}/ignore")
+        assert ig_res.status_code == 200
+        ig_create = client.post(f"/api/v1/offer-candidates/{cand2['id']}/create-offer")
+        assert ig_create.status_code == 400
+        assert len(query_all(paths.db_file, "SELECT id FROM offers WHERE workspace_id = ?", (ws_id,))) == 1
