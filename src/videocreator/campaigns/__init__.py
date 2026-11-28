@@ -19,6 +19,11 @@ from videocreator.campaigns.crud import (
 )
 from videocreator.campaigns.digest import build_workspace_campaign_digest, send_campaign_digest
 from videocreator.campaigns.results import campaign_results
+from videocreator.campaigns.variants import (
+    resolve_variant_group,
+    variant_group,
+    variant_group_pending,
+)
 
 __all__ = [
     "ConductorBusy",
@@ -37,7 +42,10 @@ __all__ = [
     "list_campaign_items",
     "list_campaigns",
     "pause_campaign",
+    "resolve_variant_group",
     "run_conductor_tick",
     "send_campaign_digest",
     "update_campaign",
+    "variant_group",
+    "variant_group_pending",
 ]

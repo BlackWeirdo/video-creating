@@ -196,6 +196,27 @@ export default function CampaignDetailKanbanPage() {
     }
   };
 
+  const handleHookVariantsChange = async (nextVariants: number) => {
+    if (!campaign || nextVariants === (campaign.hook_variants ?? 1)) return;
+    setBusyAction(true);
+    try {
+      await apiFetch(`/api/v1/campaigns/${campaign.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ hook_variants: nextVariants }),
+      });
+      toast.success(
+        `Đã đặt số biến thể hook cho video promo thành ${nextVariants}.`
+      );
+      await reload();
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Không thể cập nhật số biến thể hook"
+      );
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
   const handleToggleAcceptPromotions = async () => {
     if (!campaign || campaign.status === "ended") return;
     const nextVal = !campaign.accept_promotions;
@@ -397,6 +418,24 @@ export default function CampaignDetailKanbanPage() {
                 />
                 Nhận quảng bá từ bộ phân phối
               </label>
+              <div className="flex flex-col gap-0.5">
+                <SelectBox
+                  aria-label="Số biến thể hook cho video promo (1–3)"
+                  value={String(campaign.hook_variants ?? 1)}
+                  disabled={busyAction}
+                  onChange={(e) =>
+                    void handleHookVariantsChange(Number(e.target.value))
+                  }
+                  className="w-[240px]"
+                >
+                  <option value="1">1 biến thể hook (mặc định)</option>
+                  <option value="2">2 biến thể hook (promo)</option>
+                  <option value="3">3 biến thể hook (promo)</option>
+                </SelectBox>
+                <span className="text-[11px] text-[var(--text-muted)]">
+                  Chỉ dùng khi campaign ở mức 2 trở lên; mỗi biến thể tốn 1 lượt dựng.
+                </span>
+              </div>
               <div className="w-[290px]">
                 <SelectBox
                   aria-label="Chọn mức tự động chiến dịch"

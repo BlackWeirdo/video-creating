@@ -454,6 +454,10 @@ def campaign_quiet_mode(db_file: Path, video_id: int) -> bool:
 
 def approval_notify_hold_reason(db_file: Path, video_id: int) -> str | None:
     """Returns a short reason string when per-video Telegram approval notification should be held."""
+    from videocreator.campaigns.variants import variant_group_pending
+
+    if variant_group_pending(db_file, video_id):
+        return "variant_pending"
     if campaign_quiet_mode(db_file, video_id):
         return "level3_quiet"
     return None
@@ -527,6 +531,11 @@ def try_autopilot_approve(
         (video_id,),
     )
     if v_row is None or str(v_row.get("status") or "") != "pending_approval":
+        return False
+
+    from videocreator.campaigns.variants import variant_group_pending
+
+    if variant_group_pending(paths.db_file, video_id):
         return False
 
     camp_level = campaign_autonomy_for_video(paths.db_file, video_id)

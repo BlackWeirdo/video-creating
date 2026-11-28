@@ -77,6 +77,7 @@ export interface ContentItemRecord {
   suggestion_id: number | null;
   suggestion_text: string;
   video_id: number | null;
+  chosen_video_id?: number | null;
   video_title: string;
   video_status: string | null;
   quality_score: number | null;
@@ -94,6 +95,7 @@ export interface ConductorTickResult {
   created: number;
   series?: number;
   advanced: number;
+  variants_resolved?: number;
   failed: number;
   held_by_budget: number;
   no_candidates: number;

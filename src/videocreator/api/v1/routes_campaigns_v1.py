@@ -42,6 +42,7 @@ class CampaignPatchBody(BaseModel):
     name: str | None = None
     daily_target: int | None = None
     autonomy_level: int | None = None
+    hook_variants: Any = None
     accept_promotions: Any = None
     budgets: dict[str, Any] | None = None
     status: str | None = None

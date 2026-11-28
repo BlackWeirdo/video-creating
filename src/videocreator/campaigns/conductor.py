@@ -12,6 +12,11 @@ from videocreator.ai.budget import app_timezone
 from videocreator.campaigns.crud import TERMINAL_CONTENT_STAGES
 from videocreator.campaigns.router import choose_promo_offer, eligible_promotion_offers
 from videocreator.campaigns.series import due_series, render_episode_title
+from videocreator.campaigns.variants import (
+    VARIANT_IN_FLIGHT_STATUSES,
+    resolve_variant_group,
+    variant_group,
+)
 from videocreator.channels import current_mix
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.jobs import enqueue_job
@@ -179,6 +184,7 @@ def _run_conductor_tick_locked(
         "created": 0,
         "series": 0,
         "advanced": 0,
+        "variants_resolved": 0,
         "failed": 0,
         "held_by_budget": 0,
         "no_candidates": 0,
@@ -189,7 +195,7 @@ def _run_conductor_tick_locked(
 
     # ---------- 1. Observe non-terminal items & handle failed video retries (D12) ----------
     item_sql = f"""
-        SELECT ci.*, c.status AS campaign_status
+        SELECT ci.*, c.status AS campaign_status, c.hook_variants
         FROM content_items ci
         JOIN campaigns c ON c.id = ci.campaign_id
         WHERE ci.stage NOT IN ({','.join('?' for _ in TERMINAL_CONTENT_STAGES)})
@@ -208,20 +214,69 @@ def _run_conductor_tick_locked(
         sid = int(item["suggestion_id"]) if item.get("suggestion_id") is not None else None
         cur_stage = str(item["stage"])
         cur_vid = int(item["video_id"]) if item.get("video_id") is not None else None
+        chosen_vid = (
+            int(item["chosen_video_id"])
+            if item.get("chosen_video_id") is not None
+            else None
+        )
         cur_attempts = int(item.get("attempts") or 0)
 
         video_row: dict[str, Any] | None = None
-        if sid is not None:
+        if chosen_vid is not None:
             video_row = query_one(
                 paths.db_file,
-                """
-                SELECT id, status, error
-                FROM videos
-                WHERE suggestion_id = ? AND status != 'superseded'
-                ORDER BY id DESC LIMIT 1
-                """,
-                (sid,),
+                "SELECT id, status, error FROM videos WHERE id = ? AND status != 'superseded'",
+                (chosen_vid,),
             )
+        elif sid is not None:
+            group = variant_group(paths.db_file, sid)
+            if len(group) > 1:
+                in_flight = [
+                    v
+                    for v in group
+                    if str(v.get("status") or "") in VARIANT_IN_FLIGHT_STATUSES
+                ]
+                if in_flight:
+                    rep = next(
+                        (
+                            v
+                            for v in in_flight
+                            if str(v.get("status") or "") in ("planned", "rendering")
+                        ),
+                        in_flight[0],
+                    )
+                    rep_vid = int(rep["id"])
+                    next_stage = derive_stage(
+                        video_status=str(rep.get("status") or ""),
+                        attempts=cur_attempts,
+                    )
+                    if next_stage != cur_stage or rep_vid != cur_vid:
+                        with get_conn(paths.db_file) as conn:
+                            conn.execute(
+                                "UPDATE content_items SET stage = ?, video_id = ?, updated_at = ? WHERE id = ?",
+                                (next_stage, rep_vid, now_iso, iid),
+                            )
+                    continue
+                if all(str(v.get("status") or "") == "failed" for v in group):
+                    video_row = group[-1]
+                else:
+                    resolved_vid = resolve_variant_group(paths, iid, now_dt=now_utc)
+                    if resolved_vid is not None:
+                        stats["variants_resolved"] += 1
+                        video_row = query_one(
+                            paths.db_file,
+                            "SELECT id, status, error FROM videos WHERE id = ?",
+                            (resolved_vid,),
+                        )
+                    else:
+                        non_failed = [
+                            v
+                            for v in group
+                            if str(v.get("status") or "") != "failed"
+                        ]
+                        video_row = non_failed[-1] if non_failed else None
+            else:
+                video_row = group[0] if group else None
         elif cur_vid is not None:
             video_row = query_one(
                 paths.db_file,
@@ -382,7 +437,7 @@ def _run_conductor_tick_locked(
 
     # ---------- 2. Push `idea` items of `active` campaigns (checking daily budgets) ----------
     idea_sql = """
-        SELECT ci.*, c.budgets_json
+        SELECT ci.*, c.budgets_json, c.autonomy_level, c.hook_variants
         FROM content_items ci
         JOIN campaigns c ON c.id = ci.campaign_id
         WHERE ci.stage = 'idea' AND c.status = 'active'
@@ -411,6 +466,14 @@ def _run_conductor_tick_locked(
         if not isinstance(budgets, dict):
             budgets = {}
 
+        if (
+            str(item.get("kind") or "") == "promo"
+            and int(item.get("autonomy_level") or 1) >= 2
+        ):
+            variant_count = max(1, min(3, int(item.get("hook_variants") or 1)))
+        else:
+            variant_count = 1
+
         muse_cap = budgets.get("muse_tasks_per_day")
         if muse_cap is not None:
             used_muse = _campaign_muse_used_today(paths, cid, day_start) + reserved_muse_by_cid.get(cid, 0)
@@ -421,7 +484,7 @@ def _run_conductor_tick_locked(
         render_cap = budgets.get("renders_per_day")
         if render_cap is not None:
             used_renders = _campaign_renders_used_today(paths, cid, day_start) + reserved_renders_by_cid.get(cid, 0)
-            if used_renders + 1 > int(render_cap):
+            if used_renders + variant_count > int(render_cap):
                 stats["held_by_budget"] += 1
                 continue
 
@@ -429,13 +492,13 @@ def _run_conductor_tick_locked(
             accept_suggestion(
                 paths,
                 sid,
-                count=1,
+                count=variant_count,
                 auto_render=True,
                 actor="conductor",
                 workspace_id=ws_id,
             )
             reserved_muse_by_cid[cid] = reserved_muse_by_cid.get(cid, 0) + MAX_GENERATED_SCENES_PER_SUGGESTION
-            reserved_renders_by_cid[cid] = reserved_renders_by_cid.get(cid, 0) + 1
+            reserved_renders_by_cid[cid] = reserved_renders_by_cid.get(cid, 0) + variant_count
             with get_conn(paths.db_file) as conn:
                 conn.execute(
                     """

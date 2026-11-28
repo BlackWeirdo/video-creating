@@ -65,6 +65,12 @@ def _validate_autonomy_level(val: Any) -> int:
     )
 
 
+def _validate_hook_variants(val: Any) -> int:
+    if not isinstance(val, bool) and isinstance(val, int) and 1 <= int(val) <= 3:
+        return int(val)
+    raise ValueError("Số biến thể hook (hook_variants) phải là số nguyên từ 1 đến 3.")
+
+
 def autonomy_level3_eligibility(
     db_file: Path,
     campaign_id: int,
@@ -552,12 +558,17 @@ def update_campaign(
             raise ValueError("accept_promotions phải là true hoặc false.")
         next_accept_promotions = 1 if patch["accept_promotions"] else 0
 
+    next_hook_variants = int(existing.get("hook_variants") or 1)
+    if "hook_variants" in patch:
+        next_hook_variants = _validate_hook_variants(patch["hook_variants"])
+
     with get_conn(db_file) as conn:
         conn.execute(
             """
             UPDATE campaigns
             SET offer_id = ?, name = ?, status = ?, daily_target = ?,
-                autonomy_level = ?, autonomy_changed_at = ?, accept_promotions = ?, budgets_json = ?
+                autonomy_level = ?, autonomy_changed_at = ?, hook_variants = ?,
+                accept_promotions = ?, budgets_json = ?
             WHERE id = ?
             """,
             (
@@ -567,6 +578,7 @@ def update_campaign(
                 next_target,
                 next_autonomy,
                 next_autonomy_changed_at,
+                next_hook_variants,
                 next_accept_promotions,
                 json.dumps(next_budgets, ensure_ascii=False),
                 cid,
@@ -578,7 +590,11 @@ def update_campaign(
             action="campaign.updated",
             object_type="campaign",
             object_id=cid,
-            detail=f"status={next_status} target={next_target} offer={next_offer_id} autonomy={next_autonomy} accept_promotions={next_accept_promotions}",
+            detail=(
+                f"status={next_status} target={next_target} offer={next_offer_id} "
+                f"autonomy={next_autonomy} hook_variants={next_hook_variants} "
+                f"accept_promotions={next_accept_promotions}"
+            ),
         )
 
     out = get_campaign(db_file, cid)
@@ -615,7 +631,7 @@ def list_campaign_items(db_file: Path, campaign_id: int) -> list[dict[str, Any]]
                json_extract(v.plan_json, '$.title') AS video_title
         FROM content_items ci
         LEFT JOIN suggestions s ON s.id = ci.suggestion_id
-        LEFT JOIN videos v ON v.id = ci.video_id
+        LEFT JOIN videos v ON v.id = COALESCE(ci.chosen_video_id, ci.video_id)
         WHERE ci.campaign_id = ?
         ORDER BY ci.id DESC
         """,
@@ -637,6 +653,7 @@ def list_campaign_items(db_file: Path, campaign_id: int) -> list[dict[str, Any]]
                 "suggestion_id": sid,
                 "suggestion_text": str(r.get("suggestion_text") or ""),
                 "video_id": int(r["video_id"]) if r.get("video_id") is not None else None,
+                "chosen_video_id": int(r["chosen_video_id"]) if r.get("chosen_video_id") is not None else None,
                 "video_title": str(r.get("video_title") or ""),
                 "video_status": r.get("video_status"),
                 "quality_score": (
