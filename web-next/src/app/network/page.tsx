@@ -18,6 +18,7 @@ import { PageHeader } from "@/components/vc/PageHeader";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { PromotionsSection } from "@/app/network/PromotionsSection";
 
 interface SeriesPoint {
   day: string;
@@ -361,6 +362,13 @@ export default function NetworkHealthPage() {
           })}
         </div>
       )}
+
+      <PromotionsSection
+        channels={channels.map((ch) => ({
+          workspace_id: ch.workspace_id,
+          name: ch.name,
+        }))}
+      />
     </div>
   );
 }

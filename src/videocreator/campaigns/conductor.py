@@ -10,6 +10,7 @@ from typing import Any
 from videocreator.ai import AIProvider
 from videocreator.ai.budget import app_timezone
 from videocreator.campaigns.crud import TERMINAL_CONTENT_STAGES
+from videocreator.campaigns.router import choose_promo_offer, eligible_promotion_offers
 from videocreator.campaigns.series import due_series, render_episode_title
 from videocreator.channels import current_mix
 from videocreator.db import get_conn, query_all, query_one
@@ -584,6 +585,7 @@ def _run_conductor_tick_locked(
         if total_today >= daily_target:
             continue
 
+        accept_promotions = int(camp.get("accept_promotions") or 0) == 1
         eff_camp_offer_id: int | None = camp_offer_id
         if camp_offer_id is not None:
             offer_obj = get_offer(paths.db_file, camp_offer_id)
@@ -596,7 +598,13 @@ def _run_conductor_tick_locked(
                 )
                 eff_camp_offer_id = None
 
-        if eff_camp_offer_id is None:
+        has_promo_source = eff_camp_offer_id is not None
+        if accept_promotions and not has_promo_source:
+            has_promo_source = bool(
+                eligible_promotion_offers(paths.db_file, camp, now_dt=now_utc)
+            )
+
+        if not has_promo_source:
             target_promo = 0
             target_growth = daily_target
         else:
@@ -610,7 +618,7 @@ def _run_conductor_tick_locked(
         need_promo = min(remaining - need_growth, max(0, target_promo - promo_today))
         leftover = remaining - need_growth - need_promo
         if leftover > 0:
-            if eff_camp_offer_id is None:
+            if not has_promo_source:
                 need_growth += leftover
             else:
                 need_promo += leftover
@@ -618,6 +626,17 @@ def _run_conductor_tick_locked(
         wanted_kinds = (["growth"] * need_growth) + (["promo"] * need_promo)
         for kind in wanted_kinds:
             eff_offer_id = eff_camp_offer_id if kind == "promo" else None
+            eff_promotion_id: int | None = None
+            if kind == "promo" and accept_promotions:
+                chosen = choose_promo_offer(paths.db_file, camp, now_dt=now_utc)
+                if chosen is None:
+                    kind = "growth"
+                    eff_offer_id = None
+                    eff_promotion_id = None
+                else:
+                    eff_offer_id = int(chosen["offer_id"])
+                    eff_promotion_id = chosen["promotion_id"]
+
             choice = choose_format_and_angle(paths.db_file, ws_id, kind, rng=eff_rng)
             pref_fmt_id = (
                 int(choice["format_id"]) if choice.get("format_id") is not None else None
@@ -677,11 +696,21 @@ def _run_conductor_tick_locked(
                     """
                     INSERT INTO content_items (
                         campaign_id, workspace_id, kind, stage,
-                        suggestion_id, format_id, angle, created_at, updated_at
+                        suggestion_id, format_id, angle, promotion_id, created_at, updated_at
                     )
-                    VALUES (?, ?, ?, 'idea', ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, 'idea', ?, ?, ?, ?, ?, ?)
                     """,
-                    (cid, ws_id, kind, sid, fmt_id, angle, now_iso, now_iso),
+                    (
+                        cid,
+                        ws_id,
+                        kind,
+                        sid,
+                        fmt_id,
+                        angle,
+                        eff_promotion_id,
+                        now_iso,
+                        now_iso,
+                    ),
                 )
             stats["created"] += 1
             mode = str(choice.get("mode") or "")

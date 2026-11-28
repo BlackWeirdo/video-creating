@@ -60,7 +60,7 @@ Phân vai AI:
 | **P0** | [Nối chỗ đứt của dây chuyền](phase-p0-close-the-gaps.md) | — | `035`–`037` | 1–2 tuần | Hoàn thành (WP-0.1..WP-0.6 ✅) |
 | **P1** | [Kênh là tài sản, Offer, Campaign Conductor](phase-p1-channels-offers-campaigns.md) | P0 | `038`–`041` | 3–4 tuần | Hoàn thành Đợt A–E (WP-1.0..WP-1.7, WP-1.9..WP-1.11 ✅; tùy chọn WP-1.8 chờ xác nhận) — handoff: [HANDOFF_P1_FOR_GEMINI.md](HANDOFF_P1_FOR_GEMINI.md) |
 | **P2** | [Khai thác traffic: link, đo lường, học](phase-p2-monetize-and-learn.md) | P1 | `042`–`043` | 3 tuần | Hoàn thành phần code Đợt A–D (A1, B1, D1, WP-2.1..WP-2.7 ✅; WP-2.8 chuyển sang P3 theo D27; chờ kiểm trên máy thật) — handoff: [HANDOFF_P2_FOR_GEMINI.md](HANDOFF_P2_FOR_GEMINI.md) |
-| **P3** | [Mạng lưới kênh & mở rộng](phase-p3-channel-network.md) | P2 | `044`–`045` | 3–4 tuần | Đang triển khai — Hoàn thành Đợt A (WP-3.0, WP-3.1 ✅; chờ review sang Đợt B) — handoff: [HANDOFF_P3_FOR_GEMINI.md](HANDOFF_P3_FOR_GEMINI.md) |
+| **P3** | [Mạng lưới kênh & mở rộng](phase-p3-channel-network.md) | P2 | `044`–`045` | 3–4 tuần | Đang triển khai — Hoàn thành Đợt A–B (A1, WP-3.0..WP-3.3 ✅; chờ review sang Đợt C) — handoff: [HANDOFF_P3_FOR_GEMINI.md](HANDOFF_P3_FOR_GEMINI.md) |
 
 ```
 P0 (retry phân tích · writer→CLI · QA cứng + lý do từ chối · ảnh SP · Asset Resolver · fidelity check)

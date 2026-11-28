@@ -251,6 +251,7 @@ def _serialize_campaign(
         "daily_target": int(row.get("daily_target") or 2),
         "autonomy_level": int(row.get("autonomy_level") or 1),
         "autonomy_eligibility": autonomy_eligibility(db_file, cid),
+        "accept_promotions": bool(row.get("accept_promotions")),
         "budgets": budgets,
         "stage_counts": counts,
         "created_at": str(row.get("created_at") or ""),
@@ -419,12 +420,18 @@ def update_campaign(
     if "offer_id" in patch:
         next_offer_id = _validate_campaign_offer(db_file, ws_id, patch["offer_id"])
 
+    next_accept_promotions = int(existing.get("accept_promotions") or 0)
+    if "accept_promotions" in patch:
+        if not isinstance(patch["accept_promotions"], bool):
+            raise ValueError("accept_promotions phải là true hoặc false.")
+        next_accept_promotions = 1 if patch["accept_promotions"] else 0
+
     with get_conn(db_file) as conn:
         conn.execute(
             """
             UPDATE campaigns
             SET offer_id = ?, name = ?, status = ?, daily_target = ?,
-                autonomy_level = ?, budgets_json = ?
+                autonomy_level = ?, accept_promotions = ?, budgets_json = ?
             WHERE id = ?
             """,
             (
@@ -433,6 +440,7 @@ def update_campaign(
                 next_status,
                 next_target,
                 next_autonomy,
+                next_accept_promotions,
                 json.dumps(next_budgets, ensure_ascii=False),
                 cid,
             ),
@@ -443,7 +451,7 @@ def update_campaign(
             action="campaign.updated",
             object_type="campaign",
             object_id=cid,
-            detail=f"status={next_status} target={next_target} offer={next_offer_id} autonomy={next_autonomy}",
+            detail=f"status={next_status} target={next_target} offer={next_offer_id} autonomy={next_autonomy} accept_promotions={next_accept_promotions}",
         )
 
     out = get_campaign(db_file, cid)

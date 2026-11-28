@@ -194,6 +194,32 @@ export default function CampaignDetailKanbanPage() {
     }
   };
 
+  const handleToggleAcceptPromotions = async () => {
+    if (!campaign || campaign.status === "ended") return;
+    const nextVal = !campaign.accept_promotions;
+    setBusyAction(true);
+    try {
+      await apiFetch(`/api/v1/campaigns/${campaign.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ accept_promotions: nextVal }),
+      });
+      toast.success(
+        nextVal
+          ? "Đã bật nhận quảng bá từ bộ phân phối."
+          : "Đã tắt nhận quảng bá từ bộ phân phối."
+      );
+      await reload();
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Không thể cập nhật cài đặt nhận quảng bá"
+      );
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
   const stMeta = campaign
     ? STATUS_BADGE[campaign.status] || STATUS_BADGE.active
     : STATUS_BADGE.active;
@@ -328,26 +354,38 @@ export default function CampaignDetailKanbanPage() {
           </div>
 
           {campaign.status !== "ended" && (
-            <div className="w-[260px]">
-              <SelectBox
-                aria-label="Chọn mức tự động chiến dịch"
-                value={String(campaign.autonomy_level)}
-                disabled={busyAction}
-                onChange={(e) =>
-                  void handleAutonomyChange(Number(e.target.value))
-                }
-              >
-                <option value="1">Mức 1 — Luôn chờ duyệt</option>
-                <option
-                  value="2"
-                  disabled={!elig?.eligible && campaign.autonomy_level < 2}
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="inline-flex items-center gap-2 text-[12.5px] font-medium text-[var(--text-primary)] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={Boolean(campaign.accept_promotions)}
+                  disabled={busyAction}
+                  onChange={() => void handleToggleAcceptPromotions()}
+                  className="h-4 w-4 rounded border-[var(--border-subtle)] accent-[var(--c-icon)]"
+                />
+                Nhận quảng bá từ bộ phân phối
+              </label>
+              <div className="w-[260px]">
+                <SelectBox
+                  aria-label="Chọn mức tự động chiến dịch"
+                  value={String(campaign.autonomy_level)}
+                  disabled={busyAction}
+                  onChange={(e) =>
+                    void handleAutonomyChange(Number(e.target.value))
+                  }
                 >
-                  Mức 2 — Tự duyệt khi đạt chuẩn
-                  {!elig?.eligible && campaign.autonomy_level < 2
-                    ? " (Chưa đủ điều kiện)"
-                    : ""}
-                </option>
-              </SelectBox>
+                  <option value="1">Mức 1 — Luôn chờ duyệt</option>
+                  <option
+                    value="2"
+                    disabled={!elig?.eligible && campaign.autonomy_level < 2}
+                  >
+                    Mức 2 — Tự duyệt khi đạt chuẩn
+                    {!elig?.eligible && campaign.autonomy_level < 2
+                      ? " (Chưa đủ điều kiện)"
+                      : ""}
+                  </option>
+                </SelectBox>
+              </div>
             </div>
           )}
         </div>

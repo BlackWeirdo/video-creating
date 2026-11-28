@@ -29,12 +29,12 @@ CREATE TABLE IF NOT EXISTS channel_stats (
 - `src/videocreator/network/health.py`:
   - `collect_channel_stats` (chạy hằng đêm trong `scheduler._tick_nightly_backup` cho ngày hôm trước, trước `evaluate_all_stage_transitions`; nút `"Cập nhật ngay"` chạy cho hôm nay theo D3).
   - `detect_reach_drop` (D5: `views` checkpoint `72h`, cửa sổ `[now-10d, now-3d)` ≥ 3 bài so với `[now-31d, now-3d)` ≥ 10 bài, trung vị gần đây < 50% trung vị nền) và `detect_follower_drop` (D6: 4 ngày liên tiếp giảm ngặt).
-  - `send_network_alerts`: gửi qua Telegram (`respect_quiet_hours=True`) với giới hạn tối đa 1 lần / 7 ngày cho mỗi `(account_id, kind)` (D7).
+  - `send_network_alerts`: gửi qua Telegram (`respect_quiet_hours=True`) mỗi giờ trong `_tick_collect_metrics` với giới hạn tối đa 1 lần / 7 ngày cho mỗi `(account_id, kind)` và chỉ ghi mốc khi gửi trả kết quả truthy (D7).
 - `channels.py`: bổ sung luật chuyển giai đoạn `min_followers` (đạt **cả hai** khi có cả `min_posts` và `min_followers`, D8).
 - API `/api/v1/network` (`routes_network_v1.py`: `GET /api/v1/network`, `POST /api/v1/network/refresh`) + UI trang `/network` (thêm vào `navigation.ts`).
 - Test: `tests/test_p3_channel_health.py`.
 
-## WP-3.2 Series cố định
+## WP-3.2 Series cố định ✅
 
 ```sql
 CREATE TABLE series (
@@ -45,35 +45,45 @@ CREATE TABLE series (
     cadence TEXT NOT NULL DEFAULT 'daily' CHECK (cadence IN ('daily', 'weekdays', 'weekly')),
     title_template TEXT NOT NULL DEFAULT '',   -- vd "Mẹo 30 giây #{n}"
     next_number INTEGER NOT NULL DEFAULT 1,
-    enabled INTEGER NOT NULL DEFAULT 1
+    enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 ```
-- Conductor tạo item `growth` cho series đến hạn trước khi điền phần còn lại của `daily_target`; tiêu đề/hook giữ khung nhận diện của series.
+- `campaigns/series.py`: CRUD series + `due_series` kiểm tra `daily` / `weekdays` / `weekly` theo ngày địa phương (`app_timezone`), tối đa 1 item / series / ngày (D9).
+- Campaign `active` có `id` nhỏ nhất của workspace tạo item `growth` cho series đến hạn trong `daily_target` trước phần growth/promo còn lại; tăng `next_number` nguyên tử và lưu `formula_json.series`; `build_publish_caption` giữ tiêu đề tập làm dòng đầu khi cắt theo `max_caption_chars` (D10).
+- API: `GET/POST /api/v1/workspaces/{id}/series`, `PATCH/DELETE /api/v1/series/{id}` + khối "Series" trong `/settings` (tab "Hồ sơ kênh").
+- Test: `tests/test_p3_series.py`.
 
-## WP-3.3 Bộ phân phối quảng bá & quảng bá chéo
+## WP-3.3 Bộ phân phối quảng bá ✅
 
 ```sql
 CREATE TABLE promotions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    workspace_id INTEGER NOT NULL,
+    offer_id INTEGER NOT NULL,
     name TEXT NOT NULL,
-    offer_id INTEGER,                  -- hoặc target_workspace_id cho quảng bá chéo
-    target_workspace_id INTEGER,
     audience_brief TEXT NOT NULL DEFAULT '',
-    start_at TEXT, end_at TEXT,
-    max_posts INTEGER NOT NULL DEFAULT 10,
-    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paused', 'ended'))
+    start_day TEXT, end_day TEXT,
+    max_items_per_channel INTEGER NOT NULL DEFAULT 10,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paused', 'ended')),
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 CREATE TABLE promotion_assignments (
     promotion_id INTEGER NOT NULL,
     workspace_id INTEGER NOT NULL,
-    fit_score REAL NOT NULL,
-    posts_done INTEGER NOT NULL DEFAULT 0,
+    fit_score REAL NOT NULL DEFAULT 0,
+    reason TEXT NOT NULL DEFAULT '',
+    selected INTEGER NOT NULL DEFAULT 0 CHECK (selected IN (0, 1)),
+    offer_id INTEGER,
+    assigned_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     PRIMARY KEY (promotion_id, workspace_id)
 );
 ```
-- `campaigns/router.py::assign_promotion(paths, promotion_id)`: vai `writer` chấm độ hợp (0–1) giữa `audience_brief`/offer profile và persona từng kênh; chọn kênh `fit ≥ 0.6`, tôn trọng phần `promo` trong `current_mix` của kênh. Conductor dùng các assignment này khi tạo item promo.
-- Quảng bá chéo (kênh lớn giới thiệu kênh mới): tối đa 1 bài/tuần/kênh, mỗi kênh tự viết theo giọng của mình — không đăng cùng video lên nhiều kênh.
-- Test: 3 kênh khác persona → assignment đúng thứ tự fit; giới hạn promo theo mix không bị vượt.
+- `campaigns/router.py`: `assign_promotion(paths, promotion_id)` gọi một lần `writer` chấm độ hợp (0–1) mọi workspace có campaign `active` bật `accept_promotions = 1` (D11, D12). Kênh đạt `fit ≥ 0.6` khác workspace nguồn được nhân bản offer + product + ảnh sang workspace đó với audit `offer.cloned_for_promotion` (D13). Số bài đã đăng tính khi đọc từ `posts.status = 'posted'` (D15).
+- Conductor dùng `choose_promo_offer` cho từng slot `promo` của campaign `accept_promotions = 1` (cân bằng trong 7 ngày qua giữa offer riêng và các assignment hiệu lực), tôn trọng `current_mix` và `max_items_per_channel` (D14).
+- Quảng bá chéo (`target_workspace_id`) chuyển sang bản sau (D23).
+- API: `/api/v1/promotions*` (`routes_promotions_v1.py`), UI khối "Quảng bá" trên `/network` và công tắc nhận quảng bá trên `/campaigns/[id]`.
+- Test: `tests/test_p3_promotions.py`.
 
 ## WP-3.4 Offer Scout (chọn offer tự động)
 

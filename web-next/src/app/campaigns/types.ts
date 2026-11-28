@@ -50,6 +50,7 @@ export interface CampaignRecord {
   daily_target: number;
   autonomy_level: number;
   autonomy_eligibility?: AutonomyEligibility;
+  accept_promotions?: boolean;
   budgets: CampaignBudgets;
   stage_counts: Record<string, number>;
   created_at: string;
@@ -79,6 +80,7 @@ export interface ContentItemRecord {
 
 export interface ConductorTickResult {
   created: number;
+  series?: number;
   advanced: number;
   failed: number;
   held_by_budget: number;
