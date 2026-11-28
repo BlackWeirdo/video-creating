@@ -50,7 +50,7 @@ Viết **trọn một lần ở Đợt A**. Không viết `BEGIN/COMMIT`.
 | A — Mức 3 & việc nhỏ | WP-4.1 → WP-4.7 | Mức 3 đúng D1–D4; tab "Hồ sơ kênh" sửa được tên, ngách, chat Telegram; job bio im lặng khi chưa có R2; migration `046` chạy được trên DB mới **và** bản sao DB thật |
 | B — Biến thể hook | A1 (sửa sau review đợt A) → WP-4.2 | Item promo mức 2 với `hook_variants = 3` ra 3 video, đúng 1 được giữ, 2 `superseded`; không tin Telegram nào trước khi chọn xong |
 | C — Quảng bá chéo, follower, cờ quảng cáo | A2 (sửa sau review đợt B) → WP-4.3 → WP-4.4 → WP-4.6 | 1 item/tuần, caption đúng D9; follower TikTok/Threads; payload cờ quảng cáo đúng khi bật, giống hệt khi tắt |
-| D — Trả lời bình luận | WP-4.5 | Thu, soạn nháp, duyệt, gửi chạy với server cục bộ; không gửi gì khi người dùng chưa bấm |
+| D — Trả lời bình luận | A3 (sửa sau review đợt C) → WP-4.5 | Thu, soạn nháp, duyệt, gửi chạy với server cục bộ; không gửi gì khi người dùng chưa bấm |
 
 Mỗi WP một commit (UI đi cùng commit của WP đó). Scope gợi ý: `campaigns`, `approvals`, `network`, `posting`, `tg`, `tracking`, `ui`.
 Đợt nào sửa `web-next/` thì chạy `npm run lint`, `npm test`, `npm run build`. Mọi đợt: full suite `uv run pytest -q` (không `-x`), dán dòng tổng kết vào báo cáo.
@@ -232,6 +232,18 @@ CREATE INDEX IF NOT EXISTS idx_comment_replies_ws_status ON comment_replies(work
 ---
 
 ## Đợt D
+
+### A3 — Sửa sau review đợt C (làm trước WP-4.5)
+
+> A2 (commit `4afc1b3`) đúng handoff. Đợt C đạt D8–D16: WP-4.3 `06cb745`, WP-4.4 `b2a6397`, WP-4.6 `787244b`. Full suite 440 pass, 1 skip; `npm run lint`, `npm test` (26/26), `npm run build` xanh. Chỉ còn một việc dọn test (bẫy 7). Làm trong một commit `test(...): ...`, rồi chạy full suite (không `-x`) và dán dòng tổng kết vào báo cáo.
+
+**Test tick hằng đêm gửi request thật tới Graph API** (có từ P3, không phải do đợt C).
+
+- Hiện tại: `tests/test_p2_format_stats.py::test_refresh_format_stats_scores_72h_filter_null_metrics_idempotency_and_formats_api` tạo 2 tài khoản Facebook bằng `upsert_account(..., access_token=...)`, rồi gọi `AppScheduler._tick_nightly_backup()`. Tick này chạy `collect_channel_stats` không có `follower_reader`, nên `fetch_follower_count` gửi request thật tới `graph.facebook.com` với token giả. Test vẫn pass chỉ vì API trả lỗi. Bản sửa A1 của P3 chỉ xử lý `test_p3_channel_health.py`.
+- Sửa: trước `asyncio.run(sched._tick_nightly_backup())`, xoá token của 2 tài khoản đó (`UPDATE accounts SET secret_key = '' WHERE id IN (?, ?)`), giống cách đã làm trong `test_p3_channel_health.py`. Không đổi code `src/`.
+- Kiểm: grep lại toàn bộ `tests/` tìm test gọi `_tick_nightly_backup`, `/api/v1/network/refresh` hoặc `collect_channel_stats(` mà không truyền `follower_reader`, và có tài khoản kèm token ở **bất kỳ** nền tảng nào trong `FOLLOWER_SUPPORTED_PLATFORMS` (giờ đã gồm `tiktok`, `threads`). Sửa cùng cách. Ghi danh sách file đã kiểm vào báo cáo.
+
+**Không làm trong A3:** thêm tham số `follower_reader` cho scheduler hay API; đổi `build_manual_bundle_zip` để thêm dòng quảng bá chéo (gói đăng tay không có `posts.id`, D19).
 
 ### WP-4.5 Trả lời bình luận (nháp, người dùng bấm gửi)
 
