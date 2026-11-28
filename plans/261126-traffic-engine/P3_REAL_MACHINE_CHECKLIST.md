@@ -11,7 +11,7 @@
 
 - [ ] **Checklist P2 đã đạt** ([P2_REAL_MACHINE_CHECKLIST.md](P2_REAL_MACHINE_CHECKLIST.md), mục 9). P3 dựa trên link theo dõi, kiểm offer và nhập CSV của P2.
 - [ ] **3 kênh (workspace) khác ngách**: sửa ngách của từng kênh (hiện cả 3 kênh đang là `general`) ở khối "Thông tin kênh" trong tab "Hồ sơ kênh" của `/settings` (có sau P4), hoặc bằng bản nháp khởi tạo kênh bằng AI trong cùng tab; điền persona trong tab đó.
-- [ ] Mỗi kênh có ít nhất **1 tài khoản đăng bài đã kết nối**. Muốn thấy số follower thì cần YouTube, Facebook Page hoặc Instagram (Threads, TikTok luôn hiện `—`).
+- [ ] Mỗi kênh có ít nhất **1 tài khoản đăng bài đã kết nối**. Muốn thấy số follower thì cần YouTube, Facebook Page hoặc Instagram (Threads, TikTok hiện `—` cho tới khi nối lại tài khoản theo mục 2 của checklist P4).
 - [ ] R2 đã cấu hình; bot Telegram đang chạy; vai `writer` AI hoạt động (cần cho chấm độ hợp promotion).
 - [ ] Mỗi kênh có ít nhất 1 campaign đang chạy.
 
@@ -29,7 +29,7 @@
       print(t, c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0])
   '@ | uv run python -
   ```
-- [ ] Mở app. Chạy lại lệnh trên: `user_version` = `45`, mọi số hàng **không đổi**.
+- [ ] *(Kiểm sau khi đã có code P4: bỏ qua mục này, nâng DB một lần theo mục 1 của [P4_REAL_MACHINE_CHECKLIST.md](P4_REAL_MACHINE_CHECKLIST.md), `user_version` sẽ là `46`.)* Mở app. Chạy lại lệnh trên: `user_version` = `45`, mọi số hàng **không đổi**.
 - [ ] Tắt app, `npm run build` trong `web-next` nếu chưa build sau khi Gemini làm xong P3, rồi mở lại app.
 
 ## 2. Trend item riêng từng kênh (WP-3.0)
@@ -48,12 +48,12 @@
   '@ | uv run python -
   ```
 - [ ] Trend item của kênh A **không biến mất** khỏi tab xu hướng của A sau khi kênh B quét trúng cùng video.
-- [ ] (Tùy chọn, bỏ qua nếu chưa gắn chat Telegram riêng cho kênh; trường `tg_chat_id` của workspace hiện chỉ sửa được qua API cập nhật workspace, chưa có trên UI) dán một link video bằng `/link` trong nhóm chat gắn với kênh B → trend item vào đúng kênh B. Chat không gắn kênh nào → vào kênh #1 như trước.
+- [ ] (Tùy chọn, bỏ qua nếu chưa gắn chat Telegram riêng cho kênh; đặt `tg_chat_id` ở khối "Thông tin kênh" của tab "Hồ sơ kênh", có sau P4) dán một link video bằng `/link` trong nhóm chat gắn với kênh B → trend item vào đúng kênh B. Chat không gắn kênh nào → vào kênh #1 như trước.
 
 ## 3. Sức khỏe kênh (WP-3.1)
 
 - [ ] Mở `/network` (menu "Mạng lưới"): mỗi kênh một thẻ với ngách, giai đoạn, tỷ lệ growth/promo, danh sách tài khoản.
-- [ ] Bấm "Cập nhật ngay": tài khoản YouTube/Facebook/Instagram có số follower **đúng với số trên app nền tảng**; Threads, TikTok hiện `—`.
+- [ ] Bấm "Cập nhật ngay": tài khoản YouTube/Facebook/Instagram có số follower **đúng với số trên app nền tảng**; Threads, TikTok hiện `—` nếu chưa nối lại (kiểm ở checklist P4 mục 4).
 - [ ] Sáng hôm sau (sau 02:30): có hàng `channel_stats` cho ngày hôm trước; dãy số 28 ngày trên thẻ có thêm một điểm.
 - [ ] (Tùy chọn) Tab "Hồ sơ kênh" đặt luật chuyển giai đoạn có `min_followers` nhỏ hơn số follower hiện tại và `min_posts` nhỏ hơn số bài đã đăng → sáng hôm sau có banner đề xuất chuyển giai đoạn.
 

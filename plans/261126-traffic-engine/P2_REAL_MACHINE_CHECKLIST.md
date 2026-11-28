@@ -28,7 +28,7 @@
       print(t, c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0])
   '@ | uv run python -
   ```
-- [ ] Mở app. Chạy lại lệnh trên: `user_version` = `43`, số hàng `posts`, `offers`, `channel_profiles`, `videos` **không đổi**.
+- [ ] *(Kiểm sau khi đã có code P4: bỏ qua mục này, nâng DB một lần theo mục 1 của [P4_REAL_MACHINE_CHECKLIST.md](P4_REAL_MACHINE_CHECKLIST.md), `user_version` sẽ là `46`.)* Mở app. Chạy lại lệnh trên: `user_version` = `43`, số hàng `posts`, `offers`, `channel_profiles`, `videos` **không đổi**.
 
 ## 2. Cấu hình `config.toml` (tuỳ chọn, xem trước khi đăng)
 
