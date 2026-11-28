@@ -21,9 +21,29 @@ from videocreator.posting.meta_auth import classify_meta_error
 from videocreator.posting.meta_published import find_recent_post, threads_recent_posts, unconfirmed_result
 from videocreator.posting.threads_metrics import THREADS_API_BASE, fetch_threads_metrics
 from videocreator.secrets_store import SecretsStore
+from videocreator.tracking.disclosure import should_send_api_ai_flag
 
 MAX_POLLS = 24
 POLL_SLEEP_S = 5.0
+
+
+def build_threads_container_data(
+    *,
+    video_url: str,
+    caption: str,
+    token: str,
+    is_ai_generated: bool = False,
+) -> dict[str, str]:
+    """Builds the Threads container creation form payload, adding `is_made_with_ai` when flagged."""
+    data: dict[str, str] = {
+        "media_type": "VIDEO",
+        "video_url": video_url,
+        "text": caption,
+        "access_token": token,
+    }
+    if is_ai_generated:
+        data["is_made_with_ai"] = "true"
+    return data
 
 
 class ThreadsPoster:
@@ -62,12 +82,14 @@ class ThreadsPoster:
                     container_id = ""
 
             if not container_id:
+                is_ai_generated = should_send_api_ai_flag(self.paths, int(post.get("video_id") or 0))
                 container_id = self._create_container(
                     client,
                     user_id=user_id,
                     token=token,
                     video_url=video_url,
                     caption=caption[:500],
+                    is_ai_generated=is_ai_generated,
                 )
                 with get_conn(self.paths.db_file) as conn:
                     conn.execute(
@@ -122,16 +144,17 @@ class ThreadsPoster:
         token: str,
         video_url: str,
         caption: str,
+        is_ai_generated: bool = False,
     ) -> str:
         try:
             resp = client.post(
                 f"{THREADS_API_BASE}/{user_id}/threads",
-                data={
-                    "media_type": "VIDEO",
-                    "video_url": video_url,
-                    "text": caption,
-                    "access_token": token,
-                },
+                data=build_threads_container_data(
+                    video_url=video_url,
+                    caption=caption,
+                    token=token,
+                    is_ai_generated=is_ai_generated,
+                ),
             )
         except httpx.RequestError as exc:
             raise TransientPostError(f"Threads container creation network error: {exc}") from exc

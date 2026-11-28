@@ -133,9 +133,13 @@ CREATE TABLE offer_candidates (
 - `posting/captions.py`: tách hàm public `disclosure_lines(paths, video_row, platform, existing_hashtags)` dùng chung cho `build_publish_caption` và `build_manual_bundle_zip`; gói đăng tay thêm nhãn công khai theo D21 (cắt theo `max_caption_chars` giữ nhãn, không gắn link theo dõi, giữ nguyên `format_platform_caption` và tin Telegram).
 - Test: `tests/test_p3_manual_bundle_labels.py`.
 
-## WP-3.8 Cờ nhãn AI qua API nền tảng (Tùy chọn — chỉ khi người dùng đồng ý, D22)
+## WP-3.8 Cờ nhãn AI qua API nền tảng ✅
 
-- Bật qua `disclosure.api_ai_flags` (`false` mặc định) sau khi người dùng xác nhận trong chat dựa trên [reports/platform-ai-labels.md](reports/platform-ai-labels.md).
+- `config.py::DisclosureConfig`: thêm `api_ai_flags: bool = False` (mặc định tắt, D22).
+- `tracking/disclosure.py::should_send_api_ai_flag`: chỉ trả `True` khi `disclosure.api_ai_flags = true` **và** `disclosure_for_video(... )["uses_ai"]` là `True`.
+- Các poster (`posting/youtube.py`, `posting/threads.py`, `posting/facebook.py`, `posting/tiktok.py`): tách builder thuần (`build_youtube_upload_metadata`, `build_threads_container_data`, `build_facebook_finish_data`, `build_tiktok_direct_init_payload`) gửi `status.containsSyntheticMedia = True` (YouTube), `is_made_with_ai = "true"` (Threads), `is_ai_generated = "true"` (Facebook Reels finish), `post_info.is_aigc = True` (chỉ TikTok `_publish_direct`). Không đụng Instagram và không gắn cờ quảng cáo/thương mại theo D22.
+- `posting/publish_outcomes.py`: ở chế độ TikTok `inbox` khi `should_send_api_ai_flag` bật, thông báo Telegram `needs_user_action` (`inbox_message_text`) đính thêm dòng nhắc bật nhãn nội dung AI trong app TikTok.
+- Test: `tests/test_p3_api_ai_flags.py`.
 
 ---
 

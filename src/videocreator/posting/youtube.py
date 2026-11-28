@@ -22,6 +22,7 @@ from videocreator.posting.base import (
     empty_metrics,
 )
 from videocreator.secrets_store import SecretsStore
+from videocreator.tracking.disclosure import should_send_api_ai_flag
 
 YOUTUBE_UPLOAD_INIT_URL = (
     "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status"
@@ -67,6 +68,29 @@ def _build_youtube_title(video_row: dict[str, Any], caption: str, *, is_short: b
         else:
             base = f"{base[:91].rstrip()} #Shorts"
     return base[:100]
+
+
+def build_youtube_upload_metadata(
+    title: str,
+    description: str,
+    *,
+    is_ai_generated: bool = False,
+) -> dict[str, Any]:
+    """Builds the YouTube Data API v3 upload init metadata payload, adding `containsSyntheticMedia` when flagged."""
+    status: dict[str, Any] = {
+        "privacyStatus": "public",
+        "selfDeclaredMadeForKids": False,
+    }
+    if is_ai_generated:
+        status["containsSyntheticMedia"] = True
+    return {
+        "snippet": {
+            "title": title,
+            "description": description[:5000],
+            "categoryId": "22",
+        },
+        "status": status,
+    }
 
 
 class YouTubePoster:
@@ -121,17 +145,12 @@ class YouTubePoster:
 
         file_size = video_path.stat().st_size
         post_id = int(post.get("id") or 0)
-        metadata = {
-            "snippet": {
-                "title": title,
-                "description": desc[:5000],
-                "categoryId": "22",
-            },
-            "status": {
-                "privacyStatus": "public",
-                "selfDeclaredMadeForKids": False,
-            },
-        }
+        is_ai_generated = should_send_api_ai_flag(self.paths, video_id)
+        metadata = build_youtube_upload_metadata(
+            title,
+            desc,
+            is_ai_generated=is_ai_generated,
+        )
 
         own_client = self._http_client is None
         client = self._http_client or httpx.Client(timeout=120.0)

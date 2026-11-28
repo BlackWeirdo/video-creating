@@ -27,6 +27,7 @@ from videocreator.posting.base import (
 from videocreator.posting.instagram_graph import graph_request
 from videocreator.posting.meta_auth import GRAPH_BASE_URL, classify_meta_error
 from videocreator.secrets_store import SecretsStore
+from videocreator.tracking.disclosure import should_send_api_ai_flag
 
 RUPLOAD_BASE = "https://rupload.facebook.com/video-upload"
 UPLOAD_TIMEOUT_S = 300.0
@@ -58,6 +59,24 @@ def reel_next_step(status_payload: dict[str, Any]) -> ReelStep:
     if upload in ("", "not_started"):
         return "upload"
     return "wait"
+
+
+def build_facebook_finish_data(
+    *,
+    video_id: str,
+    caption: str,
+    is_ai_generated: bool = False,
+) -> dict[str, str]:
+    """Builds the Facebook Reels finish form payload, adding `is_ai_generated` when flagged."""
+    data: dict[str, str] = {
+        "video_id": video_id,
+        "upload_phase": "finish",
+        "video_state": "PUBLISHED",
+        "description": caption,
+    }
+    if is_ai_generated:
+        data["is_ai_generated"] = "true"
+    return data
 
 
 class FacebookPagePoster:
@@ -108,7 +127,8 @@ class FacebookPagePoster:
                 # A finish was sent and its reply lost; Meta does not show it as published (yet).
                 raise PendingPostError(f"Facebook reel {video_id}: finish already sent, waiting for Meta to confirm")
             self._save_container(post_id, f"{video_id}#{FINISH_SENT_MARK}")
-            self._finish(page_id, token, video_id, caption)
+            is_ai_generated = should_send_api_ai_flag(self.paths, int(post.get("video_id") or 0))
+            self._finish(page_id, token, video_id, caption, is_ai_generated=is_ai_generated)
         elif step == "wait":
             raise PendingPostError(f"Facebook reel {video_id} is still uploading or publishing; will check again")
         return PostResult(status="posted", external_post_id=video_id, permalink=self._permalink(video_id, token))
@@ -179,19 +199,26 @@ class FacebookPagePoster:
         if not data.get("success"):
             raise TransientPostError(f"Facebook reel upload not confirmed: {data}")
 
-    def _finish(self, page_id: str, token: str, video_id: str, caption: str) -> None:
+    def _finish(
+        self,
+        page_id: str,
+        token: str,
+        video_id: str,
+        caption: str,
+        *,
+        is_ai_generated: bool = False,
+    ) -> None:
         """Step 3: publishes. A timeout here is retried by reading the status first."""
         graph_request(
             "POST",
             f"{GRAPH_BASE_URL}/{page_id}/video_reels",
             token,
             error_label="Facebook reel finish network error",
-            data={
-                "video_id": video_id,
-                "upload_phase": "finish",
-                "video_state": "PUBLISHED",
-                "description": caption,
-            },
+            data=build_facebook_finish_data(
+                video_id=video_id,
+                caption=caption,
+                is_ai_generated=is_ai_generated,
+            ),
             timeout=120.0,
         )
 

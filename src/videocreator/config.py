@@ -171,6 +171,7 @@ class DisclosureConfig(BaseModel):
     affiliate_hashtag: str = "#affiliate"
     ai_hashtag: str = "#AIgenerated"
     text_label_platforms: list[str] = Field(default_factory=lambda: ["threads"])
+    api_ai_flags: bool = False
 
 
 class Settings(BaseModel):

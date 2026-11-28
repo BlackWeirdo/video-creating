@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from videocreator.config import load_settings
 from videocreator.db import query_all, query_one
 from videocreator.jsonutil import loads_or
 from videocreator.offers import get_offer
@@ -97,3 +98,20 @@ def disclosure_for_video(
         "is_affiliate": is_affiliate,
         "uses_ai": uses_ai,
     }
+
+
+def should_send_api_ai_flag(
+    paths: AppPaths,
+    video_id: int | None,
+    *,
+    video_row: dict[str, Any] | None = None,
+) -> bool:
+    """Returns True only when `disclosure.api_ai_flags` is enabled and the video uses AI visuals (WP-3.8, D22)."""
+    if not load_settings(paths.config_file).disclosure.api_ai_flags:
+        return False
+    if video_row is not None:
+        return bool(disclosure_for_video(paths, video_row)["uses_ai"])
+    vid = int(video_id or 0)
+    if vid <= 0:
+        return False
+    return bool(disclosure_for_video(paths, {"id": vid})["uses_ai"])

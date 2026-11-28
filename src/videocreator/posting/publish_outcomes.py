@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from videocreator.config import load_settings
 from videocreator.db import get_conn, query_one
 from videocreator.paths import AppPaths
 from videocreator.posting.base import PendingPostError, PostResult
@@ -14,6 +15,7 @@ from videocreator.state_posts import recompute_video_status_from_posts, transiti
 from videocreator.tg.messages import KeyboardRows
 from videocreator.tg.sender import send_text
 from videocreator.timeutil import UTC_ISO_FORMAT, utc_now
+from videocreator.tracking.disclosure import should_send_api_ai_flag
 
 logger = logging.getLogger("videocreator.posting.outcomes")
 
@@ -79,7 +81,25 @@ def fail_post(db_file: Path, post_id: int, error: str) -> None:
     transition_post(db_file, post_id, "failed", expected_from="publishing", error=error)
 
 
-def inbox_message_text(video_row: dict[str, Any] | None, post_row: dict[str, Any]) -> str:
+def tiktok_inbox_needs_ai_reminder(
+    paths: AppPaths,
+    video_id: int,
+    *,
+    video_row: dict[str, Any] | None = None,
+) -> bool:
+    """Returns True when TikTok runs in `inbox` mode and the video should prompt the user to toggle the AI label."""
+    return (
+        load_settings(paths.config_file).tiktok.mode == "inbox"
+        and should_send_api_ai_flag(paths, video_id, video_row=video_row)
+    )
+
+
+def inbox_message_text(
+    video_row: dict[str, Any] | None,
+    post_row: dict[str, Any],
+    *,
+    remind_ai_label: bool = False,
+) -> str:
     """Telegram text for a draft waiting in the app's inbox (`FR-PST-10`). The inbox API takes no
     caption, so the platform caption is included for the user to paste."""
     platform = str(post_row["platform"])
@@ -90,6 +110,11 @@ def inbox_message_text(video_row: dict[str, Any] | None, post_row: dict[str, Any
     caption = format_platform_caption(video_row, platform) if video_row else ""
     if caption:
         text += f"\n\nCaption để dán:\n{caption}"
+    if remind_ai_label:
+        text += (
+            "\n\n⚠️ Video có nội dung AI — nhớ bật nhãn nội dung AI "
+            "(AI-generated content) trong ứng dụng TikTok trước khi đăng."
+        )
     return text
 
 
@@ -108,7 +133,8 @@ def notify_published(paths: AppPaths, post_row: dict[str, Any], result: PostResu
     if result.status == "needs_user_action":
         if platform == "tiktok":
             video_row = query_one(paths.db_file, "SELECT * FROM videos WHERE id = ?", (video_id,))
-            text = inbox_message_text(video_row, post_row)
+            remind_ai = tiktok_inbox_needs_ai_reminder(paths, video_id, video_row=video_row)
+            text = inbox_message_text(video_row, post_row, remind_ai_label=remind_ai)
         else:
             text = unconfirmed_text(video_id, platform, str(post_row["account_name"]))
         _send_alert(paths, text, keyboard=[[("✅ Đã đăng", f"posted:{post_id}")]], topic="posted")

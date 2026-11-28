@@ -19,6 +19,7 @@ from videocreator.posting.base import (
 )
 from videocreator.posting.tiktok_upload import check_tiktok_response, source_info, upload_chunks
 from videocreator.secrets_store import SecretsStore
+from videocreator.tracking.disclosure import should_send_api_ai_flag
 
 TIKTOK_API_BASE = "https://open.tiktokapis.com/v2"
 MAX_POLLS = 18
@@ -30,6 +31,29 @@ def _post_tiktok(client: httpx.Client, url: str, **kwargs: Any) -> httpx.Respons
         return client.post(url, **kwargs)
     except httpx.RequestError as exc:
         raise TransientPostError(f"TikTok API network error: {exc}") from exc
+
+
+def build_tiktok_direct_init_payload(
+    *,
+    caption: str,
+    privacy_level: str,
+    video_size: int,
+    is_ai_generated: bool = False,
+) -> dict[str, Any]:
+    """Builds the TikTok Direct Post `/post/publish/video/init/` JSON body, adding `post_info.is_aigc` when flagged."""
+    post_info: dict[str, Any] = {
+        "title": caption,
+        "privacy_level": privacy_level,
+        "disable_duet": False,
+        "disable_comment": False,
+        "disable_stitch": False,
+    }
+    if is_ai_generated:
+        post_info["is_aigc"] = True
+    return {
+        "post_info": post_info,
+        "source_info": source_info(video_size),
+    }
 
 
 class TikTokPoster:
@@ -84,6 +108,7 @@ class TikTokPoster:
                     video_path=video_path,
                     post_id=post_id,
                 )
+            is_ai_generated = should_send_api_ai_flag(self.paths, int(post.get("video_id") or 0))
             return self._publish_direct(
                 client,
                 token=token,
@@ -92,6 +117,7 @@ class TikTokPoster:
                 account_name=str(account.get("name") or "user"),
                 post_id=post_id,
                 existing_publish_id=existing_publish_id,
+                is_ai_generated=is_ai_generated,
             )
 
     def _publish_inbox(
@@ -139,6 +165,7 @@ class TikTokPoster:
         account_name: str,
         post_id: int,
         existing_publish_id: str,
+        is_ai_generated: bool = False,
     ) -> PostResult:
         publish_id = existing_publish_id
         if not publish_id:
@@ -169,16 +196,12 @@ class TikTokPoster:
                     "Authorization": f"Bearer {token}",
                     "Content-Type": "application/json; charset=UTF-8",
                 },
-                json={
-                    "post_info": {
-                        "title": caption,
-                        "privacy_level": privacy_level,
-                        "disable_duet": False,
-                        "disable_comment": False,
-                        "disable_stitch": False,
-                    },
-                    "source_info": source_info(video_size),
-                },
+                json=build_tiktok_direct_init_payload(
+                    caption=caption,
+                    privacy_level=privacy_level,
+                    video_size=video_size,
+                    is_ai_generated=is_ai_generated,
+                ),
             )
             check_tiktok_response(r_init)
             init_data = (r_init.json() or {}).get("data") or {}
