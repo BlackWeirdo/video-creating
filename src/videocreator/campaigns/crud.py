@@ -61,7 +61,9 @@ def _validate_autonomy_level(val: Any) -> int:
             return lvl
         if lvl == 3:
             raise ValueError("Mức 3 có ở bản sau.")
-    raise ValueError("Ở bản P1, mức tự động (autonomy_level) chỉ nhận giá trị 1 (luôn chờ duyệt).")
+    raise ValueError(
+        "Mức tự động (autonomy_level) chỉ nhận 1 (luôn chờ duyệt) hoặc 2 (tự duyệt khi đạt chuẩn)."
+    )
 
 
 def autonomy_eligibility(db_file: Path, campaign_id: int) -> dict[str, Any]:
