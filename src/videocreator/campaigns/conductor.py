@@ -9,6 +9,7 @@ from typing import Any
 
 from videocreator.ai import AIProvider
 from videocreator.ai.budget import app_timezone
+from videocreator.campaigns.cross_promo import due_cross_promotions
 from videocreator.campaigns.crud import TERMINAL_CONTENT_STAGES
 from videocreator.campaigns.router import choose_promo_offer, eligible_promotion_offers
 from videocreator.campaigns.series import due_series, render_episode_title
@@ -184,6 +185,7 @@ def _run_conductor_tick_locked(
     stats = {
         "created": 0,
         "series": 0,
+        "cross_promo": 0,
         "advanced": 0,
         "variants_resolved": 0,
         "failed": 0,
@@ -659,6 +661,69 @@ def _run_conductor_tick_locked(
                 growth_today += 1
                 stats["created"] += 1
                 stats["series"] += 1
+
+            for cp in due_cross_promotions(paths.db_file, ws_id, now_dt=now_utc):
+                if total_today >= daily_target:
+                    break
+                cp_id = int(cp["id"])
+                cp_payload = {
+                    "id": cp_id,
+                    "target_workspace_id": int(cp["target_workspace_id"]),
+                    "target_name": str(cp.get("target_workspace_name") or ""),
+                    "target_niche": str(cp.get("target_niche") or "general"),
+                }
+                try:
+                    created_sids = make_suggestions(
+                        paths,
+                        writer_provider=writer_provider,
+                        max_suggestions=1,
+                        workspace_id=ws_id,
+                        content_kind="growth",
+                        offer_id=None,
+                        cross_promo=cp_payload,
+                        enforce_daily_cap=False,
+                        notify=False,
+                        auto_produce=False,
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "Conductor failed to generate cross-promo #%d item for campaign #%d: %s",
+                        cp_id,
+                        cid,
+                        exc,
+                    )
+                    continue
+
+                if not created_sids:
+                    stats["no_candidates"] += 1
+                    continue
+
+                sid = int(created_sids[0])
+                sug_meta = query_one(
+                    paths.db_file,
+                    "SELECT format_id FROM suggestions WHERE id = ?",
+                    (sid,),
+                )
+                fmt_id = (
+                    int(sug_meta["format_id"])
+                    if sug_meta and sug_meta.get("format_id") is not None
+                    else None
+                )
+                with get_conn(paths.db_file) as conn:
+                    conn.execute(
+                        """
+                        INSERT INTO content_items (
+                            campaign_id, workspace_id, kind, stage,
+                            suggestion_id, format_id, angle, cross_promotion_id, created_at, updated_at
+                        )
+                        VALUES (?, ?, 'growth', 'idea', ?, ?, '', ?, ?, ?)
+                        """,
+                        (cid, ws_id, sid, fmt_id, cp_id, now_iso, now_iso),
+                    )
+                total_today += 1
+                growth_today += 1
+                stats["created"] += 1
+                stats["cross_promo"] += 1
 
         if total_today >= daily_target:
             continue

@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
-import { Eye, EyeOff, Plus, Trash2 } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { Eye, EyeOff, Plus, Save, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiFetch } from "@/lib/api";
 import type { ChannelAccount, SocialPlatform } from "@/app/approval/types";
@@ -32,6 +32,44 @@ export function ChannelsAndOAuthPanel({
   const [showToken, setShowToken] = useState(false);
   const [accMode, setAccMode] = useState("inherit");
   const [deleteTarget, setDeleteTarget] = useState<ChannelAccount | null>(null);
+  const [profileUrls, setProfileUrls] = useState<Record<number, string>>({});
+  const [dirtyProfileIds, setDirtyProfileIds] = useState<Record<number, boolean>>({});
+  const [savingProfileId, setSavingProfileId] = useState<number | null>(null);
+
+  useEffect(() => {
+    setProfileUrls((prev) => {
+      const next: Record<number, string> = { ...prev };
+      for (const a of accounts) {
+        if (!dirtyProfileIds[a.id]) {
+          next[a.id] = a.profile_url || "";
+        }
+      }
+      return next;
+    });
+  }, [accounts, dirtyProfileIds]);
+
+  const saveProfileUrl = async (account: ChannelAccount) => {
+    onError("");
+    setSavingProfileId(account.id);
+    try {
+      await apiFetch(`/api/v1/accounts/${account.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          profile_url: (profileUrls[account.id] ?? "").trim(),
+        }),
+      });
+      setDirtyProfileIds((prev) => ({ ...prev, [account.id]: false }));
+      toast.success(`Đã lưu link hồ sơ cho kênh "${account.name}".`);
+      await onReload();
+    } catch (e2) {
+      const msg =
+        e2 instanceof Error ? e2.message : "Không thể cập nhật link hồ sơ kênh";
+      onError(msg);
+      toast.error(msg);
+    } finally {
+      setSavingProfileId(null);
+    }
+  };
 
   const addAccount = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -211,35 +249,59 @@ export function ChannelsAndOAuthPanel({
               description="Thêm kênh ở khung bên trái hoặc đăng nhập OAuth để lên lịch đăng tự động."
             />
           ) : (
-            <div className="space-y-2 max-h-72 overflow-y-auto">
+            <div className="space-y-2 max-h-80 overflow-y-auto">
               {accounts.map((a) => (
                 <div
                   key={a.id}
-                  className="flex items-center justify-between gap-2 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-2.5"
+                  className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-2.5 space-y-2"
                 >
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <Badge tone="sky" className="uppercase text-[11px] px-2 py-0">
-                        {a.platform}
-                      </Badge>
-                      <strong className="text-[13.5px] text-[var(--text-primary)]">
-                        {a.name}
-                      </strong>
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <Badge tone="sky" className="uppercase text-[11px] px-2 py-0">
+                          {a.platform}
+                        </Badge>
+                        <strong className="text-[13.5px] text-[var(--text-primary)]">
+                          {a.name}
+                        </strong>
+                      </div>
+                      <div className="mt-0.5 text-[12px] text-[var(--text-muted)]">
+                        Chế độ: {a.approval_mode} • Khóa truy cập:{" "}
+                        {a.has_token ? "Đã mã hóa" : "Chưa đặt"}
+                      </div>
                     </div>
-                    <div className="mt-0.5 text-[12px] text-[var(--text-muted)]">
-                      Chế độ: {a.approval_mode} • Khóa truy cập:{" "}
-                      {a.has_token ? "Đã mã hóa" : "Chưa đặt"}
-                    </div>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label={`Xóa kênh ${a.name}`}
+                      onClick={() => setDeleteTarget(a)}
+                    >
+                      <Trash2 className="w-4 h-4 text-rose-400" />
+                    </Button>
                   </div>
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    aria-label={`Xóa kênh ${a.name}`}
-                    onClick={() => setDeleteTarget(a)}
-                  >
-                    <Trash2 className="w-4 h-4 text-rose-400" />
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <TextInput
+                      aria-label={`Link hồ sơ kênh ${a.name}`}
+                      value={profileUrls[a.id] ?? a.profile_url ?? ""}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setDirtyProfileIds((prev) => ({ ...prev, [a.id]: true }));
+                        setProfileUrls((prev) => ({ ...prev, [a.id]: val }));
+                      }}
+                      placeholder="Link hồ sơ kênh (https://...)"
+                      className="text-[12px] h-8"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      disabled={savingProfileId === a.id}
+                      onClick={() => void saveProfileUrl(a)}
+                    >
+                      <Save className="w-3.5 h-3.5" /> Lưu
+                    </Button>
+                  </div>
                 </div>
               ))}
             </div>

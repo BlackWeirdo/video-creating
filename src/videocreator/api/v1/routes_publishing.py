@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from videocreator.api.v1.deps import resolve_workspace_id, serialize_v1_video
 from videocreator.approvals import approve, bulk_approve, post_now, reject
 from videocreator.db import get_conn, query_all, query_one, record_audit
+from videocreator.offers import is_http_url
 from videocreator.paths import AppPaths
 from videocreator.posting.accounts import ACCOUNT_APPROVAL_MODES, upsert_account
 from videocreator.posting.oauth import build_authorize_url
@@ -63,6 +64,7 @@ class AccountPatchBody(BaseModel):
     approval_mode: str | None = None
     autopilot_min_score: float | None = Field(default=None, ge=0.0, le=10.0)
     channel_group: str | None = None
+    profile_url: str | None = None
 
 
 class OAuthAuthorizeBody(BaseModel):
@@ -239,6 +241,7 @@ def _serialize_account(row: dict[str, Any], secrets: SecretsStore) -> dict[str, 
             else 8.0
         ),
         "channel_group": str(row.get("channel_group") or ""),
+        "profile_url": str(row.get("profile_url") or ""),
         "created_at": str(row.get("created_at") or ""),
     }
 
@@ -324,6 +327,16 @@ def api_v1_patch_account(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         next_slots = json.dumps(normalized) if normalized else None
 
+    next_profile_url = str(row.get("profile_url") or "")
+    if body.profile_url is not None:
+        clean_url = body.profile_url.strip()
+        if clean_url and not is_http_url(clean_url):
+            raise HTTPException(
+                status_code=400,
+                detail="Link hồ sơ kênh (profile_url) phải là URL http:// hoặc https:// hợp lệ.",
+            )
+        next_profile_url = clean_url
+
     with get_conn(paths.db_file) as conn:
         conn.execute(
             """
@@ -333,7 +346,8 @@ def api_v1_patch_account(
                 slots_json = ?,
                 approval_mode = ?,
                 autopilot_min_score = ?,
-                channel_group = ?
+                channel_group = ?,
+                profile_url = ?
             WHERE id = ?
             """,
             (
@@ -347,6 +361,7 @@ def api_v1_patch_account(
                 body.channel_group.strip()
                 if body.channel_group is not None
                 else (row.get("channel_group") or ""),
+                next_profile_url,
                 account_id,
             ),
         )

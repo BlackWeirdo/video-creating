@@ -94,6 +94,7 @@ export interface ContentItemRecord {
 export interface ConductorTickResult {
   created: number;
   series?: number;
+  cross_promo?: number;
   advanced: number;
   variants_resolved?: number;
   failed: number;

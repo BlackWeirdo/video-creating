@@ -10,6 +10,7 @@ from videocreator.api.v1.routes_broll_v1 import router as broll_v1_router
 from videocreator.api.v1.routes_campaigns_v1 import router as campaigns_v1_router
 from videocreator.api.v1.routes_characters_v1 import router as characters_v1_router
 from videocreator.api.v1.routes_conversions_v1 import router as conversions_v1_router
+from videocreator.api.v1.routes_cross_promo_v1 import router as cross_promo_v1_router
 from videocreator.api.v1.routes_editor_v1 import router as editor_v1_router
 from videocreator.api.v1.routes_jobs import router as jobs_router
 from videocreator.api.v1.routes_localize_v1 import router as localize_v1_router
@@ -68,4 +69,5 @@ v1_router.include_router(conversions_v1_router)
 v1_router.include_router(network_v1_router)
 v1_router.include_router(series_v1_router)
 v1_router.include_router(promotions_v1_router)
+v1_router.include_router(cross_promo_v1_router)
 v1_router.include_router(offer_scout_v1_router)

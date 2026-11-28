@@ -51,6 +51,7 @@ export interface ChannelAccount {
   slots: string[];
   enabled: boolean;
   has_token: boolean;
+  profile_url?: string;
 }
 
 export interface PostItem {

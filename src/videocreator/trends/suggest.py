@@ -285,6 +285,7 @@ def make_suggestions(
     preferred_format_id: int | None = None,
     preferred_angle: str | None = None,
     series: dict[str, Any] | None = None,
+    cross_promo: dict[str, Any] | None = None,
     enforce_daily_cap: bool = True,
     notify: bool = True,
     auto_produce: bool = True,
@@ -435,6 +436,18 @@ def make_suggestions(
             "hãy giữ khung mở đầu nhận diện quen thuộc của series.\n"
         )
 
+    cross_promo_note = ""
+    if isinstance(cross_promo, dict) and cross_promo.get("target_workspace_id") is not None:
+        cp_name = str(cross_promo.get("target_name") or "").strip()
+        cp_niche = str(cross_promo.get("target_niche") or "").strip()
+        niche_part = (
+            f" (ngách {cp_niche})" if cp_niche and cp_niche.lower() != "general" else ""
+        )
+        cross_promo_note = (
+            f"- Đây là video quảng bá chéo (giữ đúng giọng kênh hiện tại): cảnh cuối hãy nhắc khán giả theo dõi kênh "
+            f'"{cp_name}"{niche_part}.\n'
+        )
+
     shot_block = (
         f"\nTÓM TẮT KHO SHOT HIỆN CÓ:\n{json.dumps(lib_summary, ensure_ascii=False)}"
     )
@@ -444,6 +457,7 @@ def make_suggestions(
         f"Dựa trên danh sách phân tích xu hướng bên dưới và KHO SHOT HIỆN CÓ, hãy đề xuất tối đa {max_suggestions} ý tưởng video bám sát cấu trúc xu hướng nhất.\n"
         f"{pref_format_note}"
         f"{series_note}"
+        f"{cross_promo_note}"
         "- Hãy lập danh sách `beats` theo từng nhịp của xu hướng (`role`, `duration_s`, `visual_source`, `description`, `shot_id`, `product_visible`).\n"
         "  + Dùng `visual_source='footage'` kèm `shot_id` có thật trong `KHO SHOT HIỆN CÓ` khi kho có cảnh phù hợp; dùng `product_motion`, `ai_broll`, `presenter` hoặc `text_card` (với `shot_id=null`) cho các nhịp cần sinh mới.\n"
         "- Đồng thời điền `recommended_shot_ids` và `beat_shot_map` cho các shot có sẵn.\n"
@@ -523,6 +537,12 @@ def make_suggestions(
                     "id": int(series["id"]),
                     "number": int(series.get("number") or 1),
                     "title": str(series.get("title") or ""),
+                }
+            if isinstance(cross_promo, dict) and cross_promo.get("target_workspace_id") is not None:
+                formula_payload["cross_promo"] = {
+                    "id": int(cross_promo["id"]) if cross_promo.get("id") is not None else None,
+                    "target_workspace_id": int(cross_promo["target_workspace_id"]),
+                    "target_name": str(cross_promo.get("target_name") or ""),
                 }
             if beat_map:
                 formula_payload["beat_shot_map"] = beat_map

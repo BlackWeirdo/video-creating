@@ -2866,6 +2866,30 @@
   {
     "kind": "http",
     "methods": [
+      "GET"
+    ],
+    "path": "/api/v1/cross-promotions",
+    "module": "videocreator.api.v1.routes_cross_promo_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/cross-promotions",
+    "module": "videocreator.api.v1.routes_cross_promo_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "PATCH"
+    ],
+    "path": "/api/v1/cross-promotions/{cross_promo_id}",
+    "module": "videocreator.api.v1.routes_cross_promo_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
       "POST"
     ],
     "path": "/api/v1/offer-candidates/preview",

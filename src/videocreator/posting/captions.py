@@ -69,6 +69,64 @@ def _extract_series_title(db_file: Path, video_row: dict[str, Any]) -> str:
     return str(series_obj.get("title") or "").strip()
 
 
+_CROSS_PROMO_PLATFORM_LABELS: dict[str, str] = {
+    "youtube": "YouTube",
+    "facebook": "Facebook",
+    "instagram": "Instagram",
+    "tiktok": "TikTok",
+    "threads": "Threads",
+}
+
+
+def _cross_promo_caption_line(
+    db_file: Path,
+    video_row: dict[str, Any],
+    platform: str,
+    *,
+    clickable_platforms: set[str],
+) -> str:
+    sid = video_row.get("suggestion_id")
+    if sid is None:
+        return ""
+    sug = query_one(db_file, "SELECT formula_json FROM suggestions WHERE id = ?", (int(sid),))
+    if not sug or not sug.get("formula_json"):
+        return ""
+    try:
+        formula = json.loads(str(sug["formula_json"]))
+    except Exception:
+        return ""
+    if not isinstance(formula, dict):
+        return ""
+    cp = formula.get("cross_promo")
+    if not isinstance(cp, dict):
+        return ""
+    tgt_ws_id = int(cp.get("target_workspace_id") or 0)
+    tgt_name = str(cp.get("target_name") or "").strip()
+    if tgt_ws_id <= 0 or not tgt_name:
+        return ""
+
+    plat = str(platform or "").strip().lower()
+    acc_row = query_one(
+        db_file,
+        """
+        SELECT profile_url
+        FROM accounts
+        WHERE workspace_id = ? AND platform = ? AND enabled = 1
+        ORDER BY CASE WHEN TRIM(COALESCE(profile_url, '')) != '' THEN 0 ELSE 1 END ASC, id ASC
+        LIMIT 1
+        """,
+        (tgt_ws_id, plat),
+    )
+    if acc_row is None:
+        return ""
+
+    profile_url = str(acc_row.get("profile_url") or "").strip()
+    if plat in clickable_platforms and profile_url:
+        return f"👉 Theo dõi {tgt_name}: {profile_url}"
+    plat_label = _CROSS_PROMO_PLATFORM_LABELS.get(plat, plat.capitalize())
+    return f"👉 Tìm kênh {tgt_name} trên {plat_label}"
+
+
 def disclosure_lines(
     paths: AppPaths,
     video_row: dict[str, Any],
@@ -202,6 +260,10 @@ def build_publish_caption(
             if sub_id:
                 link_line = f"🔗 Link ở bio — mã {sub_id}"
 
+    cross_promo_line = _cross_promo_caption_line(
+        paths.db_file, video_row, plat, clickable_platforms=clickable_platforms
+    )
+
     disc_label_lines, extra_tags = disclosure_lines(paths, video_row, plat, tags)
     if extra_tags:
         tags = [*tags, *extra_tags]
@@ -209,6 +271,8 @@ def build_publish_caption(
     tail_blocks: list[str] = []
     if link_line:
         tail_blocks.append(link_line)
+    if cross_promo_line:
+        tail_blocks.append(cross_promo_line)
     tail_blocks.extend(disc_label_lines)
     hashtags_line = " ".join(tags)
     if hashtags_line:
