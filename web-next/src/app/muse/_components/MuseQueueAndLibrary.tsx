@@ -224,7 +224,7 @@ export function MuseQueueAndLibrary({
                     )}
                     {t.shot_id && (
                       <Button asChild size="sm" variant="emerald">
-                        <Link href="/editor">
+                        <Link href={`/editor?shot=${t.shot_id}`}>
                           <Scissors className="w-3.5 h-3.5" /> Đưa vào Trình dựng
                         </Link>
                       </Button>

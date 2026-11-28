@@ -204,3 +204,15 @@ export async function proxyToBackend(
     headers: outHeaders,
   });
 }
+
+export async function proxyFreeCutPage(
+  request: Request,
+  prefix: "" | "editor" | "projects",
+  segments?: string[]
+): Promise<Response> {
+  const sub = encodeBackendSegments(segments);
+  const parts = ["/freecut"];
+  if (prefix) parts.push(prefix);
+  if (sub) parts.push(sub);
+  return proxyToBackend(request, parts.join("/"));
+}

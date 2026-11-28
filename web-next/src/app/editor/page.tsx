@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ExternalLink, Film, Play, Plus, Scissors, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -42,7 +42,7 @@ interface EditorProject {
 }
 
 export default function EditorPage() {
-  const { activeWorkspaceId } = useWorkspace();
+  const { activeWorkspaceId, loading: workspaceLoading } = useWorkspace();
   const [selectedJob, setSelectedJob] = useState<string>("");
   const [clips, setClips] = useState<TimelineClip[]>([]);
   const [subText, setSubText] = useState("Tiêu đề bản dựng đa kênh");
@@ -50,11 +50,27 @@ export default function EditorPage() {
   const [activeJobId, setActiveJobId] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [msg, setMsg] = useState("");
+  const prevWorkspaceIdRef = useRef<number | null>(null);
 
   useEffect(() => {
-    setSelectedJob("");
-    setClips([]);
-  }, [activeWorkspaceId]);
+    const raw = new URLSearchParams(window.location.search).get("shot")?.trim();
+    if (raw && /^\d+$/.test(raw) && Number(raw) > 0) {
+      setSelectedJob(`shot-${Number(raw)}`);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (workspaceLoading) return;
+    if (prevWorkspaceIdRef.current === null) {
+      prevWorkspaceIdRef.current = activeWorkspaceId;
+      return;
+    }
+    if (prevWorkspaceIdRef.current !== activeWorkspaceId) {
+      prevWorkspaceIdRef.current = activeWorkspaceId;
+      setSelectedJob("");
+      setClips([]);
+    }
+  }, [activeWorkspaceId, workspaceLoading]);
 
   const { data, error: err, setError: setErr, reload: load } = useApiQuery<{
     videos: MediaClip[];
@@ -159,8 +175,8 @@ export default function EditorPage() {
   };
 
   const freecutUrl = selectedJob
-    ? `/freecut/?job=${encodeURIComponent(selectedJob)}`
-    : "/freecut/";
+    ? `/projects?icast=${encodeURIComponent(selectedJob)}`
+    : "/projects";
 
   return (
     <div className="max-w-6xl mx-auto space-y-5">
@@ -222,6 +238,11 @@ export default function EditorPage() {
                 className="w-64 min-h-[34px] py-1"
               >
                 <option value="">-- Bàn dựng trống --</option>
+                {selectedJob.startsWith("shot-") && (
+                  <option value={selectedJob}>
+                    Shot #{selectedJob.slice(5)} (từ Muse)
+                  </option>
+                )}
                 {videos.map((v) => (
                   <option key={v.id} value={String(v.id)}>
                     Video #{v.id} ({v.duration_s ? `${v.duration_s}s` : "—"})
