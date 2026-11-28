@@ -1,0 +1,58 @@
+diff --git a/src/lib/museService.ts b/src/lib/museService.ts
+index fe525cc..98332f9 100644
+--- a/src/lib/museService.ts
++++ b/src/lib/museService.ts
+@@ -431,10 +431,6 @@ export interface LoginCaptureJob {
+ const loginJobs = new Map<string, LoginCaptureJob>();
+ const LOGIN_CAPTURE_TIMEOUT_MS = 5 * 60 * 1000;
+ const LOGIN_URL = 'https://muse.ai/';
+-/** Separate profile from USER_DATA_DIR — the session-verify browser may
+- * still be open with that profile and Chrome refuses to launch twice on
+- * the same userDataDir. */
+-const LOGIN_USER_DATA_DIR = path.join(os.tmpdir(), 'muse-login-profile');
+ 
+ export function getLoginCaptureJob(id: string): LoginCaptureJob | null {
+   return loginJobs.get(id) ?? null;
+@@ -488,17 +484,26 @@ export async function startLoginCapture(browserType: string = 'chrome', targetSe
+   return job;
+ }
+ 
++function removeLoginProfile(dir: string): void {
++  try {
++    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
++  } catch { /* Chrome may still hold a file lock — the OS temp cleaner gets it */ }
++}
++
+ async function runLoginCapture(
+   job: LoginCaptureJob,
+   browserInfo: BrowserExecutableInfo,
+ ): Promise<void> {
++  // Fresh empty profile per job — a reused profile still holds the last
++  // account's hatch_sess, so the first poll "captures" it and closes Chrome.
++  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'muse-login-'));
+   let browser: import('puppeteer-core').Browser | null = null;
+   try {
+     browser = await launchWithProfileRetry({
+       executablePath: browserInfo.path,
+       headless: false,
+       defaultViewport: null,
+-      userDataDir: LOGIN_USER_DATA_DIR,
++      userDataDir,
+       args: [
+         '--start-maximized',
+         '--no-sandbox',
+@@ -511,6 +516,7 @@ async function runLoginCapture(
+   } catch (err: any) {
+     job.status = 'error';
+     job.error = 'Không mở được trình duyệt: ' + (err?.message || String(err));
++    removeLoginProfile(userDataDir);
+     return;
+   }
+ 
+@@ -579,5 +585,6 @@ async function runLoginCapture(
+     try {
+       if (browser.connected) await browser.close();
+     } catch { /* window may already be gone */ }
++    removeLoginProfile(userDataDir);
+   }
+ }
