@@ -5,6 +5,7 @@ import asyncio
 from typing import Any
 
 from videocreator.approval_queue import list_pending_approval_videos
+from videocreator.approvals import split_held_videos
 from videocreator.config import load_settings
 from videocreator.paths import AppPaths
 from videocreator.tg.access import check_two_layer_allowlist
@@ -20,6 +21,15 @@ from videocreator.tg.topics import setup_topics
 
 # Commands answered by the bot itself (they send messages or call the Telegram API); approvers only.
 APPROVER_BOT_COMMANDS = ("pending", "trends", "setup")
+
+
+def held_pending_text(n: int) -> str:
+    """Telegram notice when some pending_approval videos are intentionally held from Telegram."""
+    return (
+        f"Có {int(n)} video đang được giữ, không gửi lên Telegram "
+        "(campaign mức tự động 3 hoặc nhóm biến thể chưa chọn xong). "
+        "Xem ở trang Duyệt video trên web."
+    )
 
 
 def sender_identity(chat: Any, user: Any) -> tuple[int | None, int | None, str]:
@@ -90,8 +100,16 @@ class BotUpdateHandlers:
             pending = await asyncio.to_thread(list_pending_approval_videos, self.paths.db_file)
             if not pending:
                 await message.reply_text("Hiện không có video nào đang chờ duyệt.")
-            for video in pending:
-                await notify_pending_async(self.paths, int(video["id"]))
+                return True
+            sendable_ids, held_ids = await asyncio.to_thread(
+                split_held_videos,
+                self.paths.db_file,
+                [int(v["id"]) for v in pending],
+            )
+            for vid in sendable_ids:
+                await notify_pending_async(self.paths, vid)
+            if held_ids:
+                await message.reply_text(held_pending_text(len(held_ids)))
             return True
         if cmd_name == "trends":
             sent = await send_open_suggestions_async(

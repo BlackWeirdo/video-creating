@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 
+from videocreator.approvals import split_held_videos
 from videocreator.config import load_settings
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.paths import AppPaths
@@ -80,11 +81,14 @@ def flush_deferred_notifications(paths: AppPaths) -> int:
             """
             SELECT id FROM videos
             WHERE status = 'pending_approval' AND tg_message_id IS NULL AND output_path IS NOT NULL
-            ORDER BY id ASC LIMIT 10
+            ORDER BY id ASC
             """,
         )
-        for r in rows:
-            if await notify_pending_async(paths, int(r["id"])):
+        sendable_ids, _ = split_held_videos(
+            paths.db_file, [int(r["id"]) for r in rows]
+        )
+        for vid in sendable_ids[:10]:
+            if await notify_pending_async(paths, vid):
                 count += 1
         return count + await send_open_suggestions_async(paths)
 

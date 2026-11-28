@@ -459,6 +459,21 @@ def approval_notify_hold_reason(db_file: Path, video_id: int) -> str | None:
     return None
 
 
+def split_held_videos(
+    db_file: Path, video_ids: list[int]
+) -> tuple[list[int], list[int]]:
+    """Splits `video_ids` into `(sendable, held)` via `approval_notify_hold_reason`, preserving order."""
+    sendable: list[int] = []
+    held: list[int] = []
+    for raw_id in video_ids:
+        vid = int(raw_id)
+        if approval_notify_hold_reason(db_file, vid) is not None:
+            held.append(vid)
+        else:
+            sendable.append(vid)
+    return sendable, held
+
+
 def count_campaign_autopilot_today(
     db_file: Path,
     workspace_id: int,

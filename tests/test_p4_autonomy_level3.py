@@ -9,7 +9,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from videocreator.app import create_app
-from videocreator.approvals import approval_notify_hold_reason, try_autopilot_approve
+from videocreator.approvals import (
+    approval_notify_hold_reason,
+    split_held_videos,
+    try_autopilot_approve,
+)
 from videocreator.campaigns.crud import (
     autonomy_level3_eligibility,
     create_campaign,
@@ -20,6 +24,7 @@ from videocreator.channels import update_channel_profile
 from videocreator.db import get_conn, query_one
 from videocreator.posting.accounts import upsert_account
 from videocreator.posting.publish_outcomes import should_send_posted_alert
+from videocreator.tg.bot_handlers import held_pending_text
 from videocreator.workspaces import create_workspace
 
 pytestmark = pytest.mark.local
@@ -341,3 +346,56 @@ def test_level3_autopilot_quiet_mode_and_digest(tmp_path: Path) -> None:
     assert "Tự duyệt hôm nay: 1/1" in digest_text
     assert "Đã đăng hôm nay: 1" in digest_text
     assert "Không đạt cổng, chờ bạn xem: 2" in digest_text
+
+
+def test_split_held_videos_and_held_pending_text(tmp_path: Path) -> None:
+    app = create_app(data_dir=tmp_path / "data_split_held", start_worker=False)
+    paths = app.state.paths
+
+    ws_id = create_workspace(
+        paths.db_file,
+        name="Kênh Tách Held",
+        niche="Gia dụng",
+        content_policy="hybrid_remix",
+    )
+    with get_conn(paths.db_file) as conn:
+        fid = int(
+            conn.execute(
+                "INSERT INTO footage (workspace_id, sha256, path, duration_s, width, height, status) VALUES (?, 'sha_held', 'footage/h.mp4', 4.0, 360, 640, 'ready')",
+                (ws_id,),
+            ).lastrowid
+            or 0
+        )
+        shot_id = int(
+            conn.execute(
+                "INSERT INTO shots (footage_id, idx, start_s, end_s, description, has_product, quality) VALUES (?, 0, 0.0, 3.0, 'Cảnh thật', 0, 9)",
+                (fid,),
+            ).lastrowid
+            or 0
+        )
+
+    camp_l3 = create_campaign(paths.db_file, ws_id, name="Campaign L3 Held")
+    camp_l2 = create_campaign(paths.db_file, ws_id, name="Campaign L2 Sendable")
+    with get_conn(paths.db_file) as conn:
+        conn.execute("UPDATE campaigns SET autonomy_level = 3 WHERE id = ?", (camp_l3["id"],))
+        conn.execute("UPDATE campaigns SET autonomy_level = 2 WHERE id = ?", (camp_l2["id"],))
+
+    held_l3_ids = [
+        _seed_pending_video(paths.db_file, ws_id, camp_id=camp_l3["id"], shot_id=shot_id)
+        for _ in range(11)
+    ]
+    v_non_camp = _seed_pending_video(
+        paths.db_file, ws_id, camp_id=None, shot_id=shot_id
+    )
+    v_l2 = _seed_pending_video(
+        paths.db_file, ws_id, camp_id=camp_l2["id"], shot_id=shot_id
+    )
+
+    all_ids = [*held_l3_ids, v_non_camp, v_l2]
+    sendable, held = split_held_videos(paths.db_file, all_ids)
+    assert sendable == [v_non_camp, v_l2]
+    assert held == held_l3_ids
+
+    msg = held_pending_text(3)
+    assert "3 video" in msg
+
