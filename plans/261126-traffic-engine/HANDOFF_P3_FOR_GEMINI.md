@@ -57,7 +57,7 @@ Cả hai viết **trọn một lần ở Đợt A** (migration đã chạy thì 
 | B — Phân phối | A1 (sửa sau review đợt A) → WP-3.2 → WP-3.3 | Series tạo đúng 1 item/ngày theo nhịp; một promotion được phân tới đúng các kênh hợp, mỗi kênh có offer và nội dung riêng, không vượt mix và `max_items_per_channel` |
 | C — Offer & khán giả | B1 (sửa sau review đợt B) → WP-3.4 → WP-3.6 → WP-3.7 | Nhập CSV feed, top 5 đúng điểm, "Tạo offer" chạy; trang bio có CTA kèm UTM; gói đăng tay có nhãn; báo cáo `reports/platform-comment-apis.md` |
 | D — Người dẫn AI | C1 (sửa sau review đợt C) → WP-3.5 | Nhịp `presenter` của kênh có người dẫn tạo task Muse có ref nhân vật; kênh không có người dẫn giữ hành vi cũ |
-| E — Tùy chọn | WP-3.8 | Chỉ khi người dùng đồng ý (D22) |
+| E — Tùy chọn | WP-3.8 → D1 (sửa sau review đợt D) | Chỉ khi người dùng đồng ý (D22; đã đồng ý 2026-11-28). D1 là việc cuối của P3 |
 
 Mỗi WP một commit (đợt nào có UI thì UI đi cùng commit của WP đó). Scope commit gợi ý: `trends`, `network`, `campaigns`, `offers`, `tracking`, `posting`, `assets`, `ui`.
 Đợt nào sửa `web-next/` thì chạy `npm run lint`, `npm test`, `npm run build`. Mọi đợt: full suite `uv run pytest -q` (không `-x`), dán dòng tổng kết vào báo cáo.
@@ -349,6 +349,17 @@ Mỗi WP một commit (đợt nào có UI thì UI đi cùng commit của WP đó
 - Khi `api_ai_flags` bật và `disclosure_for_video(...)["uses_ai"]` đúng: YouTube đặt `status.containsSyntheticMedia = true`; Threads gửi `is_made_with_ai=true` ở bước tạo container; Facebook gửi `is_ai_generated=true` ở bước `finish`; TikTok chỉ ở `_publish_direct`, `post_info.is_aigc = true`. TikTok chế độ `inbox`: tin Telegram `needs_user_action` thêm dòng nhắc bật nhãn AI trong app TikTok.
 - Tách phần dựng payload của mỗi poster thành hàm thuần (nếu chưa có) để test được mà không gọi mạng; nếu test poster hiện có đã trỏ được base URL tới server cục bộ thì dùng server cục bộ.
 - **Test** `tests/test_p3_api_ai_flags.py`: cờ tắt → payload giống hệt hiện tại; cờ bật + video có cảnh AI → đúng tham số trên từng nền tảng; video không có cảnh AI → không có tham số.
+
+### D1 — Sửa sau review đợt D (việc cuối của P3)
+
+> C1 (`a2bef54`, `0188f79`), Đợt D (`1b5d362`) và Đợt E (`5b7bce7`, người dùng đồng ý giữ D22 ngày 2026-11-28) đạt. Full suite 427 pass, 1 skip; `npm run lint`, `npm test` (26/26), `npm run build` xanh. Làm việc dưới đây trong một commit, chạy full suite (không `-x`), rồi viết báo cáo cuối P3 theo mục 7 (các bước người dùng tự kiểm đã có ở [P3_REAL_MACHINE_CHECKLIST.md](P3_REAL_MACHINE_CHECKLIST.md); báo cáo chỉ cần trỏ tới file này).
+
+1. **Thông điệp sai cho ứng viên đã bỏ qua** (commit `fix(offers): ...`):
+   - Hiện tại: `offer_scout.py::create_offer_from_candidate` với ứng viên `ignored` báo `"Ứng viên đã bị bỏ qua; nhập lại file nếu muốn dùng lại."`. Theo D16, nhập lại giữ nguyên `status`, nên nhập lại **không** đưa ứng viên về `new`. Thông điệp này do handoff C1 viết sai.
+   - Sửa thông điệp thành `"Ứng viên đã bị bỏ qua."`. Không đổi D16, không thêm nút "khôi phục".
+   - Sửa test đang so chuỗi cũ (nếu có).
+
+**Không làm trong D1:** cho phép khôi phục ứng viên đã bỏ qua, UI sửa `tg_chat_id` của workspace.
 
 ---
 
