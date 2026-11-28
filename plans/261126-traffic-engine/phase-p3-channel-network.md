@@ -114,11 +114,12 @@ CREATE TABLE offer_candidates (
 - Scheduler `_tick_nightly_backup`: chạy `score_all_offer_candidates` mỗi đêm; API `/api/v1/offer-candidates*` (`routes_offer_scout_v1.py`) + UI khối `"Gợi ý offer hôm nay"` & nhập CSV trên `/offers`.
 - Test: `tests/test_p3_offer_scout.py`, mẫu CSV `tests/samples/offer_feed_semicolon.csv`.
 
-## WP-3.5 Người dẫn AI theo persona
+## WP-3.5 Người dẫn AI theo persona ✅
 
-- `channel_profiles.presenter_character_id` (ngoài `persona_json`, D18) trỏ tới `characters` cùng workspace.
-- Asset Resolver: `visual_source = presenter` có người dẫn → task Muse kèm ref `{"type": "character", "id": <id>}` (chưa có người dẫn → như `ai_broll`, không lip-sync ở P3).
-- Tuân thủ `validate_muse_refs_policy`: khuôn mặt người thật cần `face_consent_confirmed`.
+- `channels.py`: `presenter_character_id` lưu trên `channel_profiles.presenter_character_id` (ngoài `persona_json`, D18); kiểm tra nhân vật tồn tại và thuộc cùng `workspace_id`.
+- `pipeline/asset_resolver.py`: khi nhịp có `visual_source == "presenter"` và kênh đã chọn `presenter_character_id`, `request_assets` gắn ref `{"type": "character", "id": <id>}` cho task Muse (kèm ref sản phẩm nếu `product_visible` và `content_policy` cho phép), đi qua `validate_muse_refs_policy`; `build_beat_prompts` mô tả người dẫn nói trực tiếp vào camera theo `persona.voice`. Kênh chưa đặt người dẫn giữ hành vi cũ (P1-D14). Không đổi `lipsync_studio.py`.
+- UI tab `"Hồ sơ kênh"`: chọn `"Người dẫn (AI Presenter)"` từ danh sách nhân vật của kênh (`Không dùng` khi bỏ chọn).
+- Test: `tests/test_p3_presenter.py`.
 
 ## WP-3.6 CTA trang bio (+ báo cáo API bình luận) ✅
 
@@ -131,6 +132,10 @@ CREATE TABLE offer_candidates (
 
 - `posting/captions.py`: tách hàm public `disclosure_lines(paths, video_row, platform, existing_hashtags)` dùng chung cho `build_publish_caption` và `build_manual_bundle_zip`; gói đăng tay thêm nhãn công khai theo D21 (cắt theo `max_caption_chars` giữ nhãn, không gắn link theo dõi, giữ nguyên `format_platform_caption` và tin Telegram).
 - Test: `tests/test_p3_manual_bundle_labels.py`.
+
+## WP-3.8 Cờ nhãn AI qua API nền tảng (Tùy chọn — chỉ khi người dùng đồng ý, D22)
+
+- Bật qua `disclosure.api_ai_flags` (`false` mặc định) sau khi người dùng xác nhận trong chat dựa trên [reports/platform-ai-labels.md](reports/platform-ai-labels.md).
 
 ---
 

@@ -47,7 +47,15 @@ ALLOWED_PERSONA_KEYS: frozenset[str] = frozenset(
 PERSONA_STR_KEYS: frozenset[str] = frozenset({"voice", "audience", "visual_style"})
 PERSONA_LIST_KEYS: frozenset[str] = frozenset({"do", "dont"})
 ALLOWED_PATCH_KEYS: frozenset[str] = frozenset(
-    {"stage", "persona", "goal_mix", "stage_rules", "daily_post_cap", "bio_ctas"}
+    {
+        "stage",
+        "persona",
+        "goal_mix",
+        "stage_rules",
+        "daily_post_cap",
+        "bio_ctas",
+        "presenter_character_id",
+    }
 )
 ALLOWED_STAGE_RULE_KEYS: frozenset[str] = frozenset({"min_posts", "min_followers"})
 VALID_BIO_CTA_KINDS: tuple[str, ...] = ("zalo", "telegram", "email")
@@ -192,6 +200,7 @@ def _hydrate_profile(workspace_id: int, row: dict[str, Any] | None) -> dict[str,
             "bio_url": "",
             "bio_published_at": None,
             "bio_ctas": [],
+            "presenter_character_id": None,
             "updated_at": "",
         }
 
@@ -203,6 +212,12 @@ def _hydrate_profile(workspace_id: int, row: dict[str, Any] | None) -> dict[str,
     goal_mix = _parse_stored_goal_mix(row.get("goal_mix_json"))
     stage_rules = _parse_stored_stage_rules(row.get("stage_rules_json"))
     bio_ctas = _parse_stored_bio_ctas(row.get("bio_ctas_json"))
+    raw_pres_id = row.get("presenter_character_id")
+    presenter_character_id = (
+        int(raw_pres_id)
+        if raw_pres_id is not None and _is_strict_int(raw_pres_id) and int(raw_pres_id) > 0
+        else None
+    )
     cap_raw = row.get("daily_post_cap")
     daily_post_cap = int(cap_raw) if _is_strict_int(cap_raw) and 1 <= int(cap_raw) <= 20 else DEFAULT_DAILY_POST_CAP
     return {
@@ -217,6 +232,7 @@ def _hydrate_profile(workspace_id: int, row: dict[str, Any] | None) -> dict[str,
         "bio_url": str(row.get("bio_url") or ""),
         "bio_published_at": row.get("bio_published_at"),
         "bio_ctas": bio_ctas,
+        "presenter_character_id": presenter_character_id,
         "updated_at": str(row.get("updated_at") or ""),
     }
 
@@ -378,6 +394,25 @@ def update_channel_profile(
     if "bio_ctas" in patch and patch["bio_ctas"] is not None:
         bio_ctas = _validate_bio_ctas(patch["bio_ctas"])
 
+    presenter_character_id = current.get("presenter_character_id")
+    if "presenter_character_id" in patch:
+        raw_pcid = patch["presenter_character_id"]
+        if raw_pcid is None or raw_pcid == "":
+            presenter_character_id = None
+        else:
+            if not _is_strict_int(raw_pcid) or int(raw_pcid) <= 0:
+                raise ValueError(
+                    "presenter_character_id phải là số nguyên dương hoặc null."
+                )
+            char_row = query_one(
+                db_file,
+                "SELECT id, workspace_id FROM characters WHERE id = ?",
+                (int(raw_pcid),),
+            )
+            if char_row is None or int(char_row["workspace_id"]) != ws_id:
+                raise ValueError("Nhân vật người dẫn không thuộc kênh này.")
+            presenter_character_id = int(raw_pcid)
+
     stage_suggestion = str(current["stage_suggestion"] or "")
     if stage_suggestion and VALID_STAGES.index(stage) >= VALID_STAGES.index(stage_suggestion):
         stage_suggestion = ""
@@ -393,9 +428,9 @@ def update_channel_profile(
             """
             INSERT INTO channel_profiles (
                 workspace_id, stage, stage_suggestion, persona_json,
-                goal_mix_json, stage_rules_json, bio_ctas_json, daily_post_cap, updated_at
+                goal_mix_json, stage_rules_json, bio_ctas_json, presenter_character_id, daily_post_cap, updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(workspace_id) DO UPDATE SET
                 stage = excluded.stage,
                 stage_suggestion = excluded.stage_suggestion,
@@ -403,6 +438,7 @@ def update_channel_profile(
                 goal_mix_json = excluded.goal_mix_json,
                 stage_rules_json = excluded.stage_rules_json,
                 bio_ctas_json = excluded.bio_ctas_json,
+                presenter_character_id = excluded.presenter_character_id,
                 daily_post_cap = excluded.daily_post_cap,
                 updated_at = excluded.updated_at
             """,
@@ -414,6 +450,7 @@ def update_channel_profile(
                 goal_mix_json,
                 stage_rules_json,
                 bio_ctas_json,
+                presenter_character_id,
                 daily_post_cap,
                 now_iso,
             ),

@@ -63,7 +63,13 @@ export interface ChannelProfileData {
   bio_url?: string;
   bio_published_at?: string | null;
   bio_ctas?: BioCtaItem[];
+  presenter_character_id?: number | null;
   updated_at: string;
+}
+
+interface CharacterOption {
+  id: number;
+  name: string;
 }
 
 interface BootstrapWatchItem {
@@ -141,6 +147,7 @@ export function ChannelProfileTab({ onMessage, onError }: ChannelProfileTabProps
   const [bioUrl, setBioUrl] = useState("");
   const [bioPublishedAt, setBioPublishedAt] = useState<string | null>(null);
   const [bioCtas, setBioCtas] = useState<BioCtaItem[]>([]);
+  const [presenterCharacterId, setPresenterCharacterId] = useState("");
   const [publishingBio, setPublishingBio] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -173,7 +180,22 @@ export function ChannelProfileTab({ onMessage, onError }: ChannelProfileTabProps
     setBioUrl(p.bio_url || "");
     setBioPublishedAt(p.bio_published_at || null);
     setBioCtas(Array.isArray(p.bio_ctas) ? p.bio_ctas : []);
+    setPresenterCharacterId(
+      p.presenter_character_id ? String(p.presenter_character_id) : ""
+    );
   };
+
+  const { data: workspaceCharacters } = useApiQuery<CharacterOption[]>(
+    async (signal) => {
+      const res = await apiFetch<{ characters: CharacterOption[] }>(
+        `/api/v1/characters?workspace_id=${activeWorkspaceId}`,
+        { signal }
+      );
+      return res.characters || [];
+    },
+    [activeWorkspaceId],
+    { fallbackError: "Không thể tải danh sách nhân vật của kênh" }
+  );
 
   const { loading, reload } = useApiQuery(
     async (signal) => {
@@ -388,6 +410,9 @@ export function ChannelProfileTab({ onMessage, onError }: ChannelProfileTabProps
               label: c.label.trim(),
               url: c.url.trim(),
             })),
+            presenter_character_id: presenterCharacterId
+              ? Number(presenterCharacterId)
+              : null,
             persona: {
               voice: voice.trim(),
               audience: audience.trim(),
@@ -665,6 +690,25 @@ export function ChannelProfileTab({ onMessage, onError }: ChannelProfileTabProps
                 placeholder={"Không hứa hẹn công dụng thần tốc\nKhông mở đầu bằng câu chào dài dòng"}
               />
             </div>
+          </div>
+
+          <div className="max-w-md">
+            <FieldLabel htmlFor="ch-presenter">Người dẫn AI của kênh (tùy chọn)</FieldLabel>
+            <SelectBox
+              id="ch-presenter"
+              value={presenterCharacterId}
+              onChange={(e) => setPresenterCharacterId(e.target.value)}
+            >
+              <option value="">Không dùng</option>
+              {(workspaceCharacters || []).map((ch) => (
+                <option key={ch.id} value={String(ch.id)}>
+                  {ch.name}
+                </option>
+              ))}
+            </SelectBox>
+            <p className="text-[11.5px] text-[var(--text-muted)] mt-1">
+              Khi kịch bản có nhịp người dẫn (presenter), Muse sẽ giữ đồng bộ ngoại hình theo ảnh nhân vật này.
+            </p>
           </div>
 
           <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-3">
