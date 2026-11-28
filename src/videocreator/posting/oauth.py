@@ -27,7 +27,11 @@ TIKTOK_USER_INFO_URL = "https://open.tiktokapis.com/v2/user/info/"
 YOUTUBE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 YOUTUBE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 YOUTUBE_CHANNELS_URL = "https://www.googleapis.com/youtube/v3/channels"
-YOUTUBE_SCOPE = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly"
+YOUTUBE_SCOPE = (
+    "https://www.googleapis.com/auth/youtube.upload "
+    "https://www.googleapis.com/auth/youtube.readonly "
+    "https://www.googleapis.com/auth/youtube.force-ssl"
+)
 
 
 def build_authorize_url(
@@ -86,7 +90,7 @@ def build_authorize_url(
         params = {
             "client_id": client_id,
             "redirect_uri": redirect_uri,
-            "scope": "threads_basic,threads_content_publish",
+            "scope": "threads_basic,threads_content_publish,threads_read_replies,threads_manage_replies,threads_manage_insights",
             "response_type": "code",
             "state": state,
         }
@@ -99,7 +103,7 @@ def build_authorize_url(
         params = {
             "client_key": client_key,
             "redirect_uri": redirect_uri,
-            "scope": "user.info.basic,video.upload,video.publish",
+            "scope": "user.info.basic,user.info.stats,video.upload,video.publish",
             "response_type": "code",
             "state": state,
         }

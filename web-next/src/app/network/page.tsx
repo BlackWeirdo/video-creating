@@ -209,6 +209,13 @@ export default function NetworkHealthPage() {
         </div>
       )}
 
+      <div
+        role="note"
+        className="rounded-[11px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-2.5 text-[12.5px] text-[var(--text-secondary)]"
+      >
+        Tài khoản nối trước bản này cần nối lại để đọc follower TikTok/Threads và bình luận.
+      </div>
+
       {loading && !data ? (
         <Card className="py-12 flex items-center justify-center gap-2 text-[13.5px] text-[var(--text-muted)]">
           <Loader2 className="w-4 h-4 animate-spin" /> Đang tải dữ liệu mạng lưới kênh...

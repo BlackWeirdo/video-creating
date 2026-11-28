@@ -107,7 +107,9 @@ def test_oauth_authorize_url_csrf_state_and_code_exchange(tmp_path: Path) -> Non
     qs_th = parse_qs(parsed_th.query)
     assert parsed_th.netloc == "threads.net"
     assert qs_th["client_id"] == ["th_app_123456"]
-    assert qs_th["scope"] == ["threads_basic,threads_content_publish"]
+    assert qs_th["scope"] == [
+        "threads_basic,threads_content_publish,threads_read_replies,threads_manage_replies,threads_manage_insights"
+    ]
     assert qs_th["state"] == [th_state]
 
     # 2. Wrong state is rejected
@@ -115,13 +117,24 @@ def test_oauth_authorize_url_csrf_state_and_code_exchange(tmp_path: Path) -> Non
         consume_oauth_state(paths.db_file, "wrong_csrf_state", expected_platform="threads", now_dt=t0)
 
     # 3. Expired state (> 10 minutes) is rejected
-    _, exp_state = build_authorize_url(
+    tt_url, exp_state = build_authorize_url(
         paths,
         "tiktok",
         redirect_uri="http://127.0.0.1:8765/oauth/tiktok/callback",
         now_dt=t0,
         secrets_store=secrets,
     )
+    qs_tt = parse_qs(urlparse(tt_url).query)
+    assert qs_tt["scope"] == ["user.info.basic,user.info.stats,video.upload,video.publish"]
+    secrets.set("GOOGLE_CLIENT_ID", "yt_client_test")
+    yt_url, _ = build_authorize_url(
+        paths,
+        "youtube",
+        redirect_uri="http://127.0.0.1:8765/oauth/youtube/callback",
+        now_dt=t0,
+        secrets_store=secrets,
+    )
+    assert "https://www.googleapis.com/auth/youtube.force-ssl" in parse_qs(urlparse(yt_url).query)["scope"][0]
     with pytest.raises(ValueError, match="hết hạn"):
         consume_oauth_state(
             paths.db_file,

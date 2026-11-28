@@ -451,3 +451,81 @@ def test_send_network_alerts_quiet_hours_falsy_result_retries_until_sent(
         )
         == 0
     )
+
+
+def test_tiktok_and_threads_follower_parsers_and_fetch(tmp_path: Path) -> None:
+    import httpx
+
+    from videocreator.network.followers import (
+        FOLLOWER_SUPPORTED_PLATFORMS,
+        parse_threads_follower_count,
+        parse_tiktok_follower_count,
+    )
+
+    assert {"tiktok", "threads"}.issubset(FOLLOWER_SUPPORTED_PLATFORMS)
+
+    # Pure TikTok parser
+    assert parse_tiktok_follower_count(
+        {"data": {"user": {"follower_count": 4250}}, "error": {"code": "ok"}}
+    ) == 4250
+    assert parse_tiktok_follower_count({"data": {"user": {}}, "error": {"code": "ok"}}) is None
+    assert parse_tiktok_follower_count({"error": {"code": "scope_not_authorized"}}) is None
+    assert parse_tiktok_follower_count("bad") is None
+
+    # Pure Threads parser
+    assert parse_threads_follower_count(
+        {"data": [{"name": "followers_count", "total_value": {"value": 1980}}]}
+    ) == 1980
+    assert parse_threads_follower_count({"data": []}) is None
+    assert parse_threads_follower_count({"error": {"message": "OAuthException"}}) is None
+    assert parse_threads_follower_count({"data": [{"name": "followers_count", "total_value": {}}]}) is None
+
+    # End-to-end fetch via in-process httpx.MockTransport (no real network)
+    app = create_app(data_dir=tmp_path / "data_tt_th", start_worker=False)
+    paths = app.state.paths
+    ws_id = create_workspace(paths.db_file, name="Kênh TT/TH")
+    acc_tt = upsert_account(
+        paths,
+        platform="tiktok",
+        external_id="tt_u1",
+        name="TT",
+        access_token="tok_tt",
+        workspace_id=ws_id,
+    )
+    acc_th = upsert_account(
+        paths,
+        platform="threads",
+        external_id="th_u1",
+        name="TH",
+        access_token="tok_th",
+        workspace_id=ws_id,
+    )
+    tt_row = query_one(paths.db_file, "SELECT * FROM accounts WHERE id = ?", (acc_tt,))
+    th_row = query_one(paths.db_file, "SELECT * FROM accounts WHERE id = ?", (acc_th,))
+    assert tt_row is not None and th_row is not None
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "open.tiktokapis.com/v2/user/info/" in url:
+            return httpx.Response(
+                200,
+                json={"data": {"user": {"follower_count": 12345}}, "error": {"code": "ok"}},
+            )
+        if "graph.threads.net/v1.0/th_u1/threads_insights" in url:
+            return httpx.Response(
+                200,
+                json={"data": [{"name": "followers_count", "total_value": {"value": 678}}]},
+            )
+        return httpx.Response(404, json={"error": "not found"})
+
+    with httpx.Client(transport=httpx.MockTransport(_handler)) as client:
+        assert fetch_follower_count(paths, tt_row, http_client=client) == 12345
+        assert fetch_follower_count(paths, th_row, http_client=client) == 678
+
+    def _err_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(403, json={"error": {"code": "access_denied"}})
+
+    with httpx.Client(transport=httpx.MockTransport(_err_handler)) as err_client:
+        assert fetch_follower_count(paths, tt_row, http_client=err_client) is None
+        assert fetch_follower_count(paths, th_row, http_client=err_client) is None
+
