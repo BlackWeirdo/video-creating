@@ -17,6 +17,7 @@ from videocreator.channels import update_channel_profile
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.offers import create_offer
 from videocreator.posting.accounts import upsert_account
+from videocreator.redo import redo_video
 from videocreator.workspaces import create_workspace
 
 pytestmark = pytest.mark.local
@@ -282,7 +283,7 @@ def test_variant_group_hold_and_winner_selection_with_autopilot(tmp_path: Path) 
     assert tick1["variants_resolved"] == 0
     assert query_one(paths.db_file, "SELECT stage, chosen_video_id FROM content_items WHERE id = ?", (iid,)) == {
         "stage": "rendering",
-        "chosen_video_id": v3 and None,
+        "chosen_video_id": None,
     }
 
     # v3 finishes with highest passing score (9.4) -> v3 chosen, v1 & v2 superseded, v3 scheduled!
@@ -427,3 +428,97 @@ def test_variant_gate_fallback_and_failed_sibling_rules(tmp_path: Path) -> None:
     assert query_one(paths.db_file, "SELECT id FROM jobs WHERE kind = 'render' AND ref_id = ?", (vd3,)) is not None
     assert query_one(paths.db_file, "SELECT status FROM videos WHERE id = ?", (vd3,))["status"] == "rendering"  # type: ignore[index]
     assert query_one(paths.db_file, "SELECT id FROM jobs WHERE kind = 'render' AND ref_id IN (?, ?)", (vd1, vd2)) is None
+
+
+def test_redo_chosen_video_follows_successor_and_midflight_hook_variants_hold(
+    tmp_path: Path,
+) -> None:
+    app = create_app(data_dir=tmp_path / "data_hv_a2", start_worker=False)
+    paths = app.state.paths
+    ws_id = create_workspace(
+        paths.db_file,
+        name="Kênh Làm Lại Biến Thể",
+        niche="Gia dụng",
+        content_policy="hybrid_remix",
+    )
+    shot_id = _seed_workspace_footage(paths, ws_id, "a2")
+    offer = create_offer(paths.db_file, ws_id, name="Bình giữ nhiệt", kind="own")
+    camp = create_campaign(
+        paths.db_file, ws_id, name="Camp A2", offer_id=offer["id"], daily_target=1
+    )
+    with get_conn(paths.db_file) as conn:
+        conn.execute(
+            "UPDATE campaigns SET autonomy_level = 2, hook_variants = 3 WHERE id = ?",
+            (camp["id"],),
+        )
+
+    t_now = datetime(2026, 11, 28, 7, 0, tzinfo=timezone.utc)
+
+    # A2-1: Chosen video stays pending_approval (did not pass gates), user clicks redo -> Conductor follows successor
+    iid_r, sid_r = _seed_idea_item(
+        paths.db_file, camp_id=camp["id"], ws_id=ws_id, kind="promo", offer_id=offer["id"]
+    )
+    with get_conn(paths.db_file) as conn:
+        conn.execute("UPDATE suggestions SET status = 'accepted' WHERE id = ?", (sid_r,))
+        conn.execute("UPDATE content_items SET stage = 'qa' WHERE id = ?", (iid_r,))
+    vr1 = _seed_variant_video(
+        paths.db_file, ws_id=ws_id, sid=sid_r, shot_id=shot_id,
+        status="pending_approval", quality_score=7.5, qc_passed=False,
+    )
+    vr2 = _seed_variant_video(
+        paths.db_file, ws_id=ws_id, sid=sid_r, shot_id=shot_id,
+        status="pending_approval", quality_score=9.1, qc_passed=False,
+    )
+    vr3 = _seed_variant_video(
+        paths.db_file, ws_id=ws_id, sid=sid_r, shot_id=shot_id,
+        status="pending_approval", quality_score=8.0, qc_passed=False,
+    )
+    tick_res = run_conductor_tick(paths, campaign_id=camp["id"], now_dt=t_now)
+    assert tick_res["variants_resolved"] == 1
+    assert query_one(paths.db_file, "SELECT chosen_video_id, stage FROM content_items WHERE id = ?", (iid_r,)) == {
+        "chosen_video_id": vr2,
+        "stage": "ready",
+    }
+
+    new_vid = redo_video(paths.db_file, vr2, by="ui")
+    assert new_vid is not None and new_vid != vr2
+
+    tick_after_redo = run_conductor_tick(paths, campaign_id=camp["id"], now_dt=t_now)
+    assert tick_after_redo["variants_resolved"] == 0
+    assert query_one(paths.db_file, "SELECT chosen_video_id, video_id, stage FROM content_items WHERE id = ?", (iid_r,)) == {
+        "chosen_video_id": new_vid,
+        "video_id": new_vid,
+        "stage": "rendering",
+    }
+
+    with get_conn(paths.db_file) as conn:
+        conn.execute(
+            "UPDATE videos SET status = 'pending_approval', qc_json = '{\"passed\": true}', quality_score = 9.3 WHERE id = ?",
+            (new_vid,),
+        )
+    tick_ready = run_conductor_tick(paths, campaign_id=camp["id"], now_dt=t_now)
+    assert tick_ready["variants_resolved"] == 0
+    assert query_one(paths.db_file, "SELECT stage FROM content_items WHERE id = ?", (iid_r,))["stage"] == "ready"  # type: ignore[index]
+    assert query_one(paths.db_file, "SELECT status FROM videos WHERE id = ?", (vr1,))["status"] == "superseded"  # type: ignore[index]
+    assert query_one(paths.db_file, "SELECT status FROM videos WHERE id = ?", (vr3,))["status"] == "superseded"  # type: ignore[index]
+
+    # A2-2: Lowering hook_variants from 3 to 1 mid-flight still holds unresolved multi-variant group
+    iid_m, sid_m = _seed_idea_item(
+        paths.db_file, camp_id=camp["id"], ws_id=ws_id, kind="promo", offer_id=offer["id"]
+    )
+    with get_conn(paths.db_file) as conn:
+        conn.execute("UPDATE suggestions SET status = 'accepted' WHERE id = ?", (sid_m,))
+        conn.execute("UPDATE content_items SET stage = 'rendering' WHERE id = ?", (iid_m,))
+    vm1 = _seed_variant_video(
+        paths.db_file, ws_id=ws_id, sid=sid_m, shot_id=shot_id,
+        status="pending_approval", quality_score=9.2,
+    )
+    _seed_variant_video(
+        paths.db_file, ws_id=ws_id, sid=sid_m, shot_id=shot_id,
+        status="rendering", quality_score=None,
+    )
+    with get_conn(paths.db_file) as conn:
+        conn.execute("UPDATE campaigns SET hook_variants = 1 WHERE id = ?", (camp["id"],))
+    assert variant_group_pending(paths.db_file, vm1) is True
+    assert try_autopilot_approve(paths, vm1, now_dt=t_now) is False
+

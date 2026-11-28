@@ -20,6 +20,7 @@ from videocreator.campaigns.crud import (
 from videocreator.campaigns.digest import build_workspace_campaign_digest, send_campaign_digest
 from videocreator.campaigns.results import campaign_results
 from videocreator.campaigns.variants import (
+    follow_chosen_video,
     resolve_variant_group,
     variant_group,
     variant_group_pending,
@@ -37,6 +38,7 @@ __all__ = [
     "create_campaign",
     "derive_stage",
     "end_campaign",
+    "follow_chosen_video",
     "get_campaign",
     "has_active_campaign",
     "list_campaign_items",

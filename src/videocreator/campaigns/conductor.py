@@ -14,6 +14,7 @@ from videocreator.campaigns.router import choose_promo_offer, eligible_promotion
 from videocreator.campaigns.series import due_series, render_episode_title
 from videocreator.campaigns.variants import (
     VARIANT_IN_FLIGHT_STATUSES,
+    follow_chosen_video,
     resolve_variant_group,
     variant_group,
 )
@@ -223,11 +224,7 @@ def _run_conductor_tick_locked(
 
         video_row: dict[str, Any] | None = None
         if chosen_vid is not None:
-            video_row = query_one(
-                paths.db_file,
-                "SELECT id, status, error FROM videos WHERE id = ? AND status != 'superseded'",
-                (chosen_vid,),
-            )
+            video_row = follow_chosen_video(paths.db_file, chosen_vid)
         elif sid is not None:
             group = variant_group(paths.db_file, sid)
             if len(group) > 1:
@@ -286,6 +283,14 @@ def _run_conductor_tick_locked(
 
         observed_vid = int(video_row["id"]) if video_row is not None else cur_vid
         video_status = str(video_row["status"]) if video_row is not None else None
+        chosen_changed = (
+            chosen_vid is not None
+            and video_row is not None
+            and int(video_row["id"]) != chosen_vid
+        )
+        next_chosen_vid = (
+            int(video_row["id"]) if chosen_changed and video_row is not None else chosen_vid
+        )
 
         # Handle `video.status == 'failed'` retry policy per D12 (1h / 6h / 24h, max 3 retries -> 4th failure marks item failed)
         if video_row is not None and video_status == "failed":
@@ -301,11 +306,11 @@ def _run_conductor_tick_locked(
                 (vid_id,),
             )
             if active_render is not None:
-                if cur_stage != "rendering" or cur_vid != vid_id:
+                if cur_stage != "rendering" or cur_vid != vid_id or chosen_changed:
                     with get_conn(paths.db_file) as conn:
                         conn.execute(
-                            "UPDATE content_items SET stage = 'rendering', video_id = ?, updated_at = ? WHERE id = ?",
-                            (vid_id, now_iso, iid),
+                            "UPDATE content_items SET stage = 'rendering', video_id = ?, chosen_video_id = ?, updated_at = ? WHERE id = ?",
+                            (vid_id, next_chosen_vid, now_iso, iid),
                         )
                 continue
 
@@ -315,21 +320,21 @@ def _run_conductor_tick_locked(
                     conn.execute(
                         """
                         UPDATE content_items
-                        SET stage = 'failed', video_id = ?, attempts = ?,
+                        SET stage = 'failed', video_id = ?, chosen_video_id = ?, attempts = ?,
                             next_action_at = NULL, error = ?, updated_at = ?
                         WHERE id = ?
                         """,
-                        (vid_id, cur_attempts + 1, err_msg, now_iso, iid),
+                        (vid_id, next_chosen_vid, cur_attempts + 1, err_msg, now_iso, iid),
                     )
                 stats["failed"] += 1
                 continue
 
             if not _is_due(item.get("next_action_at"), now_utc):
-                if cur_stage != "rendering" or cur_vid != vid_id:
+                if cur_stage != "rendering" or cur_vid != vid_id or chosen_changed:
                     with get_conn(paths.db_file) as conn:
                         conn.execute(
-                            "UPDATE content_items SET stage = 'rendering', video_id = ?, updated_at = ? WHERE id = ?",
-                            (vid_id, now_iso, iid),
+                            "UPDATE content_items SET stage = 'rendering', video_id = ?, chosen_video_id = ?, updated_at = ? WHERE id = ?",
+                            (vid_id, next_chosen_vid, now_iso, iid),
                         )
                 continue
 
@@ -356,11 +361,11 @@ def _run_conductor_tick_locked(
                 conn.execute(
                     """
                     UPDATE content_items
-                    SET stage = 'rendering', video_id = ?, attempts = ?,
+                    SET stage = 'rendering', video_id = ?, chosen_video_id = ?, attempts = ?,
                         next_action_at = ?, error = ?, updated_at = ?
                     WHERE id = ?
                     """,
-                    (vid_id, next_attempts, next_due, err_note, now_iso, iid),
+                    (vid_id, next_chosen_vid, next_attempts, next_due, err_note, now_iso, iid),
                 )
             stats["advanced"] += 1
             continue
@@ -417,7 +422,7 @@ def _run_conductor_tick_locked(
             attempts=cur_attempts,
         )
 
-        if next_stage != cur_stage or observed_vid != cur_vid:
+        if next_stage != cur_stage or observed_vid != cur_vid or chosen_changed:
             err_val = item.get("error")
             if next_stage == "failed":
                 if plan_job_status == "failed":
@@ -426,14 +431,24 @@ def _run_conductor_tick_locked(
                     err_val = "Tất cả cảnh sinh tự động (Muse) đều lỗi."
                 stats["failed"] += 1
             with get_conn(paths.db_file) as conn:
-                conn.execute(
-                    """
-                    UPDATE content_items
-                    SET stage = ?, video_id = ?, error = ?, updated_at = ?
-                    WHERE id = ?
-                    """,
-                    (next_stage, observed_vid, err_val, now_iso, iid),
-                )
+                if chosen_changed:
+                    conn.execute(
+                        """
+                        UPDATE content_items
+                        SET stage = ?, video_id = ?, chosen_video_id = ?, error = ?, updated_at = ?
+                        WHERE id = ?
+                        """,
+                        (next_stage, observed_vid, next_chosen_vid, err_val, now_iso, iid),
+                    )
+                else:
+                    conn.execute(
+                        """
+                        UPDATE content_items
+                        SET stage = ?, video_id = ?, error = ?, updated_at = ?
+                        WHERE id = ?
+                        """,
+                        (next_stage, observed_vid, err_val, now_iso, iid),
+                    )
 
     # ---------- 2. Push `idea` items of `active` campaigns (checking daily budgets) ----------
     idea_sql = """

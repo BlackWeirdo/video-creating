@@ -51,7 +51,7 @@ def variant_group_pending(db_file: Path, video_id: int) -> bool:
     row = query_one(
         db_file,
         """
-        SELECT v.suggestion_id, ci.chosen_video_id, c.hook_variants
+        SELECT v.suggestion_id, ci.chosen_video_id
         FROM videos v
         JOIN content_items ci
           ON (v.suggestion_id IS NOT NULL AND ci.suggestion_id = v.suggestion_id)
@@ -66,8 +66,6 @@ def variant_group_pending(db_file: Path, video_id: int) -> bool:
     )
     if row is None or row.get("suggestion_id") is None:
         return False
-    if int(row.get("hook_variants") or 1) <= 1:
-        return False
     if row.get("chosen_video_id") is not None:
         return False
     cnt_row = query_one(
@@ -76,6 +74,32 @@ def variant_group_pending(db_file: Path, video_id: int) -> bool:
         (int(row["suggestion_id"]),),
     )
     return int((cnt_row or {}).get("c") or 0) > 1
+
+
+def follow_chosen_video(db_file: Path, chosen_video_id: int) -> dict[str, Any] | None:
+    """Follows `supersedes_id` if `chosen_video_id` was redone (`superseded`), returning the active successor (A2)."""
+    cur = query_one(
+        db_file,
+        "SELECT id, status, error FROM videos WHERE id = ?",
+        (int(chosen_video_id),),
+    )
+    if cur is None:
+        return None
+    if str(cur.get("status") or "") != "superseded":
+        return cur
+    cur_id = int(cur["id"])
+    for _ in range(10):
+        nxt = query_one(
+            db_file,
+            "SELECT id, status, error FROM videos WHERE supersedes_id = ? ORDER BY id DESC LIMIT 1",
+            (cur_id,),
+        )
+        if nxt is None:
+            return None
+        if str(nxt.get("status") or "") != "superseded":
+            return nxt
+        cur_id = int(nxt["id"])
+    return None
 
 
 def _supersede_siblings(
