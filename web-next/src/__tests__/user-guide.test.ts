@@ -112,7 +112,7 @@ describe("in-app Vietnamese user guide completeness", () => {
   });
 
   it("includes all 11 SimulationBadge fallbacks, 8 CPU models, glossary, troubleshooting, and 16 Telegram commands", () => {
-    assert.equal(ALL_PAGE_GUIDES.length, 26);
+    assert.equal(ALL_PAGE_GUIDES.length, 27);
     assert.equal(FALLBACK_BADGE_GUIDES.length, 11);
     assert.equal(CPU_MODEL_GUIDES.length, 8);
     assert.ok(GLOSSARY_ITEMS.length >= 12);

@@ -19,6 +19,7 @@ from videocreator.api.v1.routes_muse_admin_v1 import router as muse_admin_v1_rou
 from videocreator.api.v1.routes_muse_storyboards_v1 import router as muse_storyboards_v1_router
 from videocreator.api.v1.routes_muse_v1 import router as muse_v1_router
 from videocreator.api.v1.routes_muse_webhook_v1 import router as muse_webhook_v1_router
+from videocreator.api.v1.routes_network_v1 import router as network_v1_router
 from videocreator.api.v1.routes_news_v1 import router as news_v1_router
 from videocreator.api.v1.routes_offers_v1 import router as offers_v1_router
 from videocreator.api.v1.routes_onboarding_v1 import router as onboarding_v1_router
@@ -61,3 +62,4 @@ v1_router.include_router(muse_webhook_v1_router)
 v1_router.include_router(offers_v1_router)
 v1_router.include_router(campaigns_v1_router)
 v1_router.include_router(conversions_v1_router)
+v1_router.include_router(network_v1_router)

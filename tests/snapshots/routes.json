@@ -2788,6 +2788,22 @@
     "methods": [
       "GET"
     ],
+    "path": "/api/v1/network",
+    "module": "videocreator.api.v1.routes_network_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/network/refresh",
+    "module": "videocreator.api.v1.routes_network_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "GET"
+    ],
     "path": "/freecut/{subpath:path}",
     "module": "videocreator.api.mounts.freecut_bridge"
   },

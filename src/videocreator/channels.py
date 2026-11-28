@@ -49,7 +49,7 @@ PERSONA_LIST_KEYS: frozenset[str] = frozenset({"do", "dont"})
 ALLOWED_PATCH_KEYS: frozenset[str] = frozenset(
     {"stage", "persona", "goal_mix", "stage_rules", "daily_post_cap"}
 )
-ALLOWED_STAGE_RULE_KEYS: frozenset[str] = frozenset({"min_posts"})
+ALLOWED_STAGE_RULE_KEYS: frozenset[str] = frozenset({"min_posts", "min_followers"})
 
 
 def _is_strict_int(val: Any) -> bool:
@@ -108,9 +108,13 @@ def _parse_stored_stage_rules(raw: Any) -> dict[str, dict[str, int]]:
     for stage in VALID_STAGES:
         entry = parsed.get(stage)
         if isinstance(entry, dict):
-            mp = entry.get("min_posts")
-            if _is_strict_int(mp) and int(mp) >= 1:
-                out[stage] = {"min_posts": int(mp)}
+            cleaned_entry: dict[str, int] = {}
+            for key in ("min_posts", "min_followers"):
+                val = entry.get(key)
+                if _is_strict_int(val) and int(val) >= 1:
+                    cleaned_entry[key] = int(val)
+            if cleaned_entry:
+                out[stage] = cleaned_entry
     return out
 
 
@@ -246,14 +250,21 @@ def _validate_stage_rules(incoming: Any) -> dict[str, dict[str, int]]:
         unknown = sorted(str(k) for k in rule_val.keys() if k not in ALLOWED_STAGE_RULE_KEYS)
         if unknown:
             raise ValueError(
-                f"Quy tắc chuyển giai đoạn '{', '.join(unknown)}' chưa được hỗ trợ ở P1 (chỉ hỗ trợ 'min_posts')."
+                f"Quy tắc chuyển giai đoạn '{', '.join(unknown)}' chưa được hỗ trợ (chỉ hỗ trợ 'min_posts', 'min_followers')."
             )
+        entry: dict[str, int] = {}
         mp = rule_val.get("min_posts")
-        if mp is None:
-            continue
-        if not _is_strict_int(mp) or int(mp) < 1:
-            raise ValueError(f"stage_rules.{st_key}.min_posts phải là số nguyên >= 1.")
-        cleaned[st_key] = {"min_posts": int(mp)}
+        if mp is not None:
+            if not _is_strict_int(mp) or int(mp) < 1:
+                raise ValueError(f"stage_rules.{st_key}.min_posts phải là số nguyên >= 1.")
+            entry["min_posts"] = int(mp)
+        mf = rule_val.get("min_followers")
+        if mf is not None:
+            if not _is_strict_int(mf) or int(mf) < 1:
+                raise ValueError(f"stage_rules.{st_key}.min_followers phải là số nguyên >= 1.")
+            entry["min_followers"] = int(mf)
+        if entry:
+            cleaned[st_key] = entry
     return cleaned
 
 
@@ -364,14 +375,38 @@ def count_workspace_posted_posts(db_file: Path, workspace_id: int) -> int:
     return int((row or {}).get("c") or 0)
 
 
+def count_workspace_followers(db_file: Path, workspace_id: int) -> int:
+    """Sums the latest non-NULL `channel_stats.followers` across active accounts in `workspace_id` (P3-D8)."""
+    row = query_one(
+        db_file,
+        """
+        SELECT SUM(latest_f) AS total
+        FROM (
+            SELECT (
+                SELECT cs.followers
+                FROM channel_stats cs
+                WHERE cs.account_id = a.id AND cs.followers IS NOT NULL
+                ORDER BY cs.day DESC
+                LIMIT 1
+            ) AS latest_f
+            FROM accounts a
+            WHERE a.workspace_id = ? AND a.enabled = 1
+        )
+        """,
+        (int(workspace_id),),
+    )
+    return int((row or {}).get("total") or 0)
+
+
 def evaluate_stage_transition(db_file: Path, workspace_id: int) -> str:
-    """Evaluates `min_posts` transition rules (D5) and updates `stage_suggestion` without changing `stage`."""
+    """Evaluates `min_posts` & `min_followers` transition rules (P1-D5, P3-D8) without changing `stage`."""
     ws_id = int(workspace_id)
     require_workspace(db_file, ws_id)
     profile = get_channel_profile(db_file, ws_id)
     cur_stage = str(profile["stage"])
     cur_idx = VALID_STAGES.index(cur_stage)
     posted_count = count_workspace_posted_posts(db_file, ws_id)
+    followers_total: int | None = None
 
     suggested = ""
     for candidate_stage in VALID_STAGES[cur_idx + 1 :]:
@@ -379,8 +414,19 @@ def evaluate_stage_transition(db_file: Path, workspace_id: int) -> str:
         if not isinstance(rule, dict):
             continue
         min_posts = rule.get("min_posts")
-        if _is_strict_int(min_posts) and int(min_posts) >= 1 and posted_count >= int(min_posts):
-            suggested = candidate_stage
+        min_followers = rule.get("min_followers")
+        has_posts_rule = _is_strict_int(min_posts) and int(min_posts) >= 1
+        has_followers_rule = _is_strict_int(min_followers) and int(min_followers) >= 1
+        if not (has_posts_rule or has_followers_rule):
+            continue
+        if has_posts_rule and posted_count < int(min_posts):
+            continue
+        if has_followers_rule:
+            if followers_total is None:
+                followers_total = count_workspace_followers(db_file, ws_id)
+            if followers_total < int(min_followers):
+                continue
+        suggested = candidate_stage
 
     if suggested != str(profile["stage_suggestion"] or ""):
         now_iso = utc_now_iso()

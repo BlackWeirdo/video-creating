@@ -53,6 +53,48 @@ export const SOURCE_AND_PRODUCE_GUIDES: PageGuide[] = [
     keywords: "tong quan dashboard trang chu lo trinh bat dau chi tieu ai",
   },
   {
+    route: "/network",
+    title: "Mạng lưới Kênh & Sức khỏe Tài sản",
+    clusterId: "produce",
+    clusterLabel: "Chiến dịch",
+    allowedPolicies: ["strict_footage", "hybrid_remix", "full_ai"],
+    purpose:
+      "Theo dõi sức khỏe toàn bộ mạng lưới kênh: follower và biến động 28 ngày, lượt xem trung vị mốc 72h, giai đoạn kênh cùng tỷ lệ Tăng trưởng / Quảng bá và các cảnh báo giảm tiếp cận.",
+    doBefore: [
+      {
+        label: "Cài đặt & Kết nối tài khoản (/settings)",
+        href: "/settings",
+        reason: "Cần ít nhất một tài khoản đăng bài đã bật để thu thập số liệu.",
+      },
+    ],
+    prerequisites: [
+      "Mạng lưới chỉ hiển thị các kênh chưa lưu trữ; số follower đọc được qua API YouTube, Facebook Page và Instagram.",
+    ],
+    steps: [
+      {
+        title: "Xem thẻ sức khỏe từng kênh và cảnh báo tụt view / follower",
+        detail:
+          "Mỗi kênh hiện giai đoạn, tỷ lệ Growth/Promo và danh sách tài khoản kèm đường xu hướng 28 ngày và trung vị lượt xem mốc 72h.",
+      },
+      {
+        title: "Bấm 'Cập nhật ngay' để lấy số liệu hôm nay",
+        detail:
+          "Hệ thống đọc lại số follower hiện có và tính lại số liệu trong ngày cho toàn bộ tài khoản đang bật.",
+        buttonLabel: "Cập nhật ngay",
+      },
+    ],
+    outputWhere:
+      "Ghi trực tiếp vào bảng channel_stats và hiển thị ngay trên trang /network; cảnh báo tự động gửi Telegram tối đa 1 lần mỗi 7 ngày.",
+    doAfter: [{ label: "Chiến dịch & Kanban", href: "/campaigns" }],
+    commonErrors: [
+      {
+        problem: "Số follower hiển thị dấu '—' trên tài khoản TikTok hoặc Threads",
+        fix: "TikTok và Threads hiện chưa đọc follower từ token đăng bài mặc định nên hệ thống ghi NULL an toàn để không gián đoạn quá trình thu thập.",
+      },
+    ],
+    keywords: "mang luoi network suc khoe kenh follower giam tiep can da kenh",
+  },
+  {
     route: "/welcome",
     title: "Hướng dẫn thiết lập ban đầu (4 bước)",
     clusterId: "setup",

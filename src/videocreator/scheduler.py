@@ -202,6 +202,23 @@ class AppScheduler:
             logger.error("Error in nightly_backup_and_cleanup tick: %s", exc)
 
         try:
+            from datetime import datetime, timedelta
+
+            from videocreator.ai.budget import app_timezone
+            from videocreator.network.health import collect_channel_stats, send_network_alerts
+            from videocreator.timeutil import local_day
+
+            tz_name = app_timezone(self.paths.db_file)
+            today_str = local_day(tz_name)
+            yesterday_str = (
+                datetime.strptime(today_str, "%Y-%m-%d").date() - timedelta(days=1)
+            ).isoformat()
+            await asyncio.to_thread(collect_channel_stats, self.paths, day=yesterday_str)
+            await asyncio.to_thread(send_network_alerts, self.paths)
+        except Exception as exc:
+            logger.error("Error in nightly channel network stats & alerts: %s", exc)
+
+        try:
             from videocreator.channels import evaluate_all_stage_transitions
 
             await asyncio.to_thread(evaluate_all_stage_transitions, self.paths)

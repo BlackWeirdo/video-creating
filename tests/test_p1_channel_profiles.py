@@ -111,12 +111,13 @@ def test_default_profile_and_validation_via_api(tmp_path: Path) -> None:
         )
         assert bad_persona.status_code == 400
 
-        # Unsupported stage rule (`min_followers`) rejected with HTTP 400 per D5
+        # Unknown stage rule key rejected with HTTP 400
         bad_rule = client.put(
             f"/api/v1/workspaces/{ws_id}/channel-profile",
-            json={"stage_rules": {"monetize": {"min_followers": 1000}}},
+            json={"stage_rules": {"monetize": {"min_revenue": 1000}}},
         )
         assert bad_rule.status_code == 400
+        assert "chỉ hỗ trợ 'min_posts', 'min_followers'" in bad_rule.json()["detail"]
 
         # Out-of-range daily_post_cap rejected with HTTP 400
         bad_cap = client.put(
