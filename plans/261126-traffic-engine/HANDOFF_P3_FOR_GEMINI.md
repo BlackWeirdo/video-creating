@@ -56,7 +56,7 @@ Cả hai viết **trọn một lần ở Đợt A** (migration đã chạy thì 
 | A — Nền mạng lưới | WP-3.0 → WP-3.1 | Hai kênh quét cùng video ra 2 hàng riêng; `/network` hiện sức khỏe kênh; cảnh báo giảm tiếp cận/follower gửi qua Telegram với số liệu SQL giả lập tụt; migration `044`, `045` chạy được trên DB mới **và** bản sao DB thật |
 | B — Phân phối | A1 (sửa sau review đợt A) → WP-3.2 → WP-3.3 | Series tạo đúng 1 item/ngày theo nhịp; một promotion được phân tới đúng các kênh hợp, mỗi kênh có offer và nội dung riêng, không vượt mix và `max_items_per_channel` |
 | C — Offer & khán giả | B1 (sửa sau review đợt B) → WP-3.4 → WP-3.6 → WP-3.7 | Nhập CSV feed, top 5 đúng điểm, "Tạo offer" chạy; trang bio có CTA kèm UTM; gói đăng tay có nhãn; báo cáo `reports/platform-comment-apis.md` |
-| D — Người dẫn AI | WP-3.5 | Nhịp `presenter` của kênh có người dẫn tạo task Muse có ref nhân vật; kênh không có người dẫn giữ hành vi cũ |
+| D — Người dẫn AI | C1 (sửa sau review đợt C) → WP-3.5 | Nhịp `presenter` của kênh có người dẫn tạo task Muse có ref nhân vật; kênh không có người dẫn giữ hành vi cũ |
 | E — Tùy chọn | WP-3.8 | Chỉ khi người dùng đồng ý (D22) |
 
 Mỗi WP một commit (đợt nào có UI thì UI đi cùng commit của WP đó). Scope commit gợi ý: `trends`, `network`, `campaigns`, `offers`, `tracking`, `posting`, `assets`, `ui`.
@@ -309,6 +309,23 @@ Mỗi WP một commit (đợt nào có UI thì UI đi cùng commit của WP đó
 ---
 
 ## Đợt D
+
+### C1 — Sửa sau review đợt C (làm trước WP-3.5)
+
+> B1 (`399be6f`, `3faf2d9`, `9612215`) và Đợt C (`2c47da7`, `652a2ae`, `6c12d77`) đạt. Full suite 422 pass, 1 skip; `npm run lint`, `npm test` (26/26), `npm run build` xanh. Làm 2 việc dưới đây, mỗi việc một commit, rồi chạy full suite (không `-x`) và dán dòng tổng kết vào báo cáo.
+
+1. **"Tạo offer" từ ứng viên tạo offer trùng** (commit `fix(offers): ...`):
+   - Hiện tại: `offer_scout.py::create_offer_from_candidate` không kiểm `offer_candidates.status`. Bấm "Tạo offer" hai lần trước khi danh sách tải lại, hoặc gọi lại `POST /api/v1/offer-candidates/{id}/create-offer` cho ứng viên đã `promoted`, sẽ tạo thêm một offer và ghi đè `offer_id`.
+   - Sửa:
+     - Ngay sau khi đọc hàng ứng viên: `status == 'promoted'` → `ValueError(f"Ứng viên đã được tạo thành Offer #{offer_id}.")`; `status == 'ignored'` → `ValueError("Ứng viên đã bị bỏ qua; nhập lại file nếu muốn dùng lại.")`. API trả `400` qua nhánh `ValueError` sẵn có.
+     - Khi ghi `status = 'promoted'`, thêm điều kiện `AND status = 'new'` vào câu `UPDATE`. Không thêm khóa hay giao dịch bao quanh lệnh tải trang.
+     - UI không cần sửa (`OfferScoutSection.tsx` đã khoá nút bằng `busyId` khi đang xử lý).
+   - Test (thêm vào `tests/test_p3_offer_scout.py`): tạo offer từ một ứng viên (đường nhập tay khi server tắt là đủ) → gọi lại cùng ứng viên → `400` với thông điệp chứa `Offer #<id>`, số hàng `offers` của workspace không đổi; ứng viên `ignored` → `400`.
+
+2. **Link tuyệt đối trong báo cáo** (commit `docs(plans): ...`):
+   - `reports/platform-comment-apis.md` có link `file:///C:/Users/...` tới `oauth.py`, `meta_auth.py`. Đổi thành đường dẫn tương đối từ thư mục báo cáo (`../../../src/videocreator/posting/oauth.py`, `.../meta_auth.py`). Không sửa nội dung khác.
+
+**Không làm trong C1:** chặn log lỗi tải trang bio khi kênh có CTA mà chưa cấu hình R2, đổi cách so khớp token (đang so chuỗi con).
 
 ### WP-3.5 Người dẫn AI theo persona
 
