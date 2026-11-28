@@ -291,7 +291,12 @@ def send_network_alerts(
     now_dt: datetime | None = None,
     sender: Callable[[str], Any] | None = None,
 ) -> int:
-    """Sends reach-drop and follower-drop alerts respecting the 7-day per-account/per-kind cooldown (D7)."""
+    """Sends reach-drop and follower-drop alerts respecting the 7-day per-account/per-kind cooldown (D7).
+
+    `send_text(..., respect_quiet_hours=True)` drops messages during quiet hours and returns `[]`,
+    so cooldown timestamps are recorded only when delivery returns a truthy result; dropped alerts
+    are retried on the next hourly tick.
+    """
     ref_utc = utc_now(now_dt)
     now_iso = ref_utc.strftime(UTC_ISO_FORMAT)
     cooldown = timedelta(days=ALERT_COOLDOWN_DAYS)
@@ -336,13 +341,12 @@ def send_network_alerts(
             if last_dt is not None and (ref_utc - last_dt) < cooldown:
                 continue
 
-            if sender is not None:
-                did_send = sender(msg) is not False
-            else:
-                msg_ids = send_text(paths, msg, respect_quiet_hours=True)
-                did_send = bool(msg_ids)
-
-            if did_send:
+            result = (
+                sender(msg)
+                if sender is not None
+                else send_text(paths, msg, respect_quiet_hours=True)
+            )
+            if bool(result):
                 set_setting(paths.db_file, setting_key, now_iso)
                 sent_count += 1
 

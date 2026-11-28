@@ -205,7 +205,7 @@ class AppScheduler:
             from datetime import datetime, timedelta
 
             from videocreator.ai.budget import app_timezone
-            from videocreator.network.health import collect_channel_stats, send_network_alerts
+            from videocreator.network.health import collect_channel_stats
             from videocreator.timeutil import local_day
 
             tz_name = app_timezone(self.paths.db_file)
@@ -214,9 +214,8 @@ class AppScheduler:
                 datetime.strptime(today_str, "%Y-%m-%d").date() - timedelta(days=1)
             ).isoformat()
             await asyncio.to_thread(collect_channel_stats, self.paths, day=yesterday_str)
-            await asyncio.to_thread(send_network_alerts, self.paths)
         except Exception as exc:
-            logger.error("Error in nightly channel network stats & alerts: %s", exc)
+            logger.error("Error in nightly channel network stats: %s", exc)
 
         try:
             from videocreator.channels import evaluate_all_stage_transitions
@@ -260,6 +259,13 @@ class AppScheduler:
             await asyncio.to_thread(expire_stale_tickets, self.paths)
         except Exception as exc:
             logger.error("Error in collect_due_metrics tick: %s", exc)
+
+        try:
+            from videocreator.network.health import send_network_alerts
+
+            await asyncio.to_thread(send_network_alerts, self.paths)
+        except Exception as exc:
+            logger.error("Error in hourly network alerts: %s", exc)
 
     async def _tick_trend_scan(self) -> None:
         try:

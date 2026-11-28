@@ -366,8 +366,69 @@ def test_min_followers_stage_transition_and_network_api_and_nightly_tick(
         assert ref_res.status_code == 200
         assert ref_res.json()["accounts"] == 2
 
-    # Direct `network_overview` + nightly scheduler tick smoke check (runs collect -> alerts -> stage transition)
+    # Direct `network_overview` + nightly scheduler tick smoke check (runs collect -> stage transition)
     ov = network_overview(paths.db_file, now_dt=now_utc)
     assert any(int(c["workspace_id"]) == ws_id for c in ov)
     sched = AppScheduler(paths)
     asyncio.run(sched._tick_nightly_backup())
+
+
+def test_send_network_alerts_quiet_hours_falsy_result_retries_until_sent(
+    tmp_path: Path,
+) -> None:
+    app = create_app(data_dir=tmp_path / "data_quiet_retry", start_worker=False)
+    paths = app.state.paths
+    ws_id = create_workspace(paths.db_file, name="Kênh Im Lặng", niche="Công nghệ")
+    acc_id = upsert_account(
+        paths,
+        platform="facebook",
+        external_id="fb_quiet_1",
+        name="Page Tech",
+        access_token="tok_q",
+        workspace_id=ws_id,
+    )
+
+    now_utc = datetime(2026, 11, 28, 3, 0, tzinfo=timezone.utc)
+    for idx in range(10):
+        _seed_posted_video_with_72h(
+            paths.db_file,
+            ws_id,
+            acc_id,
+            posted_at_dt=now_utc - timedelta(days=12 + idx),
+            views=1000,
+        )
+    for d_ago in (5, 6, 7):
+        _seed_posted_video_with_72h(
+            paths.db_file,
+            ws_id,
+            acc_id,
+            posted_at_dt=now_utc - timedelta(days=d_ago),
+            views=300,
+        )
+
+    # Dropped during quiet hours (`[]` falsy) -> returns 0 and no cooldown timestamp saved
+    assert send_network_alerts(paths, now_dt=now_utc, sender=lambda _m: []) == 0
+    cooldown_key = f"network_alert:{acc_id}:reach"
+    assert query_one(paths.db_file, "SELECT value FROM settings WHERE key = ?", (cooldown_key,)) is None
+
+    # Next tick succeeds (`[1]` truthy) -> returns 1 and persists cooldown timestamp
+    assert (
+        send_network_alerts(
+            paths,
+            now_dt=now_utc + timedelta(hours=1),
+            sender=lambda _m: [1],
+        )
+        == 1
+    )
+    saved = query_one(paths.db_file, "SELECT value FROM settings WHERE key = ?", (cooldown_key,))
+    assert saved is not None and str(saved["value"])
+
+    # Third call within 7 days respects cooldown
+    assert (
+        send_network_alerts(
+            paths,
+            now_dt=now_utc + timedelta(days=2),
+            sender=lambda _m: [2],
+        )
+        == 0
+    )
