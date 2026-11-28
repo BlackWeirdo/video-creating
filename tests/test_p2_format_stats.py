@@ -398,9 +398,11 @@ def test_refresh_format_stats_scores_72h_filter_null_metrics_idempotency_and_for
         assert api_formats[fmt_a]["stats"][0]["posts"] == 1
         assert api_formats[fmt_a]["stats"][0]["score"] == pytest.approx(30000.0)
 
-    # Verify nightly scheduler hook refreshes `format_stats` even on fresh changes
+    # Verify nightly scheduler hook refreshes `format_stats` even on fresh changes.
+    # Clear dummy tokens so `collect_channel_stats` inside the nightly tick makes zero real HTTP requests (A3).
     with get_conn(paths.db_file) as conn:
         conn.execute("DELETE FROM format_stats")
+        conn.execute("UPDATE accounts SET secret_key = '' WHERE id IN (?, ?)", (acc_id, acc_zero))
     sched = AppScheduler(paths)
     asyncio.run(sched._tick_nightly_backup())
     after_nightly = query_all(
