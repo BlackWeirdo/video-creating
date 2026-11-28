@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from videocreator.ai.budget import app_timezone
 from videocreator.app import create_app
 from videocreator.channels import (
     count_workspace_followers,
@@ -27,6 +28,7 @@ from videocreator.network import (
 from videocreator.posting.accounts import upsert_account
 from videocreator.posting.metrics import record_post_metric
 from videocreator.scheduler import AppScheduler
+from videocreator.timeutil import local_day
 from videocreator.workspaces import archive_workspace, create_workspace
 
 pytestmark = pytest.mark.local
@@ -361,10 +363,27 @@ def test_min_followers_stage_transition_and_network_api_and_nightly_tick(
             "alerts",
         }
 
+        # Clear test tokens before calling /network/refresh & nightly tick so zero real HTTP requests fire
+        with get_conn(paths.db_file) as conn:
+            conn.execute(
+                "UPDATE accounts SET secret_key = '' WHERE id IN (?, ?)",
+                (acc_1, acc_2),
+            )
+
         # POST /api/v1/network/refresh writes today's `channel_stats` rows safely (no tokens -> followers NULL)
         ref_res = client.post("/api/v1/network/refresh")
         assert ref_res.status_code == 200
         assert ref_res.json()["accounts"] == 2
+
+        today_str = local_day(app_timezone(paths.db_file))
+        for aid in (acc_1, acc_2):
+            row = query_one(
+                paths.db_file,
+                "SELECT followers FROM channel_stats WHERE account_id = ? AND day = ?",
+                (aid, today_str),
+            )
+            assert row is not None
+            assert row["followers"] is None
 
     # Direct `network_overview` + nightly scheduler tick smoke check (runs collect -> stage transition)
     ov = network_overview(paths.db_file, now_dt=now_utc)
