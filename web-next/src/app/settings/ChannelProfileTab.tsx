@@ -133,6 +133,13 @@ interface ChannelProfileTabProps {
 export function ChannelProfileTab({ onMessage, onError }: ChannelProfileTabProps) {
   const { activeWorkspaceId, activeWorkspace, refreshWorkspaces } = useWorkspace();
 
+  // WP-4.7 Channel basic info form state (sibling form, synced only when not dirty)
+  const [channelName, setChannelName] = useState("");
+  const [channelNiche, setChannelNiche] = useState("");
+  const [channelTgChatId, setChannelTgChatId] = useState("");
+  const [infoDirty, setInfoDirty] = useState(false);
+  const [savingInfo, setSavingInfo] = useState(false);
+
   const [stage, setStage] = useState<ChannelStage>("launch");
   const [stageSuggestion, setStageSuggestion] = useState<"" | ChannelStage>("");
   const [goalMix, setGoalMix] = useState<Record<ChannelStage, StageGoalMix>>(DEFAULT_GOAL_MIX);
@@ -227,6 +234,60 @@ export function ChannelProfileTab({ onMessage, onError }: ChannelProfileTabProps
   useEffect(() => {
     onMessage("");
   }, [activeWorkspaceId, onMessage]);
+
+  useEffect(() => {
+    setInfoDirty(false);
+    if (activeWorkspace && activeWorkspace.id === activeWorkspaceId) {
+      setChannelName(activeWorkspace.name || "");
+      setChannelNiche(activeWorkspace.niche || "general");
+      setChannelTgChatId(activeWorkspace.tg_chat_id || "");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeWorkspaceId]);
+
+  useEffect(() => {
+    if (infoDirty || !activeWorkspace || activeWorkspace.id !== activeWorkspaceId) {
+      return;
+    }
+    setChannelName(activeWorkspace.name || "");
+    setChannelNiche(activeWorkspace.niche || "general");
+    setChannelTgChatId(activeWorkspace.tg_chat_id || "");
+  }, [activeWorkspace, activeWorkspaceId, infoDirty]);
+
+  const handleSaveChannelInfo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    onError("");
+    onMessage("");
+    const cleanName = channelName.trim();
+    if (!cleanName) {
+      const m = "Tên kênh không được để trống.";
+      onError(m);
+      toast.error(m);
+      return;
+    }
+    setSavingInfo(true);
+    try {
+      await apiFetch(`/api/v1/workspaces/${activeWorkspaceId}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          name: cleanName,
+          niche: channelNiche.trim() || "general",
+          tg_chat_id: channelTgChatId.trim(),
+        }),
+      });
+      setInfoDirty(false);
+      await refreshWorkspaces();
+      const msg = `Đã cập nhật thông tin kênh "${cleanName}".`;
+      onMessage(msg);
+      toast.success(msg);
+    } catch (err) {
+      const m = err instanceof Error ? err.message : "Không thể cập nhật thông tin kênh";
+      onError(m);
+      toast.error(m);
+    } finally {
+      setSavingInfo(false);
+    }
+  };
 
   const handlePublishBioPage = async () => {
     onError("");
@@ -472,6 +533,69 @@ export function ChannelProfileTab({ onMessage, onError }: ChannelProfileTabProps
 
   return (
     <>
+      <form onSubmit={handleSaveChannelInfo} className="mb-4">
+        <Card className="space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <SectionHeading>
+              <Radio className="w-4 h-4 text-[var(--c-icon)]" /> Thông tin kênh
+            </SectionHeading>
+            <Button type="submit" size="sm" disabled={savingInfo}>
+              {savingInfo ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" /> Đang lưu...
+                </>
+              ) : (
+                <>
+                  <Save className="w-3.5 h-3.5" /> Lưu thông tin kênh
+                </>
+              )}
+            </Button>
+          </div>
+
+          <div className="grid md:grid-cols-3 gap-3.5">
+            <div>
+              <FieldLabel htmlFor="ch-info-name">Tên kênh *</FieldLabel>
+              <TextInput
+                id="ch-info-name"
+                value={channelName}
+                onChange={(e) => {
+                  setInfoDirty(true);
+                  setChannelName(e.target.value);
+                }}
+                placeholder="VD: Kênh Chăm Sóc Da"
+              />
+            </div>
+            <div>
+              <FieldLabel htmlFor="ch-info-niche">Ngách nội dung</FieldLabel>
+              <TextInput
+                id="ch-info-niche"
+                value={channelNiche}
+                onChange={(e) => {
+                  setInfoDirty(true);
+                  setChannelNiche(e.target.value);
+                }}
+                placeholder="VD: Gia dụng, Làm đẹp, general..."
+              />
+            </div>
+            <div>
+              <FieldLabel htmlFor="ch-info-tg-chat">Telegram Chat ID</FieldLabel>
+              <TextInput
+                id="ch-info-tg-chat"
+                value={channelTgChatId}
+                onChange={(e) => {
+                  setInfoDirty(true);
+                  setChannelTgChatId(e.target.value);
+                }}
+                placeholder="VD: -1001234567890"
+              />
+              <p className="text-[11.5px] text-[var(--text-muted)] mt-1">
+                ID nhóm chat Telegram gắn với kênh; lệnh /link trong nhóm này thêm video vào đúng kênh
+              </p>
+            </div>
+          </div>
+        </Card>
+      </form>
+
       <form onSubmit={handleSave} className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-[11px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-2.5 text-[13px]">
           <div className="flex flex-wrap items-center gap-2">

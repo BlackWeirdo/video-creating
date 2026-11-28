@@ -11,10 +11,10 @@ from videocreator.posting.base import PermanentPostError, TransientPostError
 from videocreator.secrets_store import SecretsStore
 
 
-def _get_r2_client_and_config(
+def _read_r2_config(
     paths: AppPaths,
     secrets_store: SecretsStore | None = None,
-):  # type: ignore[no-untyped-def]
+) -> tuple[str, str, str, str, str] | None:
     sec = secrets_store or SecretsStore(paths.secrets_file)
     settings = load_settings(paths.config_file)
     account_id = sec.get("R2_ACCOUNT_ID")
@@ -22,11 +22,30 @@ def _get_r2_client_and_config(
     secret_key = sec.get("R2_SECRET_ACCESS_KEY")
     bucket = settings.r2.bucket.strip()
     public_base = settings.r2.public_base.strip().rstrip("/")
-
     if not (account_id and access_key and secret_key and bucket and public_base):
+        return None
+    return account_id, access_key, secret_key, bucket, public_base
+
+
+def is_r2_configured(
+    paths: AppPaths,
+    *,
+    secrets_store: SecretsStore | None = None,
+) -> bool:
+    """Returns True when all Cloudflare R2 secrets and config settings are present."""
+    return _read_r2_config(paths, secrets_store) is not None
+
+
+def _get_r2_client_and_config(
+    paths: AppPaths,
+    secrets_store: SecretsStore | None = None,
+):  # type: ignore[no-untyped-def]
+    cfg = _read_r2_config(paths, secrets_store)
+    if cfg is None:
         raise PermanentPostError(
             "Cloudflare R2 is not fully configured (need R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, r2.bucket, r2.public_base)"
         )
+    account_id, access_key, secret_key, bucket, public_base = cfg
 
     import boto3
     from botocore.config import Config as BotoConfig

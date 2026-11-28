@@ -15,7 +15,7 @@ from videocreator.config import load_settings
 from videocreator.db import get_write_conn, query_all, query_one
 from videocreator.offers import is_http_url
 from videocreator.paths import AppPaths
-from videocreator.posting.storage_r2 import upload_public_object
+from videocreator.posting.storage_r2 import is_r2_configured, upload_public_object
 from videocreator.timeutil import utc_now, utc_now_iso
 from videocreator.workspaces import require_workspace
 
@@ -317,6 +317,9 @@ def refresh_all_bio_pages(
     now_dt: datetime | None = None,
 ) -> int:
     """Refreshes bio pages across all active workspaces that have `tracked_links` or `bio_ctas`."""
+    if uploader is None and not is_r2_configured(paths):
+        logger.info("R2 chưa cấu hình; bỏ qua làm mới trang bio")
+        return 0
     rows = query_all(
         paths.db_file,
         """
