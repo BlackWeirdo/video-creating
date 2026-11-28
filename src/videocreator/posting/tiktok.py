@@ -19,7 +19,7 @@ from videocreator.posting.base import (
 )
 from videocreator.posting.tiktok_upload import check_tiktok_response, source_info, upload_chunks
 from videocreator.secrets_store import SecretsStore
-from videocreator.tracking.disclosure import should_send_api_ai_flag
+from videocreator.tracking.disclosure import should_send_api_ad_flag, should_send_api_ai_flag
 
 TIKTOK_API_BASE = "https://open.tiktokapis.com/v2"
 MAX_POLLS = 18
@@ -39,8 +39,9 @@ def build_tiktok_direct_init_payload(
     privacy_level: str,
     video_size: int,
     is_ai_generated: bool = False,
+    ad_flag: dict[str, bool] | None = None,
 ) -> dict[str, Any]:
-    """Builds the TikTok Direct Post `/post/publish/video/init/` JSON body, adding `post_info.is_aigc` when flagged."""
+    """Builds the TikTok Direct Post `/post/publish/video/init/` JSON body, adding AI and commercial-content flags."""
     post_info: dict[str, Any] = {
         "title": caption,
         "privacy_level": privacy_level,
@@ -50,6 +51,11 @@ def build_tiktok_direct_init_payload(
     }
     if is_ai_generated:
         post_info["is_aigc"] = True
+    if ad_flag is not None:
+        if ad_flag.get("is_affiliate"):
+            post_info["brand_content_toggle"] = True
+        else:
+            post_info["brand_organic_toggle"] = True
     return {
         "post_info": post_info,
         "source_info": source_info(video_size),
@@ -108,7 +114,9 @@ class TikTokPoster:
                     video_path=video_path,
                     post_id=post_id,
                 )
-            is_ai_generated = should_send_api_ai_flag(self.paths, int(post.get("video_id") or 0))
+            vid = int(post.get("video_id") or 0)
+            is_ai_generated = should_send_api_ai_flag(self.paths, vid)
+            ad_flag = should_send_api_ad_flag(self.paths, vid)
             return self._publish_direct(
                 client,
                 token=token,
@@ -118,6 +126,7 @@ class TikTokPoster:
                 post_id=post_id,
                 existing_publish_id=existing_publish_id,
                 is_ai_generated=is_ai_generated,
+                ad_flag=ad_flag,
             )
 
     def _publish_inbox(
@@ -166,6 +175,7 @@ class TikTokPoster:
         post_id: int,
         existing_publish_id: str,
         is_ai_generated: bool = False,
+        ad_flag: dict[str, bool] | None = None,
     ) -> PostResult:
         publish_id = existing_publish_id
         if not publish_id:
@@ -201,6 +211,7 @@ class TikTokPoster:
                     privacy_level=privacy_level,
                     video_size=video_size,
                     is_ai_generated=is_ai_generated,
+                    ad_flag=ad_flag,
                 ),
             )
             check_tiktok_response(r_init)

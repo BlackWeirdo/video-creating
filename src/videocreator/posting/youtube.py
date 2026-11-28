@@ -22,11 +22,19 @@ from videocreator.posting.base import (
     empty_metrics,
 )
 from videocreator.secrets_store import SecretsStore
-from videocreator.tracking.disclosure import should_send_api_ai_flag
+from videocreator.tracking.disclosure import should_send_api_ad_flag, should_send_api_ai_flag
 
 YOUTUBE_UPLOAD_INIT_URL = (
     "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status"
 )
+YOUTUBE_UPLOAD_INIT_WITH_AD_URL = (
+    "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status,paidProductPlacementDetails"
+)
+
+
+def youtube_upload_init_url(*, is_paid_promotion: bool = False) -> str:
+    """Returns the YouTube resumable upload init URL, including `paidProductPlacementDetails` in `part` when flagged."""
+    return YOUTUBE_UPLOAD_INIT_WITH_AD_URL if is_paid_promotion else YOUTUBE_UPLOAD_INIT_URL
 YOUTUBE_VIDEOS_URL = "https://www.googleapis.com/youtube/v3/videos"
 _RANGE_RE = re.compile(r"bytes=\d+-(\d+)")
 _UPLOAD_CHUNK_BYTES = 256 * 1024
@@ -75,15 +83,16 @@ def build_youtube_upload_metadata(
     description: str,
     *,
     is_ai_generated: bool = False,
+    is_paid_promotion: bool = False,
 ) -> dict[str, Any]:
-    """Builds the YouTube Data API v3 upload init metadata payload, adding `containsSyntheticMedia` when flagged."""
+    """Builds the YouTube Data API v3 upload init metadata payload, adding AI and paid-placement flags when set."""
     status: dict[str, Any] = {
         "privacyStatus": "public",
         "selfDeclaredMadeForKids": False,
     }
     if is_ai_generated:
         status["containsSyntheticMedia"] = True
-    return {
+    payload: dict[str, Any] = {
         "snippet": {
             "title": title,
             "description": description[:5000],
@@ -91,6 +100,9 @@ def build_youtube_upload_metadata(
         },
         "status": status,
     }
+    if is_paid_promotion:
+        payload["paidProductPlacementDetails"] = {"hasPaidProductPlacement": True}
+    return payload
 
 
 class YouTubePoster:
@@ -146,10 +158,12 @@ class YouTubePoster:
         file_size = video_path.stat().st_size
         post_id = int(post.get("id") or 0)
         is_ai_generated = should_send_api_ai_flag(self.paths, video_id)
+        is_paid_promotion = should_send_api_ad_flag(self.paths, video_id) is not None
         metadata = build_youtube_upload_metadata(
             title,
             desc,
             is_ai_generated=is_ai_generated,
+            is_paid_promotion=is_paid_promotion,
         )
 
         own_client = self._http_client is None
@@ -202,7 +216,7 @@ class YouTubePoster:
 
             if not upload_url:
                 init_resp = client.post(
-                    YOUTUBE_UPLOAD_INIT_URL,
+                    youtube_upload_init_url(is_paid_promotion=is_paid_promotion),
                     headers={
                         "Authorization": f"Bearer {access_token}",
                         "Content-Type": "application/json; charset=UTF-8",

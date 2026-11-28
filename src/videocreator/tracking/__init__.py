@@ -11,6 +11,7 @@ from videocreator.tracking.conversions import (
 )
 from videocreator.tracking.disclosure import (
     disclosure_for_video,
+    should_send_api_ad_flag,
     should_send_api_ai_flag,
     video_uses_ai_visuals,
 )
@@ -32,6 +33,7 @@ __all__ = [
     "parse_day",
     "parse_number",
     "preview_csv",
+    "should_send_api_ad_flag",
     "should_send_api_ai_flag",
     "video_offer_id",
     "video_uses_ai_visuals",

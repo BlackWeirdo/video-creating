@@ -172,6 +172,7 @@ class DisclosureConfig(BaseModel):
     ai_hashtag: str = "#AIgenerated"
     text_label_platforms: list[str] = Field(default_factory=lambda: ["threads"])
     api_ai_flags: bool = False
+    api_ad_flags: bool = False
 
 
 class Settings(BaseModel):

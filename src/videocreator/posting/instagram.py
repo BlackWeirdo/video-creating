@@ -23,6 +23,28 @@ from videocreator.posting.instagram_graph import fetch_reel_insights, fetch_reel
 from videocreator.posting.meta_auth import GRAPH_BASE_URL
 from videocreator.posting.meta_published import find_recent_post, instagram_recent_media, unconfirmed_result
 from videocreator.secrets_store import SecretsStore
+from videocreator.tracking.disclosure import should_send_api_ad_flag, should_send_api_ai_flag
+
+
+def build_instagram_reel_container_data(
+    *,
+    video_url: str,
+    caption: str,
+    is_ai_generated: bool = False,
+    is_paid_partnership: bool = False,
+) -> dict[str, str]:
+    """Builds the Instagram Reels `/media` container creation form payload, adding optional AI/ad flags (D15, D16)."""
+    data: dict[str, str] = {
+        "media_type": "REELS",
+        "video_url": video_url,
+        "caption": caption,
+        "share_to_feed": "true",
+    }
+    if is_paid_partnership:
+        data["is_paid_partnership"] = "true"
+    if is_ai_generated:
+        data["is_ai_generated"] = "true"
+    return data
 
 
 class InstagramReelsPoster:
@@ -66,7 +88,18 @@ class InstagramReelsPoster:
             if initial_code in ("ERROR", "EXPIRED"):
                 container_id = ""
         if not container_id:
-            container_id = self._create_container(ig_id, token, video_url, caption, post_id=post_id)
+            video_id = int(post.get("video_id") or 0)
+            is_ai_generated = should_send_api_ai_flag(self.paths, video_id)
+            is_paid_partnership = should_send_api_ad_flag(self.paths, video_id) is not None
+            container_id = self._create_container(
+                ig_id,
+                token,
+                video_url,
+                caption,
+                post_id=post_id,
+                is_ai_generated=is_ai_generated,
+                is_paid_partnership=is_paid_partnership,
+            )
         if self._wait_until_finished(container_id, token) == "PUBLISHED":
             # An earlier attempt published it but its reply was lost: find the post, never publish twice
             try:
@@ -111,19 +144,29 @@ class InstagramReelsPoster:
         except PermanentPostError:
             return "EXPIRED"
 
-    def _create_container(self, ig_id: str, token: str, video_url: str, caption: str, *, post_id: int) -> str:
+    def _create_container(
+        self,
+        ig_id: str,
+        token: str,
+        video_url: str,
+        caption: str,
+        *,
+        post_id: int,
+        is_ai_generated: bool = False,
+        is_paid_partnership: bool = False,
+    ) -> str:
         """Creates the Reels container and saves its id on the post so a retry reuses it."""
         created = graph_request(
             "POST",
             f"{GRAPH_BASE_URL}/{ig_id}/media",
             token,
             error_label="Instagram container network error",
-            data={
-                "media_type": "REELS",
-                "video_url": video_url,
-                "caption": caption,
-                "share_to_feed": "true",
-            },
+            data=build_instagram_reel_container_data(
+                video_url=video_url,
+                caption=caption,
+                is_ai_generated=is_ai_generated,
+                is_paid_partnership=is_paid_partnership,
+            ),
             timeout=60.0,
         )
         container_id = str(created.get("id") or "").strip()

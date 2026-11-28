@@ -115,3 +115,24 @@ def should_send_api_ai_flag(
     if vid <= 0:
         return False
     return bool(disclosure_for_video(paths, {"id": vid})["uses_ai"])
+
+
+def should_send_api_ad_flag(
+    paths: AppPaths,
+    video_id: int | None,
+    *,
+    video_row: dict[str, Any] | None = None,
+) -> dict[str, bool] | None:
+    """Returns `{'is_affiliate': bool}` when `disclosure.api_ad_flags` is enabled and video is promotional; else `None` (P4-D15)."""
+    if not load_settings(paths.config_file).disclosure.api_ad_flags:
+        return None
+    if video_row is not None:
+        disc = disclosure_for_video(paths, video_row)
+    else:
+        vid = int(video_id or 0)
+        if vid <= 0:
+            return None
+        disc = disclosure_for_video(paths, {"id": vid})
+    if not disc["is_ad"]:
+        return None
+    return {"is_affiliate": bool(disc["is_affiliate"])}
