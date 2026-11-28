@@ -55,7 +55,7 @@ Cả hai viết **trọn một lần ở Đợt A** (migration đã chạy thì 
 |---|---|---|
 | A — Nền mạng lưới | WP-3.0 → WP-3.1 | Hai kênh quét cùng video ra 2 hàng riêng; `/network` hiện sức khỏe kênh; cảnh báo giảm tiếp cận/follower gửi qua Telegram với số liệu SQL giả lập tụt; migration `044`, `045` chạy được trên DB mới **và** bản sao DB thật |
 | B — Phân phối | A1 (sửa sau review đợt A) → WP-3.2 → WP-3.3 | Series tạo đúng 1 item/ngày theo nhịp; một promotion được phân tới đúng các kênh hợp, mỗi kênh có offer và nội dung riêng, không vượt mix và `max_items_per_channel` |
-| C — Offer & khán giả | WP-3.4 → WP-3.6 → WP-3.7 | Nhập CSV feed, top 5 đúng điểm, "Tạo offer" chạy; trang bio có CTA kèm UTM; gói đăng tay có nhãn; báo cáo `reports/platform-comment-apis.md` |
+| C — Offer & khán giả | B1 (sửa sau review đợt B) → WP-3.4 → WP-3.6 → WP-3.7 | Nhập CSV feed, top 5 đúng điểm, "Tạo offer" chạy; trang bio có CTA kèm UTM; gói đăng tay có nhãn; báo cáo `reports/platform-comment-apis.md` |
 | D — Người dẫn AI | WP-3.5 | Nhịp `presenter` của kênh có người dẫn tạo task Muse có ref nhân vật; kênh không có người dẫn giữ hành vi cũ |
 | E — Tùy chọn | WP-3.8 | Chỉ khi người dùng đồng ý (D22) |
 
@@ -244,6 +244,31 @@ Mỗi WP một commit (đợt nào có UI thì UI đi cùng commit của WP đó
 ---
 
 ## Đợt C
+
+### B1 — Sửa sau review đợt B (làm trước WP-3.4)
+
+> A1 (`2601ce9`, `ee6e206`) và Đợt B (`b53a072`, `6f61d5b`) đạt. Full suite 415 pass, 1 skip; `npm run lint`, `npm test` (26/26), `npm run build` xanh. Làm 3 việc dưới đây, mỗi việc một commit, rồi chạy full suite (không `-x`) và dán dòng tổng kết vào báo cáo.
+
+1. **Tạo promotion khi AI lỗi để lại hàng thừa** (commit `fix(campaigns): ...`):
+   - Hiện tại: `campaigns/router.py::create_promotion` ghi hàng `promotions` (đã commit) rồi mới gọi `assign_promotion`. AI lỗi (`RuntimeError`) → API `POST /api/v1/promotions` trả `400`; hết hạn mức (`QuotaWaitRequested`, `BudgetExceeded`) → `503`. Cả hai trường hợp promotion đã nằm trong DB, nhưng UI báo "Không thể tạo quảng bá", nên người dùng bấm tạo lại sẽ ra hai promotion giống nhau.
+   - Sửa:
+     - `create_promotion` bắt `RuntimeError`, `QuotaWaitRequested`, `BudgetExceeded` từ `assign_promotion` và vẫn trả promotion đã tạo, thêm khóa `assign_error: str` (`""` khi chấm thành công). Thông điệp: `RuntimeError` → `str(exc)`; hết hạn mức → `"AI đang tạm hết hạn mức; bấm \"Chấm lại\" sau ít phút."`. `logger.warning` kèm `promotion_id`. Lỗi kiểm dữ liệu (`ValueError`, `LookupError`) trước khi ghi giữ nguyên.
+     - API `POST /api/v1/promotions`: luôn `201` khi promotion đã được tạo (kể cả `assign_error` khác rỗng). Bỏ nhánh `503` của route này; route `POST /promotions/{id}/assign` giữ nguyên.
+     - UI `PromotionsSection.tsx`: `assign_error` khác rỗng → `toast.error("Đã tạo đợt quảng bá nhưng chưa chấm được kênh: <assign_error>")`, vẫn xoá form và `reload()`; người dùng bấm "Chấm lại" trên promotion đó.
+   - Test (thêm vào `tests/test_p3_promotions.py`): writer viết tay ném `AIError` → `POST /api/v1/promotions` trả `201`, `assign_error` khác rỗng, đúng 1 hàng `promotions`, 0 hàng `promotion_assignments`; đổi sang writer chạy được, gọi `POST /promotions/{id}/assign` → có assignment, vẫn 1 hàng `promotions`. Writer ném `QuotaWaitRequested` → `201` với thông điệp hết hạn mức.
+
+2. **Nhân bản offer lỗi giữa chừng tạo offer mồ côi** (commit `fix(campaigns): ...`):
+   - Hiện tại: `assign_promotion` gọi `_clone_offer_for_promotion` (tạo offer, rồi chép ảnh) **trước** khi upsert `promotion_assignments`. Chép ảnh ném lỗi → offer đã tạo nhưng assignment chưa có `offer_id`; lần chấm sau nhân bản thêm một bản (trái D13).
+   - Sửa:
+     - Trong `_clone_offer_for_promotion`, mỗi ảnh bọc `try/except Exception` riêng: lỗi → `logger.warning` (kèm id offer, tên file) rồi chép ảnh kế tiếp. Xoá file tạm nếu còn sau lỗi. Offer vẫn được trả về.
+     - Sau khi nhân bản xong, ghi `offer_id` vào `promotion_assignments` ngay trong vòng lặp của kênh đó như hiện tại (không đổi thứ tự khác).
+   - Test: product nguồn có 2 ảnh, một ảnh bị xoá khỏi đĩa trước khi chấm và một ảnh có đuôi không được phép (ghi thẳng `images_json` bằng SQL) → `assign_promotion` không ném lỗi; kênh đích có đúng 1 offer nhân bản với 1 ảnh hợp lệ; chấm lại → vẫn 1 offer nhân bản.
+
+3. **`due_series` dùng `ZoneInfo` trực tiếp** (commit `refactor(campaigns): ...`):
+   - `campaigns/series.py::due_series`: thay `ZoneInfo(tz_name)` bằng `zone_or_default(tz_name)` (như `count_campaign_autopilot_today`), bỏ import `ZoneInfo` nếu không còn dùng.
+   - Test: `config.toml` của data dir test có `[schedule] timezone = "Khong/Hop_Le"` → `due_series` không ném lỗi và dùng múi giờ mặc định (`local_day_start_utc_iso` đã tự lùi về mặc định).
+
+**Không làm trong B1:** dọn promotion trùng đã lỡ tạo, giao dịch bao trùm cả lệnh gọi AI, đổi ngưỡng `fit`.
 
 ### WP-3.4 Offer Scout
 
