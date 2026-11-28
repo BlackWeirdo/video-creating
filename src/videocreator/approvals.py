@@ -447,6 +447,18 @@ def campaign_autonomy_for_video(db_file: Path, video_id: int) -> int | None:
     return int(row["autonomy_level"])
 
 
+def campaign_quiet_mode(db_file: Path, video_id: int) -> bool:
+    """Returns True when `video_id` belongs to a level-3 autonomy campaign (digest-only quiet mode, P4-D1)."""
+    return campaign_autonomy_for_video(db_file, video_id) == 3
+
+
+def approval_notify_hold_reason(db_file: Path, video_id: int) -> str | None:
+    """Returns a short reason string when per-video Telegram approval notification should be held."""
+    if campaign_quiet_mode(db_file, video_id):
+        return "level3_quiet"
+    return None
+
+
 def count_campaign_autopilot_today(
     db_file: Path,
     workspace_id: int,
@@ -503,7 +515,7 @@ def try_autopilot_approve(
         return False
 
     camp_level = campaign_autonomy_for_video(paths.db_file, video_id)
-    if camp_level is not None and camp_level != 2:
+    if camp_level is not None and camp_level not in (2, 3):
         return False
 
     hard_gates = evaluate_hard_gates(paths, video_id)
@@ -541,7 +553,7 @@ def try_autopilot_approve(
         if isinstance(preflight, dict) and preflight.get(plat):
             return False
 
-    if camp_level == 2:
+    if camp_level in (2, 3):
         from videocreator.channels import get_channel_profile
 
         ws_id = int(v_row.get("workspace_id") or 1)

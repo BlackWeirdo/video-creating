@@ -40,6 +40,15 @@ export interface AutonomyEligibility {
   reason: string;
 }
 
+export interface AutonomyLevel3Eligibility {
+  eligible: boolean;
+  days_at_level2: number;
+  auto_approved: number;
+  needed_days: number;
+  needed_approved: number;
+  reason: string;
+}
+
 export interface CampaignRecord {
   id: number;
   workspace_id: number;
@@ -49,7 +58,10 @@ export interface CampaignRecord {
   status: CampaignStatus;
   daily_target: number;
   autonomy_level: number;
+  autonomy_changed_at?: string | null;
   autonomy_eligibility?: AutonomyEligibility;
+  autonomy_level3_eligibility?: AutonomyLevel3Eligibility;
+  hook_variants?: number;
   accept_promotions?: boolean;
   budgets: CampaignBudgets;
   stage_counts: Record<string, number>;

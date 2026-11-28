@@ -107,16 +107,16 @@ def test_autonomy_level_patch_eligibility_edit_audit_rejection_and_level_3_guard
     cid = camp["id"]
 
     with TestClient(app) as client:
-        # 1. Level 3 -> 400 "Mức 3 có ở bản sau."; level 0 -> 400 P2 message
+        # 1. Level 3 from level 1 -> 400; level 0 -> 400
         r_lvl3 = client.patch(f"/api/v1/campaigns/{cid}", json={"autonomy_level": 3})
         assert r_lvl3.status_code == 400
-        assert r_lvl3.json()["detail"] == "Mức 3 có ở bản sau."
+        assert r_lvl3.json()["detail"] == "Chỉ nâng lên mức 3 từ mức 2."
 
         r_lvl0 = client.patch(f"/api/v1/campaigns/{cid}", json={"autonomy_level": 0})
         assert r_lvl0.status_code == 400
         assert (
             r_lvl0.json()["detail"]
-            == "Mức tự động (autonomy_level) chỉ nhận 1 (luôn chờ duyệt) hoặc 2 (tự duyệt khi đạt chuẩn)."
+            == "Mức tự động (autonomy_level) chỉ nhận 1 (luôn chờ duyệt), 2 (tự duyệt khi đạt chuẩn) hoặc 3 (tự động hoàn toàn, chỉ nhận digest)."
         )
 
         # 2. Only 9 clean decided videos (plus 1 `superseded` ignored per D23) -> 400 with reason

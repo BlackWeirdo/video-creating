@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +14,7 @@ from videocreator.pipeline.asset_resolver import (
     MAX_GENERATED_SCENES_PER_SUGGESTION,
     summarize_asset_requests_by_suggestion,
 )
+from videocreator.timeutil import parse_iso_utc, utc_now, utc_now_iso
 from videocreator.workspaces import require_workspace
 
 VALID_CAMPAIGN_STATUSES: tuple[str, ...] = ("active", "paused", "ended")
@@ -32,6 +34,8 @@ VALID_CONTENT_STAGES: tuple[str, ...] = (
 TERMINAL_CONTENT_STAGES: tuple[str, ...] = ("posted", "failed", "dropped")
 VALID_BUDGET_KEYS: tuple[str, ...] = ("muse_tasks_per_day", "renders_per_day")
 AUTONOMY_NEEDED_CLEAN = 10
+AUTONOMY_L3_NEEDED_DAYS = 14
+AUTONOMY_L3_NEEDED_APPROVED = 10
 DECIDED_VIDEO_STATUSES: tuple[str, ...] = (
     "approved",
     "scheduled",
@@ -54,16 +58,125 @@ def _validate_daily_target(val: Any) -> int:
 
 
 def _validate_autonomy_level(val: Any) -> int:
-    # D20: P2 accepts level 1 or 2; level 3 is deferred to P3.
-    if not isinstance(val, bool) and isinstance(val, int):
-        lvl = int(val)
-        if lvl in (1, 2):
-            return lvl
-        if lvl == 3:
-            raise ValueError("Mức 3 có ở bản sau.")
+    if not isinstance(val, bool) and isinstance(val, int) and int(val) in (1, 2, 3):
+        return int(val)
     raise ValueError(
-        "Mức tự động (autonomy_level) chỉ nhận 1 (luôn chờ duyệt) hoặc 2 (tự duyệt khi đạt chuẩn)."
+        "Mức tự động (autonomy_level) chỉ nhận 1 (luôn chờ duyệt), 2 (tự duyệt khi đạt chuẩn) hoặc 3 (tự động hoàn toàn, chỉ nhận digest)."
     )
+
+
+def autonomy_level3_eligibility(
+    db_file: Path,
+    campaign_id: int,
+    *,
+    now_dt: datetime | None = None,
+) -> dict[str, Any]:
+    """Checks whether `campaign_id` qualifies for level 3 autonomy (P4-D3)."""
+    cid = int(campaign_id)
+    camp = query_one(
+        db_file,
+        "SELECT id, autonomy_level, autonomy_changed_at FROM campaigns WHERE id = ?",
+        (cid,),
+    )
+    if camp is None:
+        raise LookupError(f"Không tìm thấy chiến dịch #{cid}")
+
+    cur_level = int(camp.get("autonomy_level") or 1)
+    if cur_level == 1:
+        return {
+            "eligible": False,
+            "days_at_level2": 0,
+            "auto_approved": 0,
+            "needed_days": AUTONOMY_L3_NEEDED_DAYS,
+            "needed_approved": AUTONOMY_L3_NEEDED_APPROVED,
+            "reason": "Chỉ nâng lên mức 3 từ mức 2.",
+        }
+    if cur_level == 3:
+        return {
+            "eligible": False,
+            "days_at_level2": 0,
+            "auto_approved": 0,
+            "needed_days": AUTONOMY_L3_NEEDED_DAYS,
+            "needed_approved": AUTONOMY_L3_NEEDED_APPROVED,
+            "reason": "Chiến dịch đã ở mức tự động 3.",
+        }
+
+    changed_dt = parse_iso_utc(camp.get("autonomy_changed_at"))
+    if changed_dt is None:
+        return {
+            "eligible": False,
+            "days_at_level2": 0,
+            "auto_approved": 0,
+            "needed_days": AUTONOMY_L3_NEEDED_DAYS,
+            "needed_approved": AUTONOMY_L3_NEEDED_APPROVED,
+            "reason": "Chưa có mốc thời gian bắt đầu mức 2; cần chạy mức 2 liên tục ít nhất 14 ngày.",
+        }
+
+    days_at_level2 = max(0, (utc_now(now_dt) - changed_dt).days)
+    changed_utc_iso = utc_now_iso(changed_dt)
+
+    auto_rows = query_all(
+        db_file,
+        """
+        SELECT DISTINCT v.id
+        FROM videos v
+        WHERE v.approved_by = 'campaign_autopilot'
+          AND v.approved_at IS NOT NULL
+          AND v.approved_at >= ?
+          AND EXISTS (
+              SELECT 1 FROM content_items ci
+              WHERE ci.campaign_id = ?
+                AND (
+                    ci.video_id = v.id
+                    OR ci.chosen_video_id = v.id
+                    OR (v.suggestion_id IS NOT NULL AND ci.suggestion_id = v.suggestion_id)
+                )
+          )
+        """,
+        (changed_utc_iso, cid),
+    )
+    auto_vids = [int(r["id"]) for r in auto_rows]
+    auto_approved = len(auto_vids)
+
+    failed_count = 0
+    if auto_vids:
+        vid_placeholders = ",".join("?" for _ in auto_vids)
+        fail_row = query_one(
+            db_file,
+            f"SELECT COUNT(DISTINCT video_id) AS failed_vids FROM posts WHERE status = 'failed' AND video_id IN ({vid_placeholders})",
+            auto_vids,
+        )
+        failed_count = int((fail_row or {}).get("failed_vids") or 0)
+
+    eligible = (
+        days_at_level2 >= AUTONOMY_L3_NEEDED_DAYS
+        and auto_approved >= AUTONOMY_L3_NEEDED_APPROVED
+        and failed_count == 0
+    )
+
+    if eligible:
+        reason = (
+            f"Đủ điều kiện nâng mức 3 ({days_at_level2}/{AUTONOMY_L3_NEEDED_DAYS} ngày ở mức 2, "
+            f"{auto_approved}/{AUTONOMY_L3_NEEDED_APPROVED} video tự duyệt không lỗi đăng)."
+        )
+    else:
+        parts: list[str] = []
+        if days_at_level2 < AUTONOMY_L3_NEEDED_DAYS:
+            parts.append(f"mới chạy mức 2 được {days_at_level2}/{AUTONOMY_L3_NEEDED_DAYS} ngày")
+        if auto_approved < AUTONOMY_L3_NEEDED_APPROVED:
+            parts.append(f"mới có {auto_approved}/{AUTONOMY_L3_NEEDED_APPROVED} video tự duyệt")
+        if failed_count > 0:
+            parts.append(f"có {failed_count} video tự duyệt bị lỗi đăng bài")
+        reason = "Chưa đủ điều kiện nâng mức 3: " + ", ".join(parts) + "."
+
+    return {
+        "eligible": eligible,
+        "days_at_level2": days_at_level2,
+        "auto_approved": auto_approved,
+        "needed_days": AUTONOMY_L3_NEEDED_DAYS,
+        "needed_approved": AUTONOMY_L3_NEEDED_APPROVED,
+        "reason": reason,
+    }
 
 
 def autonomy_eligibility(db_file: Path, campaign_id: int) -> dict[str, Any]:
@@ -250,7 +363,10 @@ def _serialize_campaign(
         "status": str(row.get("status") or "active"),
         "daily_target": int(row.get("daily_target") or 2),
         "autonomy_level": int(row.get("autonomy_level") or 1),
+        "autonomy_changed_at": row.get("autonomy_changed_at"),
         "autonomy_eligibility": autonomy_eligibility(db_file, cid),
+        "autonomy_level3_eligibility": autonomy_level3_eligibility(db_file, cid),
+        "hook_variants": int(row.get("hook_variants") or 1),
         "accept_promotions": bool(row.get("accept_promotions")),
         "budgets": budgets,
         "stage_counts": counts,
@@ -376,6 +492,7 @@ def update_campaign(
     patch: dict[str, Any],
     *,
     actor: str = "api",
+    now_dt: datetime | None = None,
 ) -> dict[str, Any]:
     cid = int(campaign_id)
     existing = query_one(db_file, "SELECT * FROM campaigns WHERE id = ?", (cid,))
@@ -404,12 +521,21 @@ def update_campaign(
 
     prev_autonomy = int(existing["autonomy_level"] or 1)
     next_autonomy = prev_autonomy
+    next_autonomy_changed_at = existing.get("autonomy_changed_at")
     if "autonomy_level" in patch and patch["autonomy_level"] is not None:
         next_autonomy = _validate_autonomy_level(patch["autonomy_level"])
-        if next_autonomy == 2 and prev_autonomy != 2:
+        if next_autonomy == 2 and prev_autonomy < 2:
             elig = autonomy_eligibility(db_file, cid)
             if not elig["eligible"]:
                 raise ValueError(f"Chưa đủ điều kiện nâng mức tự động: {elig['reason']}")
+        elif next_autonomy == 3 and prev_autonomy != 3:
+            if prev_autonomy != 2:
+                raise ValueError("Chỉ nâng lên mức 3 từ mức 2.")
+            elig3 = autonomy_level3_eligibility(db_file, cid, now_dt=now_dt)
+            if not elig3["eligible"]:
+                raise ValueError(elig3["reason"])
+        if next_autonomy != prev_autonomy:
+            next_autonomy_changed_at = utc_now_iso(now_dt)
 
     cur_budgets = loads_or(existing.get("budgets_json"), {})
     next_budgets = cur_budgets if isinstance(cur_budgets, dict) else {}
@@ -431,7 +557,7 @@ def update_campaign(
             """
             UPDATE campaigns
             SET offer_id = ?, name = ?, status = ?, daily_target = ?,
-                autonomy_level = ?, accept_promotions = ?, budgets_json = ?
+                autonomy_level = ?, autonomy_changed_at = ?, accept_promotions = ?, budgets_json = ?
             WHERE id = ?
             """,
             (
@@ -440,6 +566,7 @@ def update_campaign(
                 next_status,
                 next_target,
                 next_autonomy,
+                next_autonomy_changed_at,
                 next_accept_promotions,
                 json.dumps(next_budgets, ensure_ascii=False),
                 cid,

@@ -2,18 +2,18 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, time, timedelta, timezone
 
 from videocreator.ai.budget import app_timezone
 from videocreator.approvals import count_campaign_autopilot_today
 from videocreator.channels import get_channel_profile
-from videocreator.db import query_all
+from videocreator.db import query_all, query_one
 from videocreator.jsonutil import loads_or
 from videocreator.paths import AppPaths
 from videocreator.pipeline.qa_gates import evaluate_hard_gates
 from videocreator.tg.messages import KeyboardRows
 from videocreator.tg.sender import send_text
-from videocreator.timeutil import local_day_start_utc_iso
+from videocreator.timeutil import UTC_ISO_FORMAT, local_day_start_utc_iso, utc_now, zone_or_default
 from videocreator.workspaces import channel_label
 
 STAGE_LABELS_VI: dict[str, str] = {
@@ -87,6 +87,51 @@ def build_workspace_campaign_digest(
         daily_cap = int(get_channel_profile(paths.db_file, ws_id).get("daily_post_cap") or 3)
         auto_cnt = count_campaign_autopilot_today(paths.db_file, ws_id, now_dt=now_dt)
         lines.append(f"• Tự duyệt hôm nay: {auto_cnt}/{daily_cap}")
+
+    level3_camp_ids = [
+        int(c["id"]) for c in active_camps if int(c.get("autonomy_level") or 1) == 3
+    ]
+    if level3_camp_ids:
+        tz = zone_or_default(app_timezone(paths.db_file))
+        local_d = utc_now(now_dt).astimezone(tz).date()
+        next_day_start = (
+            datetime.combine(local_d + timedelta(days=1), time(0, 0), tzinfo=tz)
+            .astimezone(timezone.utc)
+            .strftime(UTC_ISO_FORMAT)
+        )
+        l3_placeholders = ",".join("?" for _ in level3_camp_ids)
+        posted_row = query_one(
+            paths.db_file,
+            f"""
+            SELECT COUNT(DISTINCT p.video_id) AS cnt
+            FROM posts p
+            JOIN videos v ON v.id = p.video_id
+            JOIN content_items ci
+              ON (ci.video_id = v.id OR ci.chosen_video_id = v.id OR (v.suggestion_id IS NOT NULL AND ci.suggestion_id = v.suggestion_id))
+            WHERE ci.campaign_id IN ({l3_placeholders})
+              AND p.status = 'posted'
+              AND p.posted_at IS NOT NULL
+              AND p.posted_at >= ?
+              AND p.posted_at < ?
+            """,
+            [*level3_camp_ids, day_start, next_day_start],
+        )
+        posted_today_cnt = int((posted_row or {}).get("cnt") or 0)
+        held_row = query_one(
+            paths.db_file,
+            f"""
+            SELECT COUNT(DISTINCT v.id) AS cnt
+            FROM videos v
+            JOIN content_items ci
+              ON (ci.video_id = v.id OR ci.chosen_video_id = v.id OR (v.suggestion_id IS NOT NULL AND ci.suggestion_id = v.suggestion_id))
+            WHERE ci.campaign_id IN ({l3_placeholders})
+              AND v.status = 'pending_approval'
+            """,
+            level3_camp_ids,
+        )
+        held_pending_cnt = int((held_row or {}).get("cnt") or 0)
+        lines.append(f"• Đã đăng hôm nay: {posted_today_cnt}")
+        lines.append(f"• Không đạt cổng, chờ bạn xem: {held_pending_cnt}")
 
     ready_videos = query_all(
         paths.db_file,

@@ -8,6 +8,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from videocreator.approval_queue import enrich_approval_video
+from videocreator.approvals import approval_notify_hold_reason
 from videocreator.config import load_settings
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.paths import AppPaths
@@ -109,6 +110,14 @@ def _prepare_approval_payload(
     paths: AppPaths, video_id: int
 ) -> tuple[str, list[int], Path, str, Any] | None:
     """Sync helper (DB + FFmpeg 720p preview transcode) intended for `asyncio.to_thread`."""
+    hold_reason = approval_notify_hold_reason(paths.db_file, video_id)
+    if hold_reason is not None:
+        logger.info(
+            "Held Telegram pending_approval notification for video #%d (%s)",
+            video_id,
+            hold_reason,
+        )
+        return None
     secrets = SecretsStore(paths.secrets_file)
     token = secrets.get("TELEGRAM_BOT_TOKEN")
     settings = load_settings(paths.config_file)

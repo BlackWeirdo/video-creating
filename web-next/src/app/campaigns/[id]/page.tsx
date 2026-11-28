@@ -180,9 +180,11 @@ export default function CampaignDetailKanbanPage() {
         body: JSON.stringify({ autonomy_level: nextLevel }),
       });
       toast.success(
-        nextLevel === 2
-          ? "Đã nâng chiến dịch lên Mức tự động 2 (tự duyệt khi đạt chuẩn)."
-          : "Đã chuyển chiến dịch về Mức tự động 1 (chờ duyệt)."
+        nextLevel === 3
+          ? "Đã nâng chiến dịch lên Mức tự động 3 (tự động hoàn toàn, chỉ nhận digest)."
+          : nextLevel === 2
+            ? "Đã chuyển chiến dịch sang Mức tự động 2 (tự duyệt khi đạt chuẩn)."
+            : "Đã chuyển chiến dịch về Mức tự động 1 (chờ duyệt)."
       );
       await reload();
     } catch (err) {
@@ -224,6 +226,7 @@ export default function CampaignDetailKanbanPage() {
     ? STATUS_BADGE[campaign.status] || STATUS_BADGE.active
     : STATUS_BADGE.active;
   const elig = campaign?.autonomy_eligibility;
+  const elig3 = campaign?.autonomy_level3_eligibility;
   const readyCount = items.filter((it) => it.stage === "ready").length;
 
   return (
@@ -257,11 +260,15 @@ export default function CampaignDetailKanbanPage() {
                 Mục tiêu: {campaign.daily_target} video/ngày
               </Badge>
               <Badge
-                tone={campaign.autonomy_level === 2 ? "emerald" : "neutral"}
+                tone={
+                  campaign.autonomy_level >= 2 ? "emerald" : "neutral"
+                }
               >
-                {campaign.autonomy_level === 2
-                  ? "Mức tự động 2 (tự duyệt)"
-                  : "Mức tự động 1 (chờ duyệt)"}
+                {campaign.autonomy_level === 3
+                  ? "Mức tự động 3 (chỉ nhận digest)"
+                  : campaign.autonomy_level === 2
+                    ? "Mức tự động 2 (tự duyệt)"
+                    : "Mức tự động 1 (chờ duyệt)"}
               </Badge>
             </div>
           ) : undefined
@@ -341,15 +348,40 @@ export default function CampaignDetailKanbanPage() {
             <span className="font-semibold text-[var(--text-primary)]">
               Mức tự động hóa:
             </span>
-            {elig?.eligible ? (
-              <Badge tone="emerald">Đủ điều kiện nâng mức</Badge>
+            {campaign.autonomy_level === 3 ? (
+              <>
+                <Badge tone="emerald">Mức tự động 3 (chỉ nhận digest)</Badge>
+                <span className="text-[var(--text-muted)]">
+                  Tự duyệt trong ngưỡng ngày, không gửi thông báo từng video lên Telegram.
+                </span>
+              </>
+            ) : campaign.autonomy_level === 2 ? (
+              <>
+                {elig3?.eligible ? (
+                  <Badge tone="emerald">Đủ điều kiện nâng mức 3</Badge>
+                ) : (
+                  <Badge tone="amber" className="tabular-nums">
+                    {elig3?.days_at_level2 ?? 0}/{elig3?.needed_days ?? 14} ngày ở mức 2 ·{" "}
+                    {elig3?.auto_approved ?? 0}/{elig3?.needed_approved ?? 10} video tự duyệt
+                  </Badge>
+                )}
+                {elig3?.reason && (
+                  <span className="text-[var(--text-muted)]">{elig3.reason}</span>
+                )}
+              </>
             ) : (
-              <Badge tone="amber" className="tabular-nums">
-                {elig?.clean ?? 0}/{elig?.needed ?? 10} video duyệt không sửa
-              </Badge>
-            )}
-            {elig?.reason && (
-              <span className="text-[var(--text-muted)]">{elig.reason}</span>
+              <>
+                {elig?.eligible ? (
+                  <Badge tone="emerald">Đủ điều kiện nâng mức 2</Badge>
+                ) : (
+                  <Badge tone="amber" className="tabular-nums">
+                    {elig?.clean ?? 0}/{elig?.needed ?? 10} video duyệt không sửa
+                  </Badge>
+                )}
+                {elig?.reason && (
+                  <span className="text-[var(--text-muted)]">{elig.reason}</span>
+                )}
+              </>
             )}
           </div>
 
@@ -365,7 +397,7 @@ export default function CampaignDetailKanbanPage() {
                 />
                 Nhận quảng bá từ bộ phân phối
               </label>
-              <div className="w-[260px]">
+              <div className="w-[290px]">
                 <SelectBox
                   aria-label="Chọn mức tự động chiến dịch"
                   value={String(campaign.autonomy_level)}
@@ -381,6 +413,19 @@ export default function CampaignDetailKanbanPage() {
                   >
                     Mức 2 — Tự duyệt khi đạt chuẩn
                     {!elig?.eligible && campaign.autonomy_level < 2
+                      ? " (Chưa đủ điều kiện)"
+                      : ""}
+                  </option>
+                  <option
+                    value="3"
+                    disabled={
+                      campaign.autonomy_level < 3 &&
+                      (campaign.autonomy_level !== 2 || !elig3?.eligible)
+                    }
+                  >
+                    Mức 3 — Tự động hoàn toàn (chỉ nhận digest)
+                    {campaign.autonomy_level < 3 &&
+                    (campaign.autonomy_level !== 2 || !elig3?.eligible)
                       ? " (Chưa đủ điều kiện)"
                       : ""}
                   </option>

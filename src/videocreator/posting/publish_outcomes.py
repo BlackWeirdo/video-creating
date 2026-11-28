@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from videocreator.approvals import campaign_quiet_mode
 from videocreator.config import load_settings
 from videocreator.db import get_conn, query_one
 from videocreator.paths import AppPaths
@@ -126,6 +127,15 @@ def unconfirmed_text(video_id: int, platform: str, account_name: str) -> str:
     )
 
 
+def should_send_posted_alert(
+    db_file: Path, video_id: int, result_status: str
+) -> bool:
+    """Returns False when a successful post belongs to a level-3 quiet-mode campaign (P4-D1)."""
+    if str(result_status or "") == "needs_user_action":
+        return True
+    return not campaign_quiet_mode(db_file, video_id)
+
+
 def notify_published(paths: AppPaths, post_row: dict[str, Any], result: PostResult) -> None:
     post_id = int(post_row["id"])
     video_id = int(post_row["video_id"])
@@ -138,6 +148,12 @@ def notify_published(paths: AppPaths, post_row: dict[str, Any], result: PostResu
         else:
             text = unconfirmed_text(video_id, platform, str(post_row["account_name"]))
         _send_alert(paths, text, keyboard=[[("✅ Đã đăng", f"posted:{post_id}")]], topic="posted")
+        return
+    if not should_send_posted_alert(paths.db_file, video_id, result.status):
+        logger.info(
+            "Skipped Telegram posted alert for video #%d (level-3 quiet mode)",
+            video_id,
+        )
         return
     _send_alert(
         paths,
