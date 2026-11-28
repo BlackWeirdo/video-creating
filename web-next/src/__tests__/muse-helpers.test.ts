@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  describeMuseLoginJob,
   estimateParallelCapacity,
   formatMuseTaskStatus,
   mapMuseErrorToVi,
@@ -37,5 +38,42 @@ describe("muse-helpers", () => {
     assert.match(mapMuseErrorToVi("HTTP 401 unauthorized"), /Kết nối 1 chạm/);
     assert.match(mapMuseErrorToVi("Account hit quota limit"), /cooldown/);
     assert.match(mapMuseErrorToVi("Gateway restarted while running"), /thử lại/);
+  });
+
+  it("describes Muse login capture job outcomes accurately", () => {
+    assert.deepEqual(describeMuseLoginJob({ status: "captured", deduped: false }), {
+      kind: "added",
+      message: "Đã thêm tài khoản Muse mới vào Pool.",
+    });
+    assert.deepEqual(describeMuseLoginJob({ status: "done" }), {
+      kind: "added",
+      message: "Đã thêm tài khoản Muse mới vào Pool.",
+    });
+    assert.deepEqual(describeMuseLoginJob({ status: "succeeded", deduped: true }), {
+      kind: "refreshed",
+      message:
+        "Tài khoản này đã có trong Pool — đã làm mới phiên đăng nhập, không thêm tài khoản mới.",
+    });
+    assert.deepEqual(describeMuseLoginJob({ status: "error", error: "Timeout 5 phút" }), {
+      kind: "failed",
+      message: "Timeout 5 phút",
+    });
+    assert.deepEqual(describeMuseLoginJob({ status: "failed" }), {
+      kind: "failed",
+      message: "Phiên đăng nhập thất bại.",
+    });
+    assert.deepEqual(describeMuseLoginJob({ status: "waiting", error: "Mất kết nối" }), {
+      kind: "failed",
+      message: "Mất kết nối",
+    });
+    assert.deepEqual(describeMuseLoginJob({ status: "closed" }), {
+      kind: "failed",
+      message:
+        'Trình duyệt đã đóng trước khi đăng nhập xong. Bấm "Đăng nhập thêm tài khoản" để thử lại.',
+    });
+    assert.deepEqual(describeMuseLoginJob({ status: "waiting" }), {
+      kind: "pending",
+      message: "Đang chờ bạn đăng nhập trong cửa sổ Chrome…",
+    });
   });
 });

@@ -57,3 +57,47 @@ export function mapMuseErrorToVi(rawError: string | null | undefined): string {
   }
   return txt;
 }
+
+export type MuseLoginOutcome =
+  | { kind: "pending"; message: string }
+  | { kind: "added" | "refreshed"; message: string }
+  | { kind: "failed"; message: string };
+
+export function describeMuseLoginJob(res: {
+  status: string;
+  deduped?: boolean;
+  error?: string;
+}): MuseLoginOutcome {
+  const status = (res.status || "").trim().toLowerCase();
+  if (status === "captured" || status === "done" || status === "succeeded") {
+    if (res.deduped === true) {
+      return {
+        kind: "refreshed",
+        message:
+          "Tài khoản này đã có trong Pool — đã làm mới phiên đăng nhập, không thêm tài khoản mới.",
+      };
+    }
+    return {
+      kind: "added",
+      message: "Đã thêm tài khoản Muse mới vào Pool.",
+    };
+  }
+  if (status === "closed") {
+    return {
+      kind: "failed",
+      message:
+        'Trình duyệt đã đóng trước khi đăng nhập xong. Bấm "Đăng nhập thêm tài khoản" để thử lại.',
+    };
+  }
+  const errText = (res.error || "").trim();
+  if (status === "error" || status === "failed" || errText) {
+    return {
+      kind: "failed",
+      message: errText || "Phiên đăng nhập thất bại.",
+    };
+  }
+  return {
+    kind: "pending",
+    message: "Đang chờ bạn đăng nhập trong cửa sổ Chrome…",
+  };
+}

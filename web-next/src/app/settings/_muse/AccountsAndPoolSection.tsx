@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { ExternalLink, Plus, RefreshCw, Trash2, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { apiFetch } from "@/lib/api";
+import { describeMuseLoginJob } from "@/lib/muse-helpers";
 import type { MuseCombo, MusePoolAccount } from "@/app/muse/types";
 import { Card, CardTitleRow, SectionHeading } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -50,19 +51,26 @@ export function AccountsAndPoolSection({
   const checkLoginJob = async () => {
     if (!loginJobId) return;
     try {
-      const res = await apiFetch<{ status: string; error?: string }>(
-        `/api/v1/muse/admin/accounts/login/${loginJobId}`
-      );
-      if (res.status === "done" || res.status === "succeeded" || res.status === "captured") {
+      const res = await apiFetch<{
+        status: string;
+        deduped?: boolean;
+        error?: string;
+      }>(`/api/v1/muse/admin/accounts/login/${loginJobId}`);
+      const outcome = describeMuseLoginJob(res);
+      if (outcome.kind === "added" || outcome.kind === "refreshed") {
         setLoginJobId("");
-        onMessage("Đã lưu tài khoản Muse mới thành công!");
-        toast.success("Đã lưu tài khoản Muse!");
+        onMessage(outcome.message);
+        if (outcome.kind === "added") {
+          toast.success(outcome.message);
+        } else {
+          toast.info(outcome.message);
+        }
         await onReload();
-      } else if (res.status === "failed" || res.error) {
+      } else if (outcome.kind === "failed") {
         setLoginJobId("");
-        onError(res.error || "Phiên đăng nhập thất bại");
+        onError(outcome.message);
       } else {
-        toast.info(`Trạng thái đăng nhập: ${res.status}`);
+        toast.info(outcome.message);
       }
     } catch (err) {
       onError(err instanceof Error ? err.message : "Lỗi kiểm tra phiên đăng nhập");
