@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import zipfile
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -68,40 +69,17 @@ def _extract_series_title(db_file: Path, video_row: dict[str, Any]) -> str:
     return str(series_obj.get("title") or "").strip()
 
 
-def build_publish_caption(
+def disclosure_lines(
     paths: AppPaths,
     video_row: dict[str, Any],
     platform: str,
-    *,
-    tracked_link: dict[str, Any] | None = None,
-    bio_url: str = "",
-) -> str:
-    """Builds the live publish caption ([series title] -> body -> link/bio line -> [disclosure slot] -> hashtags) within `max_caption_chars` (D6, D7, P3-D10)."""
-    plat = str(platform or "").strip().lower()
-    settings = load_settings(paths.config_file)
-    clickable_platforms = {
-        str(p).strip().lower()
-        for p in settings.tracking.clickable_link_platforms
-        if str(p).strip()
-    }
-
-    series_title = _extract_series_title(paths.db_file, video_row)
-    text, tags = _extract_caption_parts(video_row, plat)
-
-    link_line = ""
-    if tracked_link:
-        if plat in clickable_platforms:
-            tracked_url = str(tracked_link.get("tracked_url") or "").strip()
-            if tracked_url:
-                link_line = f"🔗 {tracked_url}"
-        elif str(bio_url or "").strip():
-            sub_id = str(tracked_link.get("sub_id") or "").strip()
-            if sub_id:
-                link_line = f"🔗 Link ở bio — mã {sub_id}"
-
-    # Public ad/affiliate & AI-generated disclosure labels between link line and hashtags (WP-2.7, D25).
+    existing_hashtags: Sequence[str] = (),
+) -> tuple[list[str], list[str]]:
+    """Computes public ad/affiliate & AI disclosure `(text_label_lines, extra_hashtags)` for `video_row` (WP-2.7, WP-3.7)."""
     from videocreator.tracking.disclosure import disclosure_for_video
 
+    plat = str(platform or "").strip().lower()
+    settings = load_settings(paths.config_file)
     disc = disclosure_for_video(paths, video_row)
     disc_cfg = settings.disclosure
     text_label_plats = {
@@ -110,42 +88,41 @@ def build_publish_caption(
         if str(p).strip()
     }
 
-    disclosure_line = ""
     if plat in text_label_plats:
         label_parts: list[str] = []
         if disc["is_ad"]:
             label_parts.append("Quảng cáo")
         if disc["uses_ai"]:
             label_parts.append("Có nội dung AI")
-        disclosure_line = " · ".join(label_parts)
-    else:
-        req_tags: list[str] = []
-        if disc["is_ad"] and str(disc_cfg.ad_hashtag or "").strip():
-            req_tags.append(str(disc_cfg.ad_hashtag).strip())
-        if disc["is_affiliate"] and str(disc_cfg.affiliate_hashtag or "").strip():
-            req_tags.append(str(disc_cfg.affiliate_hashtag).strip())
-        if disc["uses_ai"] and str(disc_cfg.ai_hashtag or "").strip():
-            req_tags.append(str(disc_cfg.ai_hashtag).strip())
+        if label_parts:
+            return ([" · ".join(label_parts)], [])
+        return ([], [])
 
-        if req_tags:
-            merged_tags = list(tags)
-            seen_lower = {t.lower() for t in merged_tags}
-            for rt in req_tags:
-                clean_rt = rt if rt.startswith("#") else f"#{rt}"
-                if clean_rt.lower() not in seen_lower:
-                    merged_tags.append(clean_rt)
-                    seen_lower.add(clean_rt.lower())
-            tags = merged_tags
+    req_tags: list[str] = []
+    if disc["is_ad"] and str(disc_cfg.ad_hashtag or "").strip():
+        req_tags.append(str(disc_cfg.ad_hashtag).strip())
+    if disc["is_affiliate"] and str(disc_cfg.affiliate_hashtag or "").strip():
+        req_tags.append(str(disc_cfg.affiliate_hashtag).strip())
+    if disc["uses_ai"] and str(disc_cfg.ai_hashtag or "").strip():
+        req_tags.append(str(disc_cfg.ai_hashtag).strip())
 
-    tail_blocks: list[str] = []
-    if link_line:
-        tail_blocks.append(link_line)
-    if disclosure_line:
-        tail_blocks.append(disclosure_line)
-    hashtags_line = " ".join(tags)
-    if hashtags_line:
-        tail_blocks.append(hashtags_line)
+    seen_lower = {str(t).strip().lower() for t in existing_hashtags if str(t).strip()}
+    extra_tags: list[str] = []
+    for rt in req_tags:
+        clean_rt = rt if rt.startswith("#") else f"#{rt}"
+        if clean_rt.lower() not in seen_lower:
+            extra_tags.append(clean_rt)
+            seen_lower.add(clean_rt.lower())
+    return ([], extra_tags)
 
+
+def _assemble_caption_within_limit(
+    text: str,
+    *,
+    series_title: str,
+    tail_blocks: list[str],
+    max_chars: int,
+) -> str:
     tail_str = "\n\n".join(tail_blocks)
     head_text = (
         f"{series_title}\n{text}" if (series_title and text) else (series_title or text)
@@ -157,8 +134,6 @@ def build_publish_caption(
     else:
         full_caption = tail_str
 
-    limit_cfg = settings.platform_limits.get(plat)
-    max_chars = int(limit_cfg.max_caption_chars) if limit_cfg is not None else 2200
     if len(full_caption) <= max_chars:
         return full_caption
 
@@ -196,8 +171,61 @@ def build_publish_caption(
     return no_body[:max_chars]
 
 
+def build_publish_caption(
+    paths: AppPaths,
+    video_row: dict[str, Any],
+    platform: str,
+    *,
+    tracked_link: dict[str, Any] | None = None,
+    bio_url: str = "",
+) -> str:
+    """Builds the live publish caption ([series title] -> body -> link/bio line -> [disclosure slot] -> hashtags) within `max_caption_chars` (D6, D7, P3-D10)."""
+    plat = str(platform or "").strip().lower()
+    settings = load_settings(paths.config_file)
+    clickable_platforms = {
+        str(p).strip().lower()
+        for p in settings.tracking.clickable_link_platforms
+        if str(p).strip()
+    }
+
+    series_title = _extract_series_title(paths.db_file, video_row)
+    text, tags = _extract_caption_parts(video_row, plat)
+
+    link_line = ""
+    if tracked_link:
+        if plat in clickable_platforms:
+            tracked_url = str(tracked_link.get("tracked_url") or "").strip()
+            if tracked_url:
+                link_line = f"🔗 {tracked_url}"
+        elif str(bio_url or "").strip():
+            sub_id = str(tracked_link.get("sub_id") or "").strip()
+            if sub_id:
+                link_line = f"🔗 Link ở bio — mã {sub_id}"
+
+    disc_label_lines, extra_tags = disclosure_lines(paths, video_row, plat, tags)
+    if extra_tags:
+        tags = [*tags, *extra_tags]
+
+    tail_blocks: list[str] = []
+    if link_line:
+        tail_blocks.append(link_line)
+    tail_blocks.extend(disc_label_lines)
+    hashtags_line = " ".join(tags)
+    if hashtags_line:
+        tail_blocks.append(hashtags_line)
+
+    limit_cfg = settings.platform_limits.get(plat)
+    max_chars = int(limit_cfg.max_caption_chars) if limit_cfg is not None else 2200
+    return _assemble_caption_within_limit(
+        text,
+        series_title=series_title,
+        tail_blocks=tail_blocks,
+        max_chars=max_chars,
+    )
+
+
 def build_manual_bundle_zip(paths: AppPaths, video_id: int) -> Path:
-    """Builds a downloadable `.zip` containing the rendered MP4, cover image, and 4 platform captions."""
+    """Builds a downloadable `.zip` containing the rendered MP4, cover image, and 4 platform captions with public disclosure labels (WP-3.7, D21)."""
     v_row = query_one(paths.db_file, "SELECT * FROM videos WHERE id = ?", (video_id,))
     if v_row is None or not v_row.get("output_path"):
         raise LookupError(f"Rendered video #{video_id} not found")
@@ -208,11 +236,30 @@ def build_manual_bundle_zip(paths: AppPaths, video_id: int) -> Path:
 
     zip_path = paths.work_dir / f"manual_bundle_video_{video_id}.zip"
     zip_path.parent.mkdir(parents=True, exist_ok=True)
+    settings = load_settings(paths.config_file)
 
     caption_lines = [f"=== PACK ĐĂNG TAY VIDEO #{video_id} ===", ""]
     for plat in ("facebook", "instagram", "threads", "tiktok"):
         caption_lines.append(f"--- {plat.upper()} ---")
-        caption_lines.append(format_platform_caption(v_row, plat))
+        text, tags = _extract_caption_parts(v_row, plat)
+        label_lines, extra_tags = disclosure_lines(paths, v_row, plat, tags)
+        if not label_lines and not extra_tags:
+            caption_lines.append(format_platform_caption(v_row, plat))
+        else:
+            merged_tags = [*tags, *extra_tags]
+            tail_blocks = list(label_lines)
+            if merged_tags:
+                tail_blocks.append(" ".join(merged_tags))
+            limit_cfg = settings.platform_limits.get(plat)
+            max_chars = int(limit_cfg.max_caption_chars) if limit_cfg is not None else 2200
+            caption_lines.append(
+                _assemble_caption_within_limit(
+                    text,
+                    series_title="",
+                    tail_blocks=tail_blocks,
+                    max_chars=max_chars,
+                )
+            )
         caption_lines.append("")
 
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:

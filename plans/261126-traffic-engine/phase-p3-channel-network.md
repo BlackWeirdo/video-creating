@@ -85,34 +85,52 @@ CREATE TABLE promotion_assignments (
 - API: `/api/v1/promotions*` (`routes_promotions_v1.py`), UI khối "Quảng bá" trên `/network` và công tắc nhận quảng bá trên `/campaigns/[id]`.
 - Test: `tests/test_p3_promotions.py`.
 
-## WP-3.4 Offer Scout (chọn offer tự động)
+## WP-3.4 Offer Scout (chọn offer từ CSV feed) ✅
 
 ```sql
 CREATE TABLE offer_candidates (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     workspace_id INTEGER NOT NULL,
-    source TEXT NOT NULL DEFAULT 'csv',
-    name TEXT NOT NULL, url TEXT NOT NULL,
-    price REAL, commission_pct REAL, rating REAL, reviews INTEGER,
+    network TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL,
+    url TEXT NOT NULL,
+    affiliate_url TEXT NOT NULL DEFAULT '',
+    price REAL,
+    currency TEXT NOT NULL DEFAULT 'VND',
+    commission_pct REAL,
+    rating REAL,
+    reviews INTEGER,
     opportunity_score REAL NOT NULL DEFAULT 0,
+    score_json TEXT NOT NULL DEFAULT '{}',
     status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'promoted', 'ignored')),
-    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    offer_id INTEGER,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    UNIQUE (workspace_id, url)
 );
 ```
-- Nhập feed sản phẩm của network (CSV trước; API khi người dùng xác nhận network).
-- `opportunity_score = demand × (price × commission_pct) × trust × (1 − competition)` với: demand = mức khớp từ khóa với `trend_items`/`formats` gần đây của kênh; trust = rating & số review; competition = số video xu hướng đã làm sản phẩm đó.
-- Mỗi ngày gợi ý top 5 trên `/offers` → người dùng bấm "Thêm vào campaign" (gọi `import_offer_from_url`). Không tự kích hoạt offer.
+- `offer_scout.py`: nhập feed sản phẩm CSV (dùng lại `decode_csv_text`/`parse_number` của `tracking/conversions.py`, giới hạn 5 MB, upsert theo `(workspace_id, url)` giữ `status`, D16), tính điểm `opportunity_score = round(demand * value * trust * (1 - competition), 2)` trên `trend_items` 14 ngày của kênh.
+- Nút `"Tạo offer"` chỉ tải `url` trang sản phẩm (fallback tạo tay khi trang không tải được), tuyệt đối không tải `affiliate_url` (D17); không tự kích hoạt offer.
+- Scheduler `_tick_nightly_backup`: chạy `score_all_offer_candidates` mỗi đêm; API `/api/v1/offer-candidates*` (`routes_offer_scout_v1.py`) + UI khối `"Gợi ý offer hôm nay"` & nhập CSV trên `/offers`.
+- Test: `tests/test_p3_offer_scout.py`, mẫu CSV `tests/samples/offer_feed_semicolon.csv`.
 
 ## WP-3.5 Người dẫn AI theo persona
 
-- `channel_profiles.persona_json.presenter_character_id` trỏ tới `characters` (+ `channel_voices`).
-- Asset Resolver: `visual_source = presenter` → tạo cảnh người dẫn nói lời của nhịp bằng `pipeline/lipsync_studio.py`/Muse video kèm ảnh nhân vật làm tham chiếu (`refs.type = character`).
+- `channel_profiles.presenter_character_id` (ngoài `persona_json`, D18) trỏ tới `characters` cùng workspace.
+- Asset Resolver: `visual_source = presenter` có người dẫn → task Muse kèm ref `{"type": "character", "id": <id>}` (chưa có người dẫn → như `ai_broll`, không lip-sync ở P3).
 - Tuân thủ `validate_muse_refs_policy`: khuôn mặt người thật cần `face_consent_confirmed`.
 
-## WP-3.6 Khán giả sở hữu & phản hồi bình luận
+## WP-3.6 CTA trang bio (+ báo cáo API bình luận) ✅
 
-- Trang link-in-bio (P2) thêm khối CTA cấu hình được: Zalo OA, kênh Telegram, form email của dịch vụ bên ngoài (chỉ lưu URL); mỗi CTA có UTM riêng để đo.
-- Phản hồi bình luận: lấy bình luận qua API khi nền tảng cho phép → vai `writer` soạn nháp theo persona → hàng chờ duyệt trên `/network` → chỉ đăng sau khi người dùng bấm. **Không** có chế độ tự động đăng trả lời, like hay follow.
+- `channels.py`: `bio_ctas` tối đa 3 mục (`zalo`, `telegram`, `email`, `label` 1–40 ký tự, `url` HTTP/HTTPS), lưu `channel_profiles.bio_ctas_json` (D19).
+- `tracking/bio_page.py`: khối CTA ở đầu trang Link-in-Bio kèm UTM (`utm_source=bio&utm_medium=cta&utm_campaign=<slug>&utm_content=<kind>`), escape HTML toàn bộ chuỗi; đăng lại trang ngay cả khi chỉ có CTA mà chưa có link theo dõi. UI khối `"Nút trên trang bio"` ở tab `"Hồ sơ kênh"`.
+- Báo cáo nghiên cứu API đọc/trả lời bình luận: [reports/platform-comment-apis.md](reports/platform-comment-apis.md) (D20 — chỉ nghiên cứu, code ở bản sau).
+- Test: `tests/test_p3_bio_cta.py`.
+
+## WP-3.7 Nhãn công khai trong gói đăng tay ✅
+
+- `posting/captions.py`: tách hàm public `disclosure_lines(paths, video_row, platform, existing_hashtags)` dùng chung cho `build_publish_caption` và `build_manual_bundle_zip`; gói đăng tay thêm nhãn công khai theo D21 (cắt theo `max_caption_chars` giữ nhãn, không gắn link theo dõi, giữ nguyên `format_platform_caption` và tin Telegram).
+- Test: `tests/test_p3_manual_bundle_labels.py`.
 
 ---
 
