@@ -10,6 +10,7 @@ from typing import Any
 from videocreator.ai import AIProvider
 from videocreator.ai.budget import app_timezone
 from videocreator.campaigns.crud import TERMINAL_CONTENT_STAGES
+from videocreator.campaigns.series import due_series, render_episode_title
 from videocreator.channels import current_mix
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.jobs import enqueue_job
@@ -175,6 +176,7 @@ def _run_conductor_tick_locked(
 
     stats = {
         "created": 0,
+        "series": 0,
         "advanced": 0,
         "failed": 0,
         "held_by_budget": 0,
@@ -471,7 +473,13 @@ def _run_conductor_tick_locked(
                         (next_attempts, next_due, err_msg, now_iso, iid),
                     )
 
-    # ---------- 3. Replenish missing today's items for `active` campaigns (D3, D4, D11) ----------
+    # ---------- 3. Replenish missing today's items for `active` campaigns (D3, D4, D11, P3-D9) ----------
+    primary_rows = query_all(
+        paths.db_file,
+        "SELECT workspace_id, MIN(id) AS min_id FROM campaigns WHERE status = 'active' GROUP BY workspace_id",
+    )
+    primary_campaign_by_ws = {int(r["workspace_id"]): int(r["min_id"]) for r in primary_rows}
+
     camp_sql = "SELECT * FROM campaigns WHERE status = 'active'"
     camp_params: list[Any] = []
     if campaign_id is not None:
@@ -495,6 +503,87 @@ def _run_conductor_tick_locked(
         if total_today >= daily_target:
             continue
 
+        growth_today = sum(1 for r in today_rows if str(r["kind"]) == "growth")
+        promo_today = sum(1 for r in today_rows if str(r["kind"]) == "promo")
+
+        if primary_campaign_by_ws.get(ws_id) == cid:
+            for ser in due_series(paths.db_file, ws_id, now_dt=now_utc):
+                if total_today >= daily_target:
+                    break
+                ser_id = int(ser["id"])
+                ep_num = int(ser.get("next_number") or 1)
+                ep_title = render_episode_title(str(ser.get("title_template") or ""), ep_num)
+                ser_payload = {
+                    "id": ser_id,
+                    "number": ep_num,
+                    "title": ep_title,
+                    "name": str(ser.get("name") or ""),
+                }
+                ser_fmt_id = (
+                    int(ser["format_id"]) if ser.get("format_id") is not None else None
+                )
+                try:
+                    created_sids = make_suggestions(
+                        paths,
+                        writer_provider=writer_provider,
+                        max_suggestions=1,
+                        workspace_id=ws_id,
+                        content_kind="growth",
+                        offer_id=None,
+                        preferred_format_id=ser_fmt_id,
+                        preferred_angle=None,
+                        series=ser_payload,
+                        enforce_daily_cap=False,
+                        notify=False,
+                        auto_produce=False,
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "Conductor failed to generate series #%d item for campaign #%d: %s",
+                        ser_id,
+                        cid,
+                        exc,
+                    )
+                    continue
+
+                if not created_sids:
+                    stats["no_candidates"] += 1
+                    continue
+
+                sid = int(created_sids[0])
+                sug_meta = query_one(
+                    paths.db_file,
+                    "SELECT format_id FROM suggestions WHERE id = ?",
+                    (sid,),
+                )
+                fmt_id = (
+                    int(sug_meta["format_id"])
+                    if sug_meta and sug_meta.get("format_id") is not None
+                    else None
+                )
+                with get_conn(paths.db_file) as conn:
+                    conn.execute(
+                        """
+                        INSERT INTO content_items (
+                            campaign_id, workspace_id, kind, stage,
+                            suggestion_id, format_id, angle, series_id, created_at, updated_at
+                        )
+                        VALUES (?, ?, 'growth', 'idea', ?, ?, '', ?, ?, ?)
+                        """,
+                        (cid, ws_id, sid, fmt_id, ser_id, now_iso, now_iso),
+                    )
+                    conn.execute(
+                        "UPDATE series SET next_number = next_number + 1 WHERE id = ?",
+                        (ser_id,),
+                    )
+                total_today += 1
+                growth_today += 1
+                stats["created"] += 1
+                stats["series"] += 1
+
+        if total_today >= daily_target:
+            continue
+
         eff_camp_offer_id: int | None = camp_offer_id
         if camp_offer_id is not None:
             offer_obj = get_offer(paths.db_file, camp_offer_id)
@@ -515,9 +604,6 @@ def _run_conductor_tick_locked(
             promo_pct = int(mix.get("promo", 0))
             target_promo = max(0, min(daily_target, int(round(daily_target * promo_pct / 100.0))))
             target_growth = daily_target - target_promo
-
-        growth_today = sum(1 for r in today_rows if str(r["kind"]) == "growth")
-        promo_today = sum(1 for r in today_rows if str(r["kind"]) == "promo")
 
         remaining = daily_target - total_today
         need_growth = min(remaining, max(0, target_growth - growth_today))

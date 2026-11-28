@@ -26,6 +26,7 @@ from videocreator.api.v1.routes_onboarding_v1 import router as onboarding_v1_rou
 from videocreator.api.v1.routes_production import router as production_router
 from videocreator.api.v1.routes_publishing import router as publishing_router
 from videocreator.api.v1.routes_resources import router as resources_router
+from videocreator.api.v1.routes_series_v1 import router as series_v1_router
 from videocreator.api.v1.routes_settings_v1 import router as settings_v1_router
 from videocreator.api.v1.routes_specialized_v1 import router as specialized_v1_router
 from videocreator.api.v1.routes_system import router as system_router
@@ -63,3 +64,4 @@ v1_router.include_router(offers_v1_router)
 v1_router.include_router(campaigns_v1_router)
 v1_router.include_router(conversions_v1_router)
 v1_router.include_router(network_v1_router)
+v1_router.include_router(series_v1_router)

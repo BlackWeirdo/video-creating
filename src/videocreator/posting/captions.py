@@ -49,6 +49,25 @@ def format_platform_caption(video_row: dict[str, Any], platform: str) -> str:
     return text
 
 
+def _extract_series_title(db_file: Path, video_row: dict[str, Any]) -> str:
+    sid = video_row.get("suggestion_id")
+    if sid is None:
+        return ""
+    sug = query_one(db_file, "SELECT formula_json FROM suggestions WHERE id = ?", (int(sid),))
+    if not sug or not sug.get("formula_json"):
+        return ""
+    try:
+        formula = json.loads(str(sug["formula_json"]))
+    except Exception:
+        return ""
+    if not isinstance(formula, dict):
+        return ""
+    series_obj = formula.get("series")
+    if not isinstance(series_obj, dict):
+        return ""
+    return str(series_obj.get("title") or "").strip()
+
+
 def build_publish_caption(
     paths: AppPaths,
     video_row: dict[str, Any],
@@ -57,7 +76,7 @@ def build_publish_caption(
     tracked_link: dict[str, Any] | None = None,
     bio_url: str = "",
 ) -> str:
-    """Builds the live publish caption (body -> link/bio line -> [disclosure slot] -> hashtags) within `max_caption_chars` (D6, D7)."""
+    """Builds the live publish caption ([series title] -> body -> link/bio line -> [disclosure slot] -> hashtags) within `max_caption_chars` (D6, D7, P3-D10)."""
     plat = str(platform or "").strip().lower()
     settings = load_settings(paths.config_file)
     clickable_platforms = {
@@ -66,6 +85,7 @@ def build_publish_caption(
         if str(p).strip()
     }
 
+    series_title = _extract_series_title(paths.db_file, video_row)
     text, tags = _extract_caption_parts(video_row, plat)
 
     link_line = ""
@@ -127,10 +147,13 @@ def build_publish_caption(
         tail_blocks.append(hashtags_line)
 
     tail_str = "\n\n".join(tail_blocks)
-    if text and tail_str:
-        full_caption = f"{text}\n\n{tail_str}"
-    elif text:
-        full_caption = text
+    head_text = (
+        f"{series_title}\n{text}" if (series_title and text) else (series_title or text)
+    )
+    if head_text and tail_str:
+        full_caption = f"{head_text}\n\n{tail_str}"
+    elif head_text:
+        full_caption = head_text
     else:
         full_caption = tail_str
 
@@ -139,18 +162,38 @@ def build_publish_caption(
     if len(full_caption) <= max_chars:
         return full_caption
 
+    if not series_title:
+        if not tail_str:
+            if max_chars <= 0:
+                return ""
+            budget = max(0, max_chars - 1)
+            return f"{text[:budget].rstrip()}…" if budget > 0 else "…"
+
+        avail_body = max_chars - len(tail_str) - 3  # 2 for "\n\n" + 1 for "…"
+        if avail_body >= 1:
+            trimmed_body = f"{text[:avail_body].rstrip()}…"
+            return f"{trimmed_body}\n\n{tail_str}"
+
+        return tail_str[:max_chars]
+
+    # Series episode title stays as the first line when trimming body, while preserving tail_str (D10, P2-D7).
+    if text:
+        prefix_len = len(series_title) + 1  # "\n"
+        suffix_len = (len(tail_str) + 2) if tail_str else 0  # "\n\n"
+        avail_body = max_chars - prefix_len - suffix_len - 1  # "…"
+        if avail_body >= 1:
+            trimmed_body = f"{series_title}\n{text[:avail_body].rstrip()}…"
+            return f"{trimmed_body}\n\n{tail_str}" if tail_str else trimmed_body
+
+    no_body = f"{series_title}\n\n{tail_str}" if tail_str else series_title
+    if len(no_body) <= max_chars:
+        return no_body
     if not tail_str:
         if max_chars <= 0:
             return ""
         budget = max(0, max_chars - 1)
-        return f"{text[:budget].rstrip()}…" if budget > 0 else "…"
-
-    avail_body = max_chars - len(tail_str) - 3  # 2 for "\n\n" + 1 for "…"
-    if avail_body >= 1:
-        trimmed_body = f"{text[:avail_body].rstrip()}…"
-        return f"{trimmed_body}\n\n{tail_str}"
-
-    return tail_str[:max_chars]
+        return f"{series_title[:budget].rstrip()}…" if budget > 0 else "…"
+    return no_body[:max_chars]
 
 
 def build_manual_bundle_zip(paths: AppPaths, video_id: int) -> Path:

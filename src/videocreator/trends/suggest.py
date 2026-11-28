@@ -284,6 +284,7 @@ def make_suggestions(
     offer_id: int | None = None,
     preferred_format_id: int | None = None,
     preferred_angle: str | None = None,
+    series: dict[str, Any] | None = None,
     enforce_daily_cap: bool = True,
     notify: bool = True,
     auto_produce: bool = True,
@@ -424,6 +425,16 @@ def make_suggestions(
     else:
         kind_block = ""
 
+    series_note = ""
+    if isinstance(series, dict) and series.get("id") is not None:
+        ser_name = str(series.get("name") or "").strip()
+        ser_num = int(series.get("number") or 1)
+        ser_title = str(series.get("title") or "").strip() or f"{ser_name} #{ser_num}".strip()
+        series_note = (
+            f'- Ý tưởng này là tập "{ser_title}" của series "{ser_name}"; '
+            "hãy giữ khung mở đầu nhận diện quen thuộc của series.\n"
+        )
+
     shot_block = (
         f"\nTÓM TẮT KHO SHOT HIỆN CÓ:\n{json.dumps(lib_summary, ensure_ascii=False)}"
     )
@@ -432,6 +443,7 @@ def make_suggestions(
         f"{kind_block}"
         f"Dựa trên danh sách phân tích xu hướng bên dưới và KHO SHOT HIỆN CÓ, hãy đề xuất tối đa {max_suggestions} ý tưởng video bám sát cấu trúc xu hướng nhất.\n"
         f"{pref_format_note}"
+        f"{series_note}"
         "- Hãy lập danh sách `beats` theo từng nhịp của xu hướng (`role`, `duration_s`, `visual_source`, `description`, `shot_id`, `product_visible`).\n"
         "  + Dùng `visual_source='footage'` kèm `shot_id` có thật trong `KHO SHOT HIỆN CÓ` khi kho có cảnh phù hợp; dùng `product_motion`, `ai_broll`, `presenter` hoặc `text_card` (với `shot_id=null`) cho các nhịp cần sinh mới.\n"
         "- Đồng thời điền `recommended_shot_ids` và `beat_shot_map` cho các shot có sẵn.\n"
@@ -506,6 +518,12 @@ def make_suggestions(
                 "recommended_shot_ids": rec_shots,
                 "missing_shots": missing,
             }
+            if isinstance(series, dict) and series.get("id") is not None:
+                formula_payload["series"] = {
+                    "id": int(series["id"]),
+                    "number": int(series.get("number") or 1),
+                    "title": str(series.get("title") or ""),
+                }
             if beat_map:
                 formula_payload["beat_shot_map"] = beat_map
             if normalized_beats:

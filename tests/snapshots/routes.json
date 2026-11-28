@@ -2804,6 +2804,38 @@
     "methods": [
       "GET"
     ],
+    "path": "/api/v1/workspaces/{workspace_id}/series",
+    "module": "videocreator.api.v1.routes_series_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/workspaces/{workspace_id}/series",
+    "module": "videocreator.api.v1.routes_series_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "PATCH"
+    ],
+    "path": "/api/v1/series/{series_id}",
+    "module": "videocreator.api.v1.routes_series_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "DELETE"
+    ],
+    "path": "/api/v1/series/{series_id}",
+    "module": "videocreator.api.v1.routes_series_v1"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "GET"
+    ],
     "path": "/freecut/{subpath:path}",
     "module": "videocreator.api.mounts.freecut_bridge"
   },

@@ -26,6 +26,7 @@ import {
   TextInput,
 } from "@/components/ui/form-controls";
 import { ModalDialog } from "@/components/ui/overlays";
+import { ChannelSeriesSection } from "@/app/settings/ChannelSeriesSection";
 
 export type ChannelStage = "launch" | "growth" | "monetize";
 
@@ -717,6 +718,8 @@ export function ChannelProfileTab({ onMessage, onError }: ChannelProfileTabProps
           )}
         </Card>
       </form>
+
+      <ChannelSeriesSection onError={onError} onMessage={onMessage} />
 
       <ModalDialog
         open={bootstrapOpen}
