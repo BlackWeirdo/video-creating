@@ -18,8 +18,8 @@ Bạn đã quyết định (2026-11-28) kiểm P2, P3, P4 một lượt sau khi 
 
 ## 1. Sao lưu và nâng cấp DB (`043` → `046`)
 
-- [ ] Tắt app. Sao lưu DB (tab "Sao lưu & Khôi phục (.vcx)" trong `/settings`, hoặc chép cả `app.db`, `app.db-wal`, `app.db-shm` khi app **đã tắt**).
-- [ ] Ghi số hàng trước khi nâng cấp:
+- [x] Tắt app. Sao lưu DB (tab "Sao lưu & Khôi phục (.vcx)" trong `/settings`, hoặc chép cả `app.db`, `app.db-wal`, `app.db-shm` khi app **đã tắt**).
+- [x] Ghi số hàng trước khi nâng cấp:
   ```powershell
   @'
   import os, sqlite3
@@ -30,9 +30,9 @@ Bạn đã quyết định (2026-11-28) kiểm P2, P3, P4 một lượt sau khi 
       print(t, c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0])
   '@ | uv run python -
   ```
-- [ ] `npm run build` trong `web-next`, rồi mở app.
-- [ ] Chạy lại lệnh trên: `user_version` = `46`, mọi số hàng **không đổi**.
-- [ ] Kiểm toàn vẹn (cả hai dòng phải là `[('ok',)]` và `[]`):
+- [x] `npm run build` trong `web-next`, rồi mở app.
+- [x] Chạy lại lệnh trên: `user_version` = `46`, mọi số hàng **không đổi**.
+- [x] Kiểm toàn vẹn (cả hai dòng phải là `[('ok',)]` và `[]`):
   ```powershell
   @'
   import os, sqlite3
@@ -60,14 +60,14 @@ Tài khoản nối trước P4 không có quyền đọc follower TikTok/Threads
 
 ## 3. Thông tin kênh và trang bio (WP-4.7)
 
-- [ ] `/settings` → tab "Hồ sơ kênh" → khối "Thông tin kênh": đổi tên, ngách, Telegram Chat ID rồi bấm "Lưu thông tin kênh". Tải lại trang → giá trị mới còn nguyên; tên kênh mới hiện ở bộ chọn kênh.
+- [x] `/settings` → tab "Hồ sơ kênh" → khối "Thông tin kênh": đổi tên, ngách, Telegram Chat ID rồi bấm "Lưu thông tin kênh". Tải lại trang → giá trị mới còn nguyên; tên kênh mới hiện ở bộ chọn kênh.
 - [ ] Đang gõ dở trong khối này thì chuyển sang tab khác rồi quay lại → chữ đang gõ không bị ghi đè bằng giá trị cũ khi chưa lưu.
 - [ ] (Nếu đặt Telegram Chat ID) dán một link video bằng `/link` trong nhóm chat đó → trend item vào đúng kênh (hoàn tất bước tùy chọn của P3 mục 2).
 - [ ] (Chỉ khi có kênh có nút CTA bio mà R2 **chưa** cấu hình) sau 1 giờ, `logs\app.log` có dòng `R2 chưa cấu hình; bỏ qua làm mới trang bio`, **không** có dòng lỗi bio mỗi giờ.
 
 ## 4. Follower TikTok và Threads (WP-4.4)
 
-- [ ] `/network` có dòng chú thích `Tài khoản nối trước bản này cần nối lại để đọc follower TikTok/Threads và bình luận.`
+- [x] `/network` có dòng chú thích `Tài khoản nối trước bản này cần nối lại để đọc follower TikTok/Threads và bình luận.`
 - [ ] Bấm "Cập nhật ngay": tài khoản TikTok và Threads đã nối lại có số follower **đúng với số trên app nền tảng** (không còn `—`).
 - [ ] Tài khoản chưa nối lại vẫn hiện `—`, trang không lỗi; đăng bài của tài khoản đó vẫn chạy.
 
@@ -75,8 +75,8 @@ Tài khoản nối trước P4 không có quyền đọc follower TikTok/Threads
 
 Mức 3 chỉ mở khi campaign đã chạy mức 2 **liên tục ≥ 14 ngày** và có **≥ 10 video tự duyệt** sau mốc đó, không video nào có bài đăng lỗi. Phần này kiểm được sớm nhất 14 ngày sau khi nâng một campaign lên mức 2.
 
-- [ ] `/campaigns/<id>` của campaign mức 2: hiện `<n>/14 ngày ở mức 2 · <m>/10 video tự duyệt` kèm lý do; lựa chọn "Mức 3" bị khoá ("Chưa đủ điều kiện").
-- [ ] Campaign mức 1: "Mức 3" bị khoá. Hạ mức (3 → 2, 2 → 1) luôn được.
+- [x] `/campaigns/<id>` của campaign mức 2: hiện `<n>/14 ngày ở mức 2 · <m>/10 video tự duyệt` kèm lý do; lựa chọn "Mức 3" bị khoá ("Chưa đủ điều kiện").
+- [x] Campaign mức 1: "Mức 3" bị khoá. Hạ mức (3 → 2, 2 → 1) luôn được.
 - [ ] Khi đủ điều kiện: chọn "Mức 3" → badge `Mức tự động 3 (chỉ nhận digest)`.
 - [ ] Trong vài ngày chạy mức 3:
   - [ ] Video đạt cổng được tự duyệt và lên lịch **không** có tin Telegram xin duyệt, và **không** có tin "✅ Đã đăng" khi đăng thành công.
@@ -90,10 +90,10 @@ Mức 3 chỉ mở khi campaign đã chạy mức 2 **liên tục ≥ 14 ngày**
 
 Chỉ áp cho item **promo** của campaign ở **mức ≥ 2**. Mỗi biến thể tốn 1 lượt dựng.
 
-- [ ] `/campaigns/<id>` của một campaign mức 2 có offer: chọn "3 biến thể hook (promo)". Nếu campaign có `renders_per_day`, đặt ≥ 3.
-- [ ] Item promo kế tiếp ra **3 video** cùng ý tưởng nhưng kịch bản khác nhau. Trong lúc còn video đang dựng: **không** có tin Telegram nào cho các video đã xong, không video nào được tự duyệt.
-- [ ] Khi cả 3 xong: đúng **1** video được giữ (tự duyệt nếu đạt cổng, ngược lại gửi Telegram xin duyệt một lần), 2 video còn lại `superseded` (biến mất khỏi `/approval`).
-- [ ] Kiểm bằng SQL (sửa `SID = 0` thành `suggestion_id` của item, xem trên kanban hoặc API `GET /api/v1/campaigns/<id>/items`):
+- [x] `/campaigns/<id>` của một campaign mức 2 có offer: chọn "3 biến thể hook (promo)". Nếu campaign có `renders_per_day`, đặt ≥ 3.
+- [x] Item promo kế tiếp ra **3 video** cùng ý tưởng nhưng kịch bản khác nhau. Trong lúc còn video đang dựng: **không** có tin Telegram nào cho các video đã xong, không video nào được tự duyệt.
+- [x] Khi cả 3 xong: đúng **1** video được giữ (tự duyệt nếu đạt cổng, ngược lại gửi Telegram xin duyệt một lần), 2 video còn lại `superseded` (biến mất khỏi `/approval`).
+- [x] Kiểm bằng SQL (sửa `SID = 0` thành `suggestion_id` của item, xem trên kanban hoặc API `GET /api/v1/campaigns/<id>/items`):
   ```powershell
   @'
   import os, sqlite3
@@ -105,22 +105,22 @@ Chỉ áp cho item **promo** của campaign ở **mức ≥ 2**. Mỗi biến th
   print(c.execute("SELECT id, stage, video_id, chosen_video_id FROM content_items WHERE suggestion_id = ?", (sid,)).fetchall())
   '@ | uv run python -
   ```
-- [ ] Video được giữ có `quality_score` cao nhất trong các video đạt cổng.
-- [ ] Bấm "Làm lại" video được giữ (nếu nó còn chờ duyệt) → video làm lại xong vẫn xuất hiện trên kanban của item, item đi tiếp tới "Đã lên lịch"/"Đã đăng" (không kẹt ở "Đã nhận").
-- [ ] Item **growth** và campaign **mức 1** vẫn chỉ ra 1 video dù đặt 3 biến thể.
+- [x] Video được giữ có `quality_score` cao nhất trong các video đạt cổng.
+- [x] Bấm "Làm lại" video được giữ (nếu nó còn chờ duyệt) → video làm lại xong vẫn xuất hiện trên kanban của item, item đi tiếp tới "Đã lên lịch"/"Đã đăng" (không kẹt ở "Đã nhận").
+- [x] Item **growth** và campaign **mức 1** vẫn chỉ ra 1 video dù đặt 3 biến thể.
 
 ## 7. Quảng bá chéo (WP-4.3)
 
 - [ ] `/approval` → "Kết nối Kênh MXH": điền "Link hồ sơ kênh" cho các tài khoản của **kênh đích** (vd `https://facebook.com/<trang>`). Điền `javascript:...` → báo lỗi.
-- [ ] `/network` → "Quảng bá chéo giữa các kênh": tạo đợt từ kênh nguồn A sang kênh đích B. Chọn trùng nguồn và đích → báo lỗi; tạo trùng cặp → báo lỗi.
-- [ ] Trong vòng 10 phút: kanban của campaign chính (id nhỏ nhất, đang chạy) của kênh A có 1 item growth mới; **cả tuần đó** không có item quảng bá chéo thứ hai cho cùng đợt. Tuần sau (từ thứ Hai) có item mới.
-- [ ] Video của item: cảnh cuối nhắc khán giả theo dõi kênh B, giọng vẫn là giọng kênh A.
+- [x] `/network` → "Quảng bá chéo giữa các kênh": tạo đợt từ kênh nguồn A sang kênh đích B. Chọn trùng nguồn và đích → báo lỗi; tạo trùng cặp → báo lỗi.
+- [x] Trong vòng 10 phút: kanban của campaign chính (id nhỏ nhất, đang chạy) của kênh A có 1 item growth mới; **cả tuần đó** không có item quảng bá chéo thứ hai cho cùng đợt. Tuần sau (từ thứ Hai) có item mới.
+- [x] Video của item: cảnh cuối nhắc khán giả theo dõi kênh B, giọng vẫn là giọng kênh A.
 - [ ] Caption khi đăng:
   - [ ] Nền tảng có link bấm được (vd Facebook) và kênh B có tài khoản cùng nền tảng với link hồ sơ: dòng `👉 Theo dõi <tên kênh B>: <link>`.
   - [ ] Nền tảng không bấm được link (vd TikTok): dòng `👉 Tìm kênh <tên kênh B> trên TikTok`.
   - [ ] Kênh B không có tài khoản trên nền tảng đó: không có dòng này.
   - [ ] Threads với lời dài: caption ≤ 500 ký tự và vẫn giữ dòng này.
-- [ ] Bấm "Tạm dừng" / "Kết thúc" đợt → không có item mới. Đợt đã kết thúc không mở lại được.
+- [x] Bấm "Tạm dừng" / "Kết thúc" đợt → không có item mới. Đợt đã kết thúc không mở lại được.
 
 ## 8. Cờ quảng cáo qua API (WP-4.6, tùy chọn)
 
@@ -143,7 +143,7 @@ AI chỉ soạn nháp. **Không có gì được gửi nếu bạn chưa bấm "
 - [ ] `/network` → "Bình luận chờ trả lời" → bấm "Thu bình luận ngay" (hoặc chờ tối đa 1 giờ): bình luận hiện kèm tác giả, nền tảng, link bài và câu trả lời nháp.
 - [ ] Nháp ngắn (≤ 300 ký tự), lịch sự, chỉ nói thông tin có trong offer, không hứa giảm giá. Bình luận spam/xúc phạm → nháp rỗng.
 - [ ] Tài khoản thiếu quyền bình luận → khối hiện lỗi theo tài khoản, có gợi ý nối lại; các tài khoản khác vẫn thu được.
-- [ ] Chờ qua ít nhất 1 lượt tick hằng giờ, rồi kiểm **không có trả lời nào được gửi tự động** (dòng đầu phải không có `sent`; nếu có, ghi lỗi nghiêm trọng ở mục 11):
+- [x] Chờ qua ít nhất 1 lượt tick hằng giờ, rồi kiểm **không có trả lời nào được gửi tự động** (dòng đầu phải không có `sent`; nếu có, ghi lỗi nghiêm trọng ở mục 11):
   ```powershell
   @'
   import os, sqlite3
@@ -161,17 +161,19 @@ AI chỉ soạn nháp. **Không có gì được gửi nếu bạn chưa bấm "
 ## 10. Hành vi cũ không đổi khi chưa bật gì
 
 - [ ] Campaign mức 1, mức 2 với `hook_variants = 1`: tin Telegram xin duyệt và "✅ Đã đăng" vẫn gửi như trước.
-- [ ] Không bật `api_ad_flags`: bài đăng không có nhãn quảng cáo mới.
-- [ ] Kênh không có đợt quảng bá chéo: caption không có dòng `👉 Theo dõi` / `👉 Tìm kênh`.
+- [x] Không bật `api_ad_flags`: bài đăng không có nhãn quảng cáo mới.
+- [x] Kênh không có đợt quảng bá chéo: caption không có dòng `👉 Theo dõi` / `👉 Tìm kênh`.
 - [ ] Tin hoãn trong giờ yên lặng (video xong lúc đêm) vẫn tới Telegram sau giờ yên lặng.
 
 ## 11. Ghi lỗi gặp phải
 
 | Ngày giờ | Bước | Mô tả (kết quả thực tế ↔ mong đợi) | Ảnh/log |
 |---|---|---|---|
-| | | | |
+| 2026-11-28 22:23 | Mục 3 (WP-4.7) — giữ chữ đang gõ dở khi chuyển tab | Thực tế: Gõ thêm chữ trong khối "Thông tin kênh" (chưa bấm Lưu), chuyển sang tab khác trong `/settings` rồi quay lại tab "Hồ sơ kênh" thì chữ đang gõ bị mất, quay về giá trị cũ ban đầu (do `TabPanel` unmount `ChannelProfileTab`). ↔ Mong đợi: Chữ đang gõ dở không bị ghi đè bằng giá trị cũ khi chưa lưu. | `web-next/src/app/settings/page.tsx`, `ChannelProfileTab.tsx` |
+| 2026-11-29 08:28 | Mục 2, 3.3–3.4, 4.2–4.3, 7.1, 7.5, 8, 9 (trừ SQL 9.5), 10.1, 10.4 | Chưa bật / chưa kết nối tài khoản MXH thật (`accounts = 0`), chưa cấu hình R2 (`r2.bucket = ""`) và bot Telegram (`TELEGRAM_BOT_TOKEN` chưa đặt), cờ tùy chọn `api_ad_flags = false` mặc định tắt. | Ghi nhận "chưa bật" theo quy tắc dòng 7 |
+| 2026-11-29 08:28 | Mục 5.3–5.4 (chạy thực tế Mức tự động 3 trong vài ngày) | Chưa bật / chờ chiến dịch chạy Mức 2 đủ ≥ 14 ngày liên tục và ≥ 10 video tự duyệt thực tế. Đã xác nhận giao diện khóa Mức 3 ở cả Mức 1 và Mức 2 (`0/14 ngày ở mức 2 · 0/10 video tự duyệt`). | Ghi nhận "chưa bật" theo quy tắc dòng 7 & mục 5 |
 
 ## 12. Kết luận
 
 - [ ] Đạt mục 1–4, 6, 7, 9, 10 (mục 5 khi đủ 14 ngày; mục 8 tùy chọn) → báo Claude; lộ trình P0–P4 hoàn tất phần kiểm máy thật.
-- [ ] Có lỗi ở mục 11 → gửi bảng lỗi cho Claude để viết handoff sửa P4.
+- [x] Có lỗi ở mục 11 → gửi bảng lỗi cho Claude để viết handoff sửa P4.
