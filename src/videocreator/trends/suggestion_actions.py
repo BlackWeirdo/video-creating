@@ -300,6 +300,7 @@ def accept_suggestion(
                     "trend_blueprint": trend_analysis,
                     "beat_shot_map": formula_obj.get("beat_shot_map") or [],
                 },
+                workspace_id=eff_ws_id,
                 actor=actor,
             )
             return enqueue_studio_job(paths.db_file, session_id)
