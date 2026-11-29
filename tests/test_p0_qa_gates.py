@@ -477,3 +477,57 @@ def test_structured_reject_via_api_and_telegram_feeds_into_planner_and_scorer(
     )
     assert "boring_hook" in score_prompt
     assert "ugly_visual" in score_prompt
+
+
+def test_text_card_only_video_triggers_backdrop_only_gate(tmp_path: Path) -> None:
+    app = create_app(data_dir=tmp_path, start_worker=False)
+    paths: AppPaths = app.state.paths
+
+    with get_conn(paths.db_file) as conn:
+        tc_asset = int(
+            conn.execute(
+                "INSERT INTO assets (workspace_id, kind, path, duration_s, meta_json) VALUES (1, 'broll', 'assets/tc.mp4', 5.6, '{\"text_card\": true}')"
+            ).lastrowid
+            or 0
+        )
+        real_asset = int(
+            conn.execute(
+                "INSERT INTO assets (workspace_id, kind, path, duration_s, meta_json) VALUES (1, 'broll', 'assets/muse.mp4', 5.0, '{\"source\": \"muse\"}')"
+            ).lastrowid
+            or 0
+        )
+        shot_tc = int(
+            conn.execute(
+                "INSERT INTO shots (asset_id, idx, start_s, end_s, has_product) VALUES (?, 0, 0.0, 5.4, 0)",
+                (tc_asset,),
+            ).lastrowid
+            or 0
+        )
+        shot_muse = int(
+            conn.execute(
+                "INSERT INTO shots (asset_id, idx, start_s, end_s, has_product) VALUES (?, 0, 0.0, 5.0, 0)",
+                (real_asset,),
+            ).lastrowid
+            or 0
+        )
+
+    vid_tc_only = _insert_video(
+        paths.db_file,
+        plan={
+            "title": "Text card only",
+            "shots": [{"shot_id": shot_tc, "start_s": 0.0, "duration_s": 5.4, "text": "Thẻ chữ"}],
+        },
+    )
+    assert evaluate_hard_gates(paths, vid_tc_only) == ["backdrop_only"]
+
+    vid_mixed = _insert_video(
+        paths.db_file,
+        plan={
+            "title": "Muse + Text card",
+            "shots": [
+                {"shot_id": shot_muse, "start_s": 0.0, "duration_s": 4.0, "text": "Cảnh AI"},
+                {"shot_id": shot_tc, "start_s": 0.0, "duration_s": 3.0, "text": "CTA"},
+            ],
+        },
+    )
+    assert evaluate_hard_gates(paths, vid_mixed) == []

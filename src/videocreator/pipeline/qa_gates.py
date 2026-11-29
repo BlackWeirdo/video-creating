@@ -23,7 +23,9 @@ def _is_studio_backdrop_shot(shot_row: dict[str, Any] | None) -> bool:
     if shot_row.get("footage_id") is not None or shot_row.get("asset_id") is None:
         return False
     meta = loads_or(shot_row.get("asset_meta_json"), {})
-    return isinstance(meta, dict) and meta.get("studio_backdrop") is True
+    return isinstance(meta, dict) and (
+        meta.get("studio_backdrop") is True or meta.get("text_card") is True
+    )
 
 
 def _has_rejected_asset_request_shots(paths: AppPaths, shot_ids: list[int]) -> bool:
@@ -63,7 +65,8 @@ def evaluate_hard_gates(paths: AppPaths, video_id: int) -> list[str]:
     """Evaluates hard QA gates for `video_id`, persists `qc_json.hard_gates`, and returns violation codes.
 
     Rules:
-    1. `backdrop_only`: every shot in `plan_json.shots` belongs to an asset with `meta_json.studio_backdrop = true`.
+    1. `backdrop_only`: every shot in `plan_json.shots` belongs to a placeholder asset with
+       `meta_json.studio_backdrop = true` or `meta_json.text_card = true`.
     2. `product_late`: video has `product_ids` but no shot with `has_product=1` starts within the first 2.0s.
     3. `unverified_claims`: `unsupported_claims_json` is non-empty.
     4. `fidelity_failed`: at least one shot in `plan_json.shots` has `assets.meta_json.fidelity_rejected = true`

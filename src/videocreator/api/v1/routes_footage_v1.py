@@ -69,6 +69,8 @@ def _detect_shot_source_kind(row: dict[str, Any], tags: list[str]) -> str:
     if isinstance(meta, dict):
         if meta.get("studio_backdrop"):
             return "studio_backdrop"
+        if meta.get("text_card"):
+            return "text_card"
         if str(meta.get("source") or "") == "muse":
             return "muse"
     if "muse_video" in tags:

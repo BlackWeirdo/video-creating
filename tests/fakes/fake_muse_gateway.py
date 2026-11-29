@@ -265,7 +265,7 @@ def build_fake_muse_app(state: FakeMuseGatewayState) -> FastAPI:
                 "name": rec["app"],
                 "key": raw_key,
                 "enabled": True,
-                "access": {"restricted": False, "models": []},
+                "access": {"restricted": False, "allow": []},
             }
         )
         return JSONResponse({"status": "approved", "api_key": raw_key, "code": rec["code"]})
@@ -409,7 +409,17 @@ def build_fake_muse_app(state: FakeMuseGatewayState) -> FastAPI:
         for k in state.keys:
             if k["id"] == kid:
                 if "access" in body:
-                    k["access"] = body["access"]
+                    acc = body["access"]
+                    if isinstance(acc, dict) and acc.get("restricted"):
+                        raw_allow = acc.get("allow")
+                        k["access"] = {
+                            "restricted": True,
+                            "allow": [str(v) for v in raw_allow if isinstance(v, str)]
+                            if isinstance(raw_allow, list)
+                            else [],
+                        }
+                    else:
+                        k.pop("access", None)
                 if "enabled" in body:
                     k["enabled"] = bool(body["enabled"])
         return JSONResponse({"ok": True})

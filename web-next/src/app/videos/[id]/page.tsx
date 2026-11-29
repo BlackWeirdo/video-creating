@@ -85,6 +85,7 @@ const SHOT_SOURCE_META: Record<
   footage: { label: "Footage thật", tone: "emerald" },
   muse: { label: "Muse AI", tone: "sky" },
   studio_backdrop: { label: "Nền Studio", tone: "amber" },
+  text_card: { label: "Thẻ chữ (nền tạm)", tone: "amber" },
   asset: { label: "Kho tư liệu", tone: "neutral" },
 };
 
@@ -344,11 +345,22 @@ export default function VideoDetailPage() {
         onDismiss={() => setActiveJobId(null)}
       />
 
-      {shots.some((s) => {
-        if (shotSourceMap[s.shot_id] === "studio_backdrop") return true;
-        const d = (shotDescMap[s.shot_id] || "").toLowerCase();
-        return d.includes("canvas") || d.includes("chưa có footage");
-      }) && (
+      {shots.length > 0 &&
+        (shots.some((s) => {
+          if (shotSourceMap[s.shot_id] === "studio_backdrop") return true;
+          const d = (shotDescMap[s.shot_id] || "").toLowerCase();
+          return d.includes("canvas") || d.includes("chưa có footage");
+        }) ||
+          shots.every((s) => {
+            const kind = shotSourceMap[s.shot_id];
+            const d = (shotDescMap[s.shot_id] || "").toLowerCase();
+            return (
+              kind === "text_card" ||
+              kind === "studio_backdrop" ||
+              d.includes("text card") ||
+              d.includes("thẻ chữ")
+            );
+          })) && (
         <div
           role="status"
           className="rounded-[11px] border border-[var(--st-amber-bd)] bg-[var(--st-amber-bg)] px-4 py-3 text-[12.5px] text-[var(--st-amber-tx)] flex items-start gap-2.5"

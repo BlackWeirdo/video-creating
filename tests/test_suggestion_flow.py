@@ -286,3 +286,29 @@ def test_failed_plan_job_reopens_accepted_suggestion_as_sent(tmp_path: Path) -> 
     assert res.status_code == 200
     reopened = [x for x in res.json()["suggestions"] if int(x["id"]) == 303]
     assert reopened and reopened[0]["status"] == "sent"
+
+
+def test_derive_voice_and_duration_enables_internal_tts_for_voiceover() -> None:
+    from videocreator.config import Settings
+    from videocreator.trends.suggestion_actions import _derive_voice_and_duration
+
+    cfg = Settings()
+    assert cfg.telegram.default_voice_lang == "none"
+    assert cfg.telegram.default_caption_lang == "vi"
+    assert cfg.voice.vi_provider == "edge"
+
+    vlang, dur = _derive_voice_and_duration(
+        cfg, {"audio_mode": "voiceover", "reference_duration_s": 30}
+    )
+    assert vlang == "vi"
+    assert dur == 30.0
+
+    for silent_mode in ("music_only", "asmr_original"):
+        m_lang, _ = _derive_voice_and_duration(
+            cfg, {"audio_mode": silent_mode, "reference_duration_s": 18}, has_music=True
+        )
+        assert m_lang == "none"
+        fb_lang, _ = _derive_voice_and_duration(
+            cfg, {"audio_mode": silent_mode, "reference_duration_s": 18}, has_music=False
+        )
+        assert fb_lang == "vi"

@@ -7,7 +7,7 @@ import wave
 from pathlib import Path
 from typing import Any
 
-from videocreator.db import get_conn, query_one
+from videocreator.db import get_conn, query_all, query_one
 from videocreator.paths import AppPaths
 from videocreator.pipeline.ffmpeg import RenderError, run_ffmpeg
 from videocreator.pipeline.subtitles import SubtitleEvent
@@ -181,6 +181,34 @@ def ensure_full_ai_canvas_shot(paths: AppPaths, workspace_id: int, aspect_ratio:
     return s_id
 
 
+def _find_real_workspace_video(paths: AppPaths, workspace_id: int) -> Path | None:
+    """Finds a real (non-backdrop, non-text-card) video file in `workspace_id` to derive a blurred B-roll card."""
+    rows = query_all(
+        paths.db_file,
+        """
+        SELECT COALESCE(f.path, a.path) AS rel_path
+        FROM shots s
+        LEFT JOIN footage f ON s.footage_id = f.id
+        LEFT JOIN assets a ON s.asset_id = a.id
+        WHERE (f.path IS NOT NULL OR a.path IS NOT NULL)
+          AND COALESCE(f.workspace_id, a.workspace_id, 1) = ?
+          AND COALESCE(json_extract(a.meta_json, '$.studio_backdrop'), 0) != 1
+          AND COALESCE(json_extract(a.meta_json, '$.text_card'), 0) != 1
+          AND COALESCE(json_extract(a.meta_json, '$.fidelity_rejected'), 0) != 1
+        ORDER BY s.quality DESC, s.id DESC
+        LIMIT 10
+        """,
+        (int(workspace_id),),
+    )
+    for r in rows:
+        rel = r.get("rel_path")
+        if rel:
+            cand = paths.media_dir / str(rel)
+            if cand.is_file():
+                return cand
+    return None
+
+
 def render_text_card_shot(
     paths: AppPaths,
     workspace_id: int,
@@ -214,35 +242,70 @@ def render_text_card_shot(
 
     dest = paths.media_dir / rel_path
     dest.parent.mkdir(parents=True, exist_ok=True)
-    still_png = dest.with_suffix(".textcard.png")
-    try:
-        render_styled_still_png(still_png, w=w, h=h, seed=seed_tag)
-        frames = 168  # 5.6s at 30fps
-        zp = (
-            f"zoompan=z='min(zoom+0.0015,1.18)':d={frames}:"
-            f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={w}x{h}:fps=30,format=yuv420p"
+    real_bg = _find_real_workspace_video(paths, ws_id)
+    if real_bg is not None:
+        vf_blur = (
+            f"scale={w}:{h}:force_original_aspect_ratio=increase,"
+            f"crop={w}:{h},"
+            f"boxblur=16:2,"
+            f"eq=brightness=-0.12:saturation=0.88,"
+            f"fps=30,format=yuv420p"
         )
-        run_ffmpeg(
-            [
-                "-i",
-                str(still_png.resolve()),
-                "-vf",
-                zp,
-                "-t",
-                "5.60",
-                "-c:v",
-                "libx264",
-                "-preset",
-                "veryfast",
-                "-pix_fmt",
-                "yuv420p",
-                "-an",
-                str(dest.resolve()),
-            ],
-            allow_creative_filters=True,
-        )
-    finally:
-        still_png.unlink(missing_ok=True)
+        try:
+            run_ffmpeg(
+                [
+                    "-stream_loop",
+                    "-1",
+                    "-i",
+                    str(real_bg.resolve()),
+                    "-vf",
+                    vf_blur,
+                    "-t",
+                    "5.60",
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "veryfast",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-an",
+                    str(dest.resolve()),
+                ],
+                allow_creative_filters=True,
+            )
+        except Exception:
+            real_bg = None
+
+    if real_bg is None:
+        still_png = dest.with_suffix(".textcard.png")
+        try:
+            render_styled_still_png(still_png, w=w, h=h, seed=seed_tag)
+            frames = 168  # 5.6s at 30fps
+            zp = (
+                f"zoompan=z='min(zoom+0.0015,1.18)':d={frames}:"
+                f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={w}x{h}:fps=30,format=yuv420p"
+            )
+            run_ffmpeg(
+                [
+                    "-i",
+                    str(still_png.resolve()),
+                    "-vf",
+                    zp,
+                    "-t",
+                    "5.60",
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "veryfast",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-an",
+                    str(dest.resolve()),
+                ],
+                allow_creative_filters=True,
+            )
+        finally:
+            still_png.unlink(missing_ok=True)
 
     with get_conn(paths.db_file) as conn:
         a_id = int(

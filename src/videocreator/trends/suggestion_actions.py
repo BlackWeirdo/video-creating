@@ -24,8 +24,23 @@ from videocreator.trends.suggestion_formula import load_suggestion_formula
 logger = logging.getLogger("videocreator.trends.suggest")
 
 
+def _tts_fallback_lang(cfg: Settings) -> Literal["none", "vi", "en"]:
+    if cfg.telegram.default_voice_lang in ("vi", "en"):
+        return cfg.telegram.default_voice_lang
+    fallback_lang = cfg.telegram.default_caption_lang
+    tts_prov = cfg.voice.en_provider if fallback_lang == "en" else cfg.voice.vi_provider
+    if (tts_prov and str(tts_prov).strip().lower() not in ("", "none", "off")) or (
+        REPO_ROOT / "tools" / "MoneyPrinterTurbo"
+    ).exists():
+        return fallback_lang
+    return "none"
+
+
 def _derive_voice_and_duration(
-    cfg: Settings, trend_analysis: dict[str, Any]
+    cfg: Settings,
+    trend_analysis: dict[str, Any],
+    *,
+    has_music: bool = True,
 ) -> tuple[Literal["none", "vi", "en"], float]:
     ref_dur = 0.0
     try:
@@ -36,16 +51,15 @@ def _derive_voice_and_duration(
 
     audio_mode = str(trend_analysis.get("audio_mode") or "").strip().lower()
     if audio_mode in ("music_only", "asmr_original"):
-        voice_lang: Literal["none", "vi", "en"] = "none"
+        voice_lang: Literal["none", "vi", "en"] = "none" if has_music else _tts_fallback_lang(cfg)
     elif audio_mode == "voiceover":
-        if cfg.telegram.default_voice_lang in ("vi", "en"):
-            voice_lang = cfg.telegram.default_voice_lang
-        elif (REPO_ROOT / "tools" / "MoneyPrinterTurbo").exists():
-            voice_lang = cfg.telegram.default_caption_lang
-        else:
-            voice_lang = "none"
+        voice_lang = _tts_fallback_lang(cfg)
     else:
-        voice_lang = cfg.telegram.default_voice_lang
+        voice_lang = (
+            cfg.telegram.default_voice_lang
+            if (cfg.telegram.default_voice_lang in ("vi", "en") or has_music)
+            else _tts_fallback_lang(cfg)
+        )
 
     return voice_lang, target_duration_s
 
@@ -142,7 +156,17 @@ def accept_suggestion(
         if isinstance(formula_obj.get("trend_analysis"), dict)
         else {}
     )
-    voice_lang, target_duration_s = _derive_voice_and_duration(cfg, trend_analysis)
+    has_music = (
+        pick_music_asset_record(
+            paths,
+            music_mood=str(trend_analysis.get("music_mood") or ""),
+            energy_level=str(trend_analysis.get("energy_level") or ""),
+        )
+        is not None
+    )
+    voice_lang, target_duration_s = _derive_voice_and_duration(
+        cfg, trend_analysis, has_music=has_music
+    )
 
     shots_ok = _has_usable_shots(paths, eff_ws_id)
     use_asset_resolver = False

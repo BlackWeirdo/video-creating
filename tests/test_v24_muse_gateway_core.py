@@ -93,8 +93,8 @@ def test_one_click_pairing_saves_secret_without_leaking_and_restricts_models(
         assert sec.has("MUSE_GATEWAY_API_KEY")
         assert sec.has("MUSE_GATEWAY_WEBHOOK_SECRET")
         assert gw.state.keys[-1]["access"]["restricted"] is True
-        assert "muse-video" in gw.state.keys[-1]["access"]["models"]
-        assert "muse-pro-combo" in gw.state.keys[-1]["access"]["models"]
+        assert "muse-video" in gw.state.keys[-1]["access"]["allow"]
+        assert "muse-pro-combo" in gw.state.keys[-1]["access"]["allow"]
 
 
 def test_dispatcher_capacity_ceiling_workspace_fairness_and_priority(

@@ -197,6 +197,23 @@ def _render_to_master(
     row_vlang = str(video_row.get("voice_lang") or "none")
     plan_vlang = str(plan.get("voice_lang") or "")
     voice_lang = row_vlang if row_vlang in ("vi", "en") else (plan_vlang or row_vlang or "none")
+    keep_audio = bool(settings.render.keep_original_audio or audio_mode == "asmr_original")
+
+    if voice_lang == "none" and music_rec is None and not keep_audio:
+        has_dialogue = any(str(ps.get("text") or "").strip() for ps in planned_shots)
+        if has_dialogue:
+            fb_lang = str(
+                video_row.get("caption_lang")
+                or plan.get("caption_lang")
+                or settings.telegram.default_caption_lang
+                or "vi"
+            ).strip()
+            if fb_lang not in ("vi", "en"):
+                fb_lang = "vi"
+            tts_prov = settings.voice.en_provider if fb_lang == "en" else settings.voice.vi_provider
+            if tts_prov and str(tts_prov).strip().lower() not in ("", "none", "off"):
+                voice_lang = fb_lang
+                row_vlang = fb_lang
 
     want_beat_sync = bool(blueprint) or bool(plan.get("beat_sync"))
     if row_vlang == "none" and want_beat_sync and music_rec is not None:
@@ -208,7 +225,6 @@ def _render_to_master(
                 beat_times,
             )
 
-    keep_audio = bool(settings.render.keep_original_audio or audio_mode == "asmr_original")
     seg_files, sub_events, cut_duration_s = cut_shot_segments(
         paths,
         planned_shots,

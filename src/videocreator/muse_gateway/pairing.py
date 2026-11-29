@@ -107,7 +107,7 @@ def _restrict_paired_key_models(base_url: str, app_name: str) -> None:
         allowed = sorted({*DEFAULT_ALLOWED_MUSE_MODELS, *combo_names})
         httpx.patch(
             f"{base_url}/api/keys",
-            json={"id": key_id, "access": {"restricted": True, "models": allowed}},
+            json={"id": key_id, "access": {"restricted": True, "allow": allowed}},
             timeout=8.0,
             trust_env=False,
         )

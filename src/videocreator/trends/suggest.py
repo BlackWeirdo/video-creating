@@ -459,7 +459,7 @@ def make_suggestions(
         f"{series_note}"
         f"{cross_promo_note}"
         "- Hãy lập danh sách `beats` theo từng nhịp của xu hướng (`role`, `duration_s`, `visual_source`, `description`, `shot_id`, `product_visible`).\n"
-        "  + Dùng `visual_source='footage'` kèm `shot_id` có thật trong `KHO SHOT HIỆN CÓ` khi kho có cảnh phù hợp; dùng `product_motion`, `ai_broll`, `presenter` hoặc `text_card` (với `shot_id=null`) cho các nhịp cần sinh mới.\n"
+        "  + Dùng `visual_source='footage'` kèm `shot_id` có thật trong `KHO SHOT HIỆN CÓ` khi kho có cảnh phù hợp; dùng `product_motion`, `ai_broll` hoặc `presenter` (với `shot_id=null`) cho các nhịp cần sinh cảnh video AI mới; chỉ dùng `text_card` khi không cần hình ảnh chuyển động.\n"
         "- Đồng thời điền `recommended_shot_ids` và `beat_shot_map` cho các shot có sẵn.\n"
         "- Chỉ điền `missing_shots` khi kho shot thực sự không đủ cảnh để dựng thành video hoàn chỉnh; nếu đã có đủ shot để dựng (`total_shots > 0` và `recommended_shot_ids` không rỗng) thì để `missing_shots` là chuỗi rỗng `\"\"`.\n\n"
         f"PHÂN TÍCH XU HƯỚNG:\n{json.dumps(trend_blocks, ensure_ascii=False)}\n"
