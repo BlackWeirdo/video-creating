@@ -17,6 +17,7 @@ HOOK_TIMES_S: tuple[float, ...] = (0.3, 1.3, 2.3)  # 0.3 s skips a black first f
 MAX_FRAMES = 12
 MIN_GAP_S = 0.5
 FALLBACK_SHOT_FRAMES = 6
+SCORE_FRAME_MAX_SIDE = 768  # Keep scoring payload under ~1 MB for third-party gateways
 
 
 def frame_times(plan: dict[str, Any], duration_s: float) -> list[float]:
@@ -54,7 +55,7 @@ def extract_score_frames(video: Path, times: list[float], work_dir: Path) -> lis
     for idx, t in enumerate(times, start=1):
         dest = work_dir / f"frame_{idx:02d}.jpg"
         try:
-            frames.append((t, extract_thumbnail(video, t, dest)))
+            frames.append((t, extract_thumbnail(video, t, dest, max_side=SCORE_FRAME_MAX_SIDE)))
         except ThumbnailError as exc:
             logger.info("Score frame at %.2fs skipped for %s: %s", t, video.name, exc)
     return frames

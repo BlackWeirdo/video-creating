@@ -16,6 +16,8 @@ def extract_thumbnail(
     timestamp_s: float,
     out_jpg: Path,
     timeout_s: float = 30.0,
+    *,
+    max_side: int | None = None,
 ) -> Path:
     out_jpg.parent.mkdir(parents=True, exist_ok=True)
     ffmpeg_bin = find_ffmpeg_binary("ffmpeg")
@@ -30,6 +32,13 @@ def extract_thumbnail(
         f"{seek_s:.3f}",
         "-i",
         str(video_path),
+    ]
+    if max_side is not None:
+        n = int(max_side)
+        if n <= 0:
+            raise ValueError("max_side must be positive")
+        cmd.extend(["-vf", f"scale='min(iw,{n})':'min(ih,{n})':force_original_aspect_ratio=decrease"])
+    cmd.extend([
         "-frames:v",
         "1",
         "-q:v",
@@ -37,7 +46,7 @@ def extract_thumbnail(
         "-update",
         "1",
         str(out_jpg),
-    ]
+    ])
     proc = run_subprocess_hidden(cmd, timeout=timeout_s)
     if proc.returncode != 0 or not out_jpg.exists():
         stderr_tail = (proc.stderr or "").strip()[-500:]

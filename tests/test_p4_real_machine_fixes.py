@@ -1,6 +1,7 @@
 """Real SQLite + FFmpeg tests for P4 real-machine fixes round 1 (R2, R3, R4; no mocks)."""
 from __future__ import annotations
 
+import base64
 import json
 import shutil
 from pathlib import Path
@@ -10,7 +11,11 @@ import pytest
 from videocreator.app import create_app
 from videocreator.config import load_settings, save_settings
 from videocreator.db import get_conn, query_all, query_one
+from videocreator.paths import find_ffmpeg_binary
+from videocreator.pipeline.ffmpeg import run_ffmpeg, run_subprocess_hidden
+from videocreator.pipeline.quality_frames import extract_score_frames, frame_times
 from videocreator.pipeline.styles import get_style_preset
+from videocreator.pipeline.thumbs import extract_thumbnail
 from videocreator.redo import redo_video
 from videocreator.secrets_store import SecretsStore
 from videocreator.studio.api_agent import can_start_studio_editor
@@ -205,4 +210,72 @@ def test_accept_suggestion_studio_mode_creates_session_in_suggestion_workspace(
     ws_sessions = list_studio_sessions(paths.db_file, workspace_id=ws_id)
     assert len(ws_sessions) == 1 and int(ws_sessions[0]["id"]) == int(sessions[0]["id"])
     assert list_studio_sessions(paths.db_file, workspace_id=1) == []
+
+
+def _probe_image_dimensions(img_path: Path) -> tuple[int, int]:
+    proc = run_subprocess_hidden(
+        [
+            find_ffmpeg_binary("ffprobe"),
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=width,height",
+            "-of",
+            "json",
+            str(img_path),
+        ],
+        timeout=15.0,
+    )
+    assert proc.returncode == 0, proc.stderr
+    stream = json.loads(proc.stdout)["streams"][0]
+    return int(stream["width"]), int(stream["height"])
+
+
+def _make_noisy_portrait_1080p(dest: Path, duration_s: int = 12) -> Path:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    run_ffmpeg(
+        [
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=1080x1920:rate=24,noise=alls=12:allf=t",
+            "-t",
+            str(duration_s),
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            "-an",
+            str(dest),
+        ],
+        allow_creative_filters=True,
+    )
+    return dest
+
+
+def test_extract_score_frames_downscales_1080p_and_fits_gateway_budget(
+    tmp_path: Path,
+) -> None:
+    video_path = _make_noisy_portrait_1080p(tmp_path / "noisy_1080p.mp4", duration_s=12)
+    frames = extract_score_frames(video_path, frame_times({}, 12.0), tmp_path / "frames")
+    assert len(frames) >= 6
+
+    total_b64_bytes = 0
+    for _, jpg_path in frames:
+        w, h = _probe_image_dimensions(jpg_path)
+        assert max(w, h) <= 768
+        assert w < h
+        total_b64_bytes += len(base64.b64encode(jpg_path.read_bytes()))
+    assert total_b64_bytes < 800 * 1024
+
+
+def test_extract_thumbnail_default_keeps_original_dimensions(tmp_path: Path) -> None:
+    video_path = _make_noisy_portrait_1080p(tmp_path / "full_1080p.mp4", duration_s=4)
+    full_jpg = extract_thumbnail(video_path, 1.0, tmp_path / "full.jpg")
+    assert _probe_image_dimensions(full_jpg) == (1080, 1920)
+
 
