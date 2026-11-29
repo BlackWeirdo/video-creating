@@ -63,19 +63,24 @@ def redo_video(
         cur = conn.execute(
             """
             INSERT INTO videos (
-                footage_id, product_ids_json, engine, status, plan_json,
-                voice_lang, caption_lang, captions_json, target_accounts_json,
+                workspace_id, footage_id, product_ids_json, engine, status, plan_json,
+                voice_lang, caption_lang, target_lang, style_preset, aspect_ratio,
+                captions_json, target_accounts_json,
                 redo_count, auto_retry_count, supersedes_id, suggestion_id, auto_render
             )
-            VALUES (?, ?, ?, 'planned', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+            VALUES (?, ?, ?, ?, 'planned', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
             """,
             (
+                int(row["workspace_id"]),
                 row.get("footage_id"),
                 row.get("product_ids_json") or "[]",
                 row.get("engine") or "ffmpeg",
                 row.get("plan_json") or "{}",
                 row.get("voice_lang") or "none",
                 row.get("caption_lang") or "vi",
+                row["target_lang"],
+                row["style_preset"],
+                row["aspect_ratio"],
                 row.get("captions_json"),
                 row.get("target_accounts_json"),
                 next_redo,
