@@ -286,7 +286,7 @@ export default function SettingsPage() {
           />
         </TabPanel>
 
-        <TabPanel value="channel">
+        <TabPanel value="channel" forceMount className="data-[state=inactive]:hidden">
           <ChannelProfileTab onMessage={setMsg} onError={setErr} />
         </TabPanel>
 
