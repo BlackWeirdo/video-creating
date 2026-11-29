@@ -61,7 +61,7 @@ Tài khoản nối trước P4 không có quyền đọc follower TikTok/Threads
 ## 3. Thông tin kênh và trang bio (WP-4.7)
 
 - [x] `/settings` → tab "Hồ sơ kênh" → khối "Thông tin kênh": đổi tên, ngách, Telegram Chat ID rồi bấm "Lưu thông tin kênh". Tải lại trang → giá trị mới còn nguyên; tên kênh mới hiện ở bộ chọn kênh.
-- [ ] Đang gõ dở trong khối này thì chuyển sang tab khác rồi quay lại → chữ đang gõ không bị ghi đè bằng giá trị cũ khi chưa lưu.
+- [x] Đang gõ dở trong khối này thì chuyển sang tab khác rồi quay lại → chữ đang gõ không bị ghi đè bằng giá trị cũ khi chưa lưu.
 - [ ] (Nếu đặt Telegram Chat ID) dán một link video bằng `/link` trong nhóm chat đó → trend item vào đúng kênh (hoàn tất bước tùy chọn của P3 mục 2).
 - [ ] (Chỉ khi có kênh có nút CTA bio mà R2 **chưa** cấu hình) sau 1 giờ, `logs\app.log` có dòng `R2 chưa cấu hình; bỏ qua làm mới trang bio`, **không** có dòng lỗi bio mỗi giờ.
 
@@ -75,7 +75,7 @@ Tài khoản nối trước P4 không có quyền đọc follower TikTok/Threads
 
 Mức 3 chỉ mở khi campaign đã chạy mức 2 **liên tục ≥ 14 ngày** và có **≥ 10 video tự duyệt** sau mốc đó, không video nào có bài đăng lỗi. Phần này kiểm được sớm nhất 14 ngày sau khi nâng một campaign lên mức 2.
 
-- [x] `/campaigns/<id>` của campaign mức 2: hiện `<n>/14 ngày ở mức 2 · <m>/10 video tự duyệt` kèm lý do; lựa chọn "Mức 3" bị khoá ("Chưa đủ điều kiện").
+- [ ] `/campaigns/<id>` của campaign mức 2: hiện `<n>/14 ngày ở mức 2 · <m>/10 video tự duyệt` kèm lý do; lựa chọn "Mức 3" bị khoá ("Chưa đủ điều kiện").
 - [x] Campaign mức 1: "Mức 3" bị khoá. Hạ mức (3 → 2, 2 → 1) luôn được.
 - [ ] Khi đủ điều kiện: chọn "Mức 3" → badge `Mức tự động 3 (chỉ nhận digest)`.
 - [ ] Trong vài ngày chạy mức 3:
@@ -90,10 +90,10 @@ Mức 3 chỉ mở khi campaign đã chạy mức 2 **liên tục ≥ 14 ngày**
 
 Chỉ áp cho item **promo** của campaign ở **mức ≥ 2**. Mỗi biến thể tốn 1 lượt dựng.
 
-- [x] `/campaigns/<id>` của một campaign mức 2 có offer: chọn "3 biến thể hook (promo)". Nếu campaign có `renders_per_day`, đặt ≥ 3.
-- [x] Item promo kế tiếp ra **3 video** cùng ý tưởng nhưng kịch bản khác nhau. Trong lúc còn video đang dựng: **không** có tin Telegram nào cho các video đã xong, không video nào được tự duyệt.
-- [x] Khi cả 3 xong: đúng **1** video được giữ (tự duyệt nếu đạt cổng, ngược lại gửi Telegram xin duyệt một lần), 2 video còn lại `superseded` (biến mất khỏi `/approval`).
-- [x] Kiểm bằng SQL (sửa `SID = 0` thành `suggestion_id` của item, xem trên kanban hoặc API `GET /api/v1/campaigns/<id>/items`):
+- [ ] `/campaigns/<id>` của một campaign mức 2 có offer: chọn "3 biến thể hook (promo)". Nếu campaign có `renders_per_day`, đặt ≥ 3.
+- [ ] Item promo kế tiếp ra **3 video** cùng ý tưởng nhưng kịch bản khác nhau. Trong lúc còn video đang dựng: **không** có tin Telegram nào cho các video đã xong, không video nào được tự duyệt.
+- [ ] Khi cả 3 xong: đúng **1** video được giữ (tự duyệt nếu đạt cổng, ngược lại gửi Telegram xin duyệt một lần), 2 video còn lại `superseded` (biến mất khỏi `/approval`).
+- [ ] Kiểm bằng SQL (sửa `SID = 0` thành `suggestion_id` của item, xem trên kanban hoặc API `GET /api/v1/campaigns/<id>/items`):
   ```powershell
   @'
   import os, sqlite3
@@ -105,8 +105,8 @@ Chỉ áp cho item **promo** của campaign ở **mức ≥ 2**. Mỗi biến th
   print(c.execute("SELECT id, stage, video_id, chosen_video_id FROM content_items WHERE suggestion_id = ?", (sid,)).fetchall())
   '@ | uv run python -
   ```
-- [x] Video được giữ có `quality_score` cao nhất trong các video đạt cổng.
-- [x] Bấm "Làm lại" video được giữ (nếu nó còn chờ duyệt) → video làm lại xong vẫn xuất hiện trên kanban của item, item đi tiếp tới "Đã lên lịch"/"Đã đăng" (không kẹt ở "Đã nhận").
+- [ ] Video được giữ có `quality_score` cao nhất trong các video đạt cổng.
+- [ ] Bấm "Làm lại" video được giữ (nếu nó còn chờ duyệt) → video làm lại xong vẫn xuất hiện trên kanban của item, item đi tiếp tới "Đã lên lịch"/"Đã đăng" (không kẹt ở "Đã nhận").
 - [x] Item **growth** và campaign **mức 1** vẫn chỉ ra 1 video dù đặt 3 biến thể.
 
 ## 7. Quảng bá chéo (WP-4.3)
@@ -169,11 +169,12 @@ AI chỉ soạn nháp. **Không có gì được gửi nếu bạn chưa bấm "
 
 | Ngày giờ | Bước | Mô tả (kết quả thực tế ↔ mong đợi) | Ảnh/log |
 |---|---|---|---|
-| 2026-11-28 22:23 | Mục 3 (WP-4.7) — giữ chữ đang gõ dở khi chuyển tab | Thực tế: Gõ thêm chữ trong khối "Thông tin kênh" (chưa bấm Lưu), chuyển sang tab khác trong `/settings` rồi quay lại tab "Hồ sơ kênh" thì chữ đang gõ bị mất, quay về giá trị cũ ban đầu (do `TabPanel` unmount `ChannelProfileTab`). ↔ Mong đợi: Chữ đang gõ dở không bị ghi đè bằng giá trị cũ khi chưa lưu. | `web-next/src/app/settings/page.tsx`, `ChannelProfileTab.tsx` |
+| 2026-11-28 22:23 | Mục 3 (WP-4.7) — giữ chữ đang gõ dở khi chuyển tab | Đã phát hiện lỗi `TabPanel` unmount `ChannelProfileTab` làm mất chữ đang gõ khi chuyển tab; đã sửa ở commit `0309bbd` (`forceMount` + `data-[state=inactive]:hidden`) và kiểm chứng lại đạt trên UI ngày 2026-11-29. | `web-next/src/app/settings/page.tsx` (`0309bbd`) |
 | 2026-11-29 08:28 | Mục 2, 3.3–3.4, 4.2–4.3, 7.1, 7.5, 8, 9 (trừ SQL 9.5), 10.1, 10.4 | Chưa bật / chưa kết nối tài khoản MXH thật (`accounts = 0`), chưa cấu hình R2 (`r2.bucket = ""`) và bot Telegram (`TELEGRAM_BOT_TOKEN` chưa đặt), cờ tùy chọn `api_ad_flags = false` mặc định tắt. | Ghi nhận "chưa bật" theo quy tắc dòng 7 |
-| 2026-11-29 08:28 | Mục 5.3–5.4 (chạy thực tế Mức tự động 3 trong vài ngày) | Chưa bật / chờ chiến dịch chạy Mức 2 đủ ≥ 14 ngày liên tục và ≥ 10 video tự duyệt thực tế. Đã xác nhận giao diện khóa Mức 3 ở cả Mức 1 và Mức 2 (`0/14 ngày ở mức 2 · 0/10 video tự duyệt`). | Ghi nhận "chưa bật" theo quy tắc dòng 7 & mục 5 |
+| 2026-11-29 08:28 | Mục 5.3–5.4 (chạy thực tế Mức tự động 3 trong vài ngày) | Chưa bật / chờ chiến dịch chạy Mức 2 đủ ≥ 14 ngày liên tục và ≥ 10 video tự duyệt thực tế. | Ghi nhận "chưa bật" theo quy tắc dòng 7 & mục 5 |
+| 2026-11-29 12:28 | Mục 5.1, 6.1–6.6 | Chưa kiểm được qua UI — đã chạy `cleanup_p4_synthetic_rows.py` đưa campaign #1 về mức 1; hiện `claude_cli` hết hạn đăng nhập và `gemini_api` trả `503` (job `replan` #88 của video #19 bị `failed`). Cần chạy `claude auth login` (hoặc chờ Gemini hết quá tải) để khôi phục vai `writer` và duyệt đủ 10 video không sửa để lên mức 2. | `jobs #88`, `cleanup_p4_synthetic_rows.py` |
 
 ## 12. Kết luận
 
 - [ ] Đạt mục 1–4, 6, 7, 9, 10 (mục 5 khi đủ 14 ngày; mục 8 tùy chọn) → báo Claude; lộ trình P0–P4 hoàn tất phần kiểm máy thật.
-- [x] Có lỗi ở mục 11 → gửi bảng lỗi cho Claude để viết handoff sửa P4.
+- [ ] Có lỗi ở mục 11 → gửi bảng lỗi cho Claude để viết handoff sửa P4.
