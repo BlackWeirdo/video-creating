@@ -14,6 +14,81 @@ from videocreator.trends.suggestion_formula import load_suggestion_formula
 logger = logging.getLogger("videocreator.pipeline.planner")
 
 
+def _restore_on_replan_failure(
+    paths: AppPaths,
+    video_id: int,
+    restore_id: int,
+    *,
+    actor: str,
+    note: str,
+    note_suffix: str,
+    audit_action: str,
+    supersede_if_not_restored: bool,
+) -> bool:
+    from videocreator.tg.approval_notify import notify_pending
+
+    with get_conn(paths.db_file) as conn:
+        restored = transition(
+            conn,
+            restore_id,
+            "pending_approval",
+            expected_from="superseded",
+            actor=actor,
+        )
+        if restored:
+            transition(
+                conn,
+                video_id,
+                "superseded",
+                expected_from="planned",
+                actor=actor,
+                error=note,
+            )
+            conn.execute("UPDATE videos SET quality_notes = ? WHERE id = ?", (note, video_id))
+            restore_row = conn.execute(
+                "SELECT quality_notes FROM videos WHERE id = ?", (restore_id,)
+            ).fetchone()
+            existing_notes = (
+                str(restore_row["quality_notes"] or "").strip() if restore_row else ""
+            )
+            combined = (
+                f"{existing_notes} | {note_suffix}"
+                if existing_notes and note_suffix not in existing_notes
+                else (existing_notes or note_suffix)
+            )
+            conn.execute(
+                "UPDATE videos SET quality_notes = ? WHERE id = ?", (combined, restore_id)
+            )
+            record_audit(
+                conn,
+                actor=actor,
+                action=audit_action,
+                object_type="video",
+                object_id=restore_id,
+                detail=f"replan_failed_on=#{video_id}",
+            )
+        elif supersede_if_not_restored:
+            transition(
+                conn,
+                video_id,
+                "superseded",
+                expected_from="planned",
+                actor=actor,
+                error=note,
+            )
+            conn.execute("UPDATE videos SET quality_notes = ? WHERE id = ?", (note, video_id))
+    if restored:
+        try:
+            notify_pending(paths, restore_id)
+        except Exception as tg_exc:
+            logger.warning(
+                "notify_pending hook warning for restored video #%d: %s",
+                restore_id,
+                tg_exc,
+            )
+    return restored
+
+
 def _restore_best_on_auto_replan_failure(
     paths: AppPaths,
     video_id: int,
@@ -21,33 +96,20 @@ def _restore_best_on_auto_replan_failure(
     reason: str,
 ) -> str:
     from videocreator.pipeline.quality_score import best_in_chain
-    from videocreator.tg.approval_notify import notify_pending
 
-    note = f"Không thể tự làm lại (không tạo được kịch bản khác biệt): {reason}"
+    note_suffix = "Không thể tự làm lại (không tạo được kịch bản khác biệt)"
+    note = f"{note_suffix}: {reason}"
     best_id = best_in_chain(paths, parent_id)
-    with get_conn(paths.db_file) as conn:
-        transition(conn, video_id, "superseded", expected_from="planned", actor="auto_quality", error=note)
-        conn.execute("UPDATE videos SET quality_notes = ? WHERE id = ?", (note, video_id))
-        restored = transition(conn, best_id, "pending_approval", expected_from="superseded", actor="auto_quality")
-        if restored:
-            best_row = conn.execute("SELECT quality_notes FROM videos WHERE id = ?", (best_id,)).fetchone()
-            existing_notes = str(best_row["quality_notes"] or "").strip() if best_row else ""
-            suffix = "Không thể tự làm lại (không tạo được kịch bản khác biệt)"
-            combined = f"{existing_notes} | {suffix}" if existing_notes and suffix not in existing_notes else (existing_notes or suffix)
-            conn.execute("UPDATE videos SET quality_notes = ? WHERE id = ?", (combined, best_id))
-            record_audit(
-                conn,
-                actor="auto_quality",
-                action="video.best_attempt_restored",
-                object_type="video",
-                object_id=best_id,
-                detail=f"replan_failed_on=#{video_id}",
-            )
-    if restored:
-        try:
-            notify_pending(paths, best_id)
-        except Exception as tg_exc:
-            logger.warning("notify_pending hook warning for restored video #%d: %s", best_id, tg_exc)
+    _restore_on_replan_failure(
+        paths,
+        video_id,
+        best_id,
+        actor="auto_quality",
+        note=note,
+        note_suffix=note_suffix,
+        audit_action="video.best_attempt_restored",
+        supersede_if_not_restored=True,
+    )
     return note
 
 
@@ -108,11 +170,25 @@ def replan_video(
             logger.warning("Auto-replan of video #%d could not produce a distinct script: %s", video_id, exc)
             return _restore_best_on_auto_replan_failure(paths, video_id, int(parent["id"]), str(exc))
 
-        note = f"Không thể làm lại (không tạo được kịch bản mới khác kịch bản cũ): {exc}"
+        note_suffix = "Không thể làm lại (không tạo được kịch bản mới khác kịch bản cũ)"
+        note = f"{note_suffix}: {exc}"
         logger.warning("Replan of video #%d aborted (refusing to re-render identical script): %s", video_id, exc)
-        with get_conn(paths.db_file) as conn:
-            transition(conn, video_id, "failed", expected_from="planned", actor="worker", error=note)
-            conn.execute("UPDATE videos SET quality_notes = ? WHERE id = ?", (note, video_id))
+        restored = False
+        if parent is not None:
+            restored = _restore_on_replan_failure(
+                paths,
+                video_id,
+                int(parent["id"]),
+                actor="worker",
+                note=note,
+                note_suffix=note_suffix,
+                audit_action="video.redo_failed_restored",
+                supersede_if_not_restored=False,
+            )
+        if not restored:
+            with get_conn(paths.db_file) as conn:
+                transition(conn, video_id, "failed", expected_from="planned", actor="worker", error=note)
+                conn.execute("UPDATE videos SET quality_notes = ? WHERE id = ?", (note, video_id))
         try:
             from videocreator.tg.sender import send_text
 

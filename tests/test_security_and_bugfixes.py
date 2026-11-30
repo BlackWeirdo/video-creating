@@ -160,7 +160,7 @@ def test_replan_refuses_identical_script_on_human_redo_and_auto_retry(tmp_path: 
             (json.dumps(old_plan, ensure_ascii=False), json.dumps(old_plan, ensure_ascii=False)),
         )
 
-    # 1. Human redo: cannot generate a distinct script -> marks replacement 'failed', queues NO render
+    # 1. Human redo: cannot generate a distinct script -> marks replacement 'superseded', restores parent (#10) to pending_approval
     v_human_redo = redo_video(paths.db_file, 10, by="ui")
     assert v_human_redo is not None
     msg_human = replan_video(
@@ -172,8 +172,18 @@ def test_replan_refuses_identical_script_on_human_redo_and_auto_retry(tmp_path: 
     assert "Không thể làm lại" in msg_human
     redo_row = query_one(paths.db_file, "SELECT status, error, quality_notes FROM videos WHERE id = ?", (v_human_redo,))
     assert redo_row is not None
-    assert redo_row["status"] == "failed"
+    assert redo_row["status"] == "superseded"
     assert "Không thể làm lại" in str(redo_row["error"] or "")
+    parent10 = query_one(paths.db_file, "SELECT status, quality_notes, redo_count FROM videos WHERE id = 10")
+    assert parent10 is not None
+    assert parent10["status"] == "pending_approval"
+    assert "Không thể làm lại" in str(parent10["quality_notes"] or "")
+    assert int(parent10["redo_count"] or 0) == 0
+    audit_restored = query_one(
+        paths.db_file,
+        "SELECT actor, detail FROM audit_log WHERE action = 'video.redo_failed_restored' AND object_type = 'video' AND object_id = 10",
+    )
+    assert audit_restored == {"actor": "worker", "detail": f"replan_failed_on=#{v_human_redo}"}
     assert query_all(paths.db_file, "SELECT * FROM jobs WHERE kind = 'render'") == []
 
     # 2. Automatic quality retry: cannot generate a distinct script -> restores parent (#20) to pending_approval

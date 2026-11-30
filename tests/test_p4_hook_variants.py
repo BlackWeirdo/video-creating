@@ -12,7 +12,7 @@ from videocreator.app import create_app
 from videocreator.approvals import approval_notify_hold_reason, try_autopilot_approve
 from videocreator.campaigns.conductor import run_conductor_tick
 from videocreator.campaigns.crud import create_campaign, update_campaign
-from videocreator.campaigns.variants import variant_group, variant_group_pending
+from videocreator.campaigns.variants import follow_chosen_video, variant_group, variant_group_pending
 from videocreator.channels import update_channel_profile
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.offers import create_offer
@@ -521,4 +521,35 @@ def test_redo_chosen_video_follows_successor_and_midflight_hook_variants_hold(
         conn.execute("UPDATE campaigns SET hook_variants = 1 WHERE id = ?", (camp["id"],))
     assert variant_group_pending(paths.db_file, vm1) is True
     assert try_autopilot_approve(paths, vm1, now_dt=t_now) is False
+
+
+def test_follow_chosen_video_walks_backward_on_dead_end(tmp_path: Path) -> None:
+    app = create_app(data_dir=tmp_path / "data_follow_back", start_worker=False)
+    db_file = app.state.paths.db_file
+    ws_id = create_workspace(db_file, name="Kênh Follow Chosen", niche="Gia dụng")
+
+    with get_conn(db_file) as conn:
+        vid_a = int(
+            conn.execute(
+                "INSERT INTO videos (workspace_id, status, plan_json, qc_json, preflight_json) VALUES (?, 'pending_approval', '{}', '{}', '{}')",
+                (ws_id,),
+            ).lastrowid
+            or 0
+        )
+        vid_b = int(
+            conn.execute(
+                "INSERT INTO videos (workspace_id, status, supersedes_id, plan_json, qc_json, preflight_json) VALUES (?, 'superseded', ?, '{}', '{}', '{}')",
+                (ws_id, vid_a),
+            ).lastrowid
+            or 0
+        )
+
+    followed = follow_chosen_video(db_file, vid_b)
+    assert followed is not None
+    assert int(followed["id"]) == vid_a
+    assert followed["status"] == "pending_approval"
+
+    with get_conn(db_file) as conn:
+        conn.execute("UPDATE videos SET status = 'superseded' WHERE id = ?", (vid_a,))
+    assert follow_chosen_video(db_file, vid_b) is None
 

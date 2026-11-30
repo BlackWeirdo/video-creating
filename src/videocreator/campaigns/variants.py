@@ -77,7 +77,11 @@ def variant_group_pending(db_file: Path, video_id: int) -> bool:
 
 
 def follow_chosen_video(db_file: Path, chosen_video_id: int) -> dict[str, Any] | None:
-    """Follows `supersedes_id` if `chosen_video_id` was redone (`superseded`), returning the active successor (A2)."""
+    """Follows `supersedes_id` if `chosen_video_id` was redone (`superseded`), returning the active successor (A2).
+
+    When walking forward hits a dead end with no non-superseded descendant, walks backward from
+    `chosen_video_id` along `supersedes_id` (up to 10 steps) and returns the nearest non-superseded ancestor.
+    """
     cur = query_one(
         db_file,
         "SELECT id, status, error FROM videos WHERE id = ?",
@@ -95,10 +99,28 @@ def follow_chosen_video(db_file: Path, chosen_video_id: int) -> dict[str, Any] |
             (cur_id,),
         )
         if nxt is None:
-            return None
+            break
         if str(nxt.get("status") or "") != "superseded":
             return nxt
         cur_id = int(nxt["id"])
+
+    back_id = int(cur["id"])
+    for _ in range(10):
+        parent = query_one(
+            db_file,
+            """
+            SELECT p.id, p.status, p.error
+            FROM videos c
+            JOIN videos p ON p.id = c.supersedes_id
+            WHERE c.id = ?
+            """,
+            (back_id,),
+        )
+        if parent is None:
+            return None
+        if str(parent.get("status") or "") != "superseded":
+            return parent
+        back_id = int(parent["id"])
     return None
 
 
