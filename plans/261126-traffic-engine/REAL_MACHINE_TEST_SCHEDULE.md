@@ -86,10 +86,10 @@ Ghi kết quả P1 tại đây (P1 không có file checklist):
 
 | Bước P1 | Ngày | Kết quả (đạt / không đạt / chưa kiểm được) | Bằng chứng |
 |---|---|---|---|
-| 1. Sao lưu trước khi nâng cấp | — | Không còn áp dụng (DB đã ở `046`; xem P4 §11, dòng 2026-11-30 20:30) | — |
-| 2. Campaign "Chỉ kéo traffic" + campaign promo với offer nhập từ link | | | |
-| 3. Đếm item sau 24 giờ, kanban tự chạy, không có đề xuất mới | | | |
-| 4. Digest 20:00 và "Duyệt tất cả đạt luật cứng" | | | |
+| 1. Sao lưu trước khi nâng cấp | — | Không còn áp dụng (DB đã ở `046`; xem P4 §11, dòng 2026-11-30 20:30). Đã tạo bản sao lưu `.vcx` mới cho C1: `C:\Users\ADMIN\AppData\Local\VideoCreatorV2\backups\backup-20261130-151713.vcx` | `backup-20261130-151713.vcx` |
+| 2. Campaign "Chỉ kéo traffic" + campaign promo với offer nhập từ link | 2026-11-30 | Đạt phần campaign "Chỉ kéo traffic"; phần offer nhập từ link thật chờ C5/D1 | Campaign `#2` (kênh 2) & `#3` (kênh 1) chế độ `Chỉ kéo traffic` (`offer_id=None`), Conductor tạo 100% item `growth` (`items #18, #19` → `videos #47, #48` tự chạy tới `pending_approval`) |
+| 3. Đếm item sau 24 giờ, kanban tự chạy, không có đề xuất mới | | Chưa kiểm được (mới chạy đợt kiểm 2026-11-30 → sáng 2026-12-01; cần đủ 24 giờ) | `campaigns #1–#3`, `content_items #18–#23` |
+| 4. Digest 20:00 và "Duyệt tất cả đạt luật cứng" | | Chưa kiểm được (chưa cấu hình `TELEGRAM_BOT_TOKEN`) | — |
 
 ## 6. Mốc kết thúc
 

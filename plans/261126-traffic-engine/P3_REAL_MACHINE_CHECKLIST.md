@@ -10,10 +10,10 @@
 ## 0. Điều kiện cần có trước
 
 - [ ] **Checklist P2 đã đạt** ([P2_REAL_MACHINE_CHECKLIST.md](P2_REAL_MACHINE_CHECKLIST.md), mục 9). P3 dựa trên link theo dõi, kiểm offer và nhập CSV của P2.
-- [ ] **3 kênh (workspace) khác ngách**: sửa ngách của từng kênh (hiện cả 3 kênh đang là `general`) ở khối "Thông tin kênh" trong tab "Hồ sơ kênh" của `/settings` (có sau P4), hoặc bằng bản nháp khởi tạo kênh bằng AI trong cùng tab; điền persona trong tab đó.
+- [x] **3 kênh (workspace) khác ngách**: sửa ngách của từng kênh (hiện cả 3 kênh đang là `general`) ở khối "Thông tin kênh" trong tab "Hồ sơ kênh" của `/settings` (có sau P4), hoặc bằng bản nháp khởi tạo kênh bằng AI trong cùng tab; điền persona trong tab đó.
 - [ ] Mỗi kênh có ít nhất **1 tài khoản đăng bài đã kết nối**. Muốn thấy số follower thì cần YouTube, Facebook Page hoặc Instagram (Threads, TikTok hiện `—` cho tới khi nối lại tài khoản theo mục 2 của checklist P4).
 - [ ] R2 đã cấu hình; bot Telegram đang chạy; vai `writer` AI hoạt động (cần cho chấm độ hợp promotion).
-- [ ] Mỗi kênh có ít nhất 1 campaign đang chạy.
+- [x] Mỗi kênh có ít nhất 1 campaign đang chạy.
 
 ## 1. Sao lưu và nâng cấp DB
 
@@ -34,8 +34,8 @@
 
 ## 2. Trend item riêng từng kênh (WP-3.0)
 
-- [ ] Thêm **cùng một** hashtag hoặc từ khóa vào watchlist của 2 kênh, cho cả hai quét.
-- [ ] Kiểm mỗi kênh có hàng trend item riêng cho cùng video (kết quả liệt kê video xuất hiện ở ≥ 2 kênh; danh sách rỗng nghĩa là hai kênh chưa trúng video chung, chờ lần quét sau):
+- [x] Thêm **cùng một** hashtag hoặc từ khóa vào watchlist của 2 kênh, cho cả hai quét.
+- [x] Kiểm mỗi kênh có hàng trend item riêng cho cùng video (kết quả liệt kê video xuất hiện ở ≥ 2 kênh; danh sách rỗng nghĩa là hai kênh chưa trúng video chung, chờ lần quét sau):
   ```powershell
   @'
   import os, sqlite3
@@ -47,12 +47,12 @@
   """).fetchall())
   '@ | uv run python -
   ```
-- [ ] Trend item của kênh A **không biến mất** khỏi tab xu hướng của A sau khi kênh B quét trúng cùng video.
+- [x] Trend item của kênh A **không biến mất** khỏi tab xu hướng của A sau khi kênh B quét trúng cùng video.
 - [ ] (Tùy chọn, bỏ qua nếu chưa gắn chat Telegram riêng cho kênh; đặt `tg_chat_id` ở khối "Thông tin kênh" của tab "Hồ sơ kênh", có sau P4) dán một link video bằng `/link` trong nhóm chat gắn với kênh B → trend item vào đúng kênh B. Chat không gắn kênh nào → vào kênh #1 như trước.
 
 ## 3. Sức khỏe kênh (WP-3.1)
 
-- [ ] Mở `/network` (menu "Mạng lưới"): mỗi kênh một thẻ với ngách, giai đoạn, tỷ lệ growth/promo, danh sách tài khoản.
+- [x] Mở `/network` (menu "Mạng lưới"): mỗi kênh một thẻ với ngách, giai đoạn, tỷ lệ growth/promo, danh sách tài khoản.
 - [ ] Bấm "Cập nhật ngay": tài khoản YouTube/Facebook/Instagram có số follower **đúng với số trên app nền tảng**; Threads, TikTok hiện `—` nếu chưa nối lại (kiểm ở checklist P4 mục 4).
 - [ ] Sáng hôm sau (sau 02:30): có hàng `channel_stats` cho ngày hôm trước; dãy số 28 ngày trên thẻ có thêm một điểm.
 - [ ] (Tùy chọn) Tab "Hồ sơ kênh" đặt luật chuyển giai đoạn có `min_followers` nhỏ hơn số follower hiện tại và `min_posts` nhỏ hơn số bài đã đăng → sáng hôm sau có banner đề xuất chuyển giai đoạn.
@@ -106,18 +106,18 @@ Script dưới đây tạo một data dir **tạm** (chép `config.toml` và `se
 
 ## 5. Series cố định (WP-3.2)
 
-- [ ] `/settings` → "Hồ sơ kênh" → khối "Series": tạo series nhịp `daily`, mẫu tiêu đề `Mẹo 30 giây #{n}`, chọn một format của kênh. Mẫu không có `{n}` → báo lỗi.
-- [ ] Trong vòng 10 phút (một lượt Conductor), kanban của campaign đang chạy có id nhỏ nhất của kênh có 1 item growth của series; hôm đó **không** có item series thứ hai.
+- [x] `/settings` → "Hồ sơ kênh" → khối "Series": tạo series nhịp `daily`, mẫu tiêu đề `Mẹo 30 giây #{n}`, chọn một format của kênh. Mẫu không có `{n}` → báo lỗi.
+- [x] Trong vòng 10 phút (một lượt Conductor), kanban của campaign đang chạy có id nhỏ nhất của kênh có 1 item growth của series; hôm đó **không** có item series thứ hai.
 - [ ] Ngày hôm sau: tập `#2`. Bài đăng của tập có **dòng đầu caption** là `Mẹo 30 giây #<n>`, kể cả trên Threads khi lời dài.
 - [ ] Series nhịp `weekdays` không tạo item vào thứ 7, chủ nhật.
 
 ## 6. Bộ phân phối quảng bá (WP-3.3)
 
-- [ ] Ở 3 campaign (mỗi kênh một campaign), bật công tắc "Nhận quảng bá từ bộ phân phối" trên trang `/campaigns/<id>`. Ít nhất 1 trong 3 là campaign "chỉ kéo traffic".
-- [ ] `/network` → khối phân phối: tạo đợt quảng bá từ một offer `active` của kênh nguồn, mô tả khán giả cụ thể (vd "mẹ bỉm sữa 25–35 tuổi"), số item tối đa / kênh = `3`.
-- [ ] Bảng assignment hiện độ hợp và lý do cho cả 3 kênh; kênh hợp nhất có điểm cao nhất. **Mục tiêu P3: 2/3 kênh được chọn.** Nếu không ra 2/3, chỉnh mô tả khán giả hoặc persona rồi bấm "Chấm lại".
-- [ ] Kênh được chọn khác kênh nguồn: `/offers` của kênh đó có **offer nhân bản** (cùng tên, có ảnh). Bấm "Chấm lại" lần nữa → **không** có offer nhân bản thứ hai.
-- [ ] Kênh không có campaign bật "Nhận quảng bá" hiện lý do `Chưa có campaign nhận quảng bá`.
+- [x] Ở 3 campaign (mỗi kênh một campaign), bật công tắc "Nhận quảng bá từ bộ phân phối" trên trang `/campaigns/<id>`. Ít nhất 1 trong 3 là campaign "chỉ kéo traffic".
+- [x] `/network` → khối phân phối: tạo đợt quảng bá từ một offer `active` của kênh nguồn, mô tả khán giả cụ thể (vd "mẹ bỉm sữa 25–35 tuổi"), số item tối đa / kênh = `3`.
+- [x] Bảng assignment hiện độ hợp và lý do cho cả 3 kênh; kênh hợp nhất có điểm cao nhất. **Mục tiêu P3: 2/3 kênh được chọn.** Nếu không ra 2/3, chỉnh mô tả khán giả hoặc persona rồi bấm "Chấm lại".
+- [x] Kênh được chọn khác kênh nguồn: `/offers` của kênh đó có **offer nhân bản** (cùng tên, có ảnh). Bấm "Chấm lại" lần nữa → **không** có offer nhân bản thứ hai.
+- [x] Kênh không có campaign bật "Nhận quảng bá" hiện lý do `Chưa có campaign nhận quảng bá`.
 - [ ] Trong 1–2 ngày: mỗi kênh được chọn có item promo của offer đó, với **kịch bản và caption riêng theo giọng kênh** (không phải cùng một video).
 - [ ] Số item promo mỗi ngày không vượt tỷ lệ promo của giai đoạn kênh (vd giai đoạn `launch` 95/5 với `daily_target = 2` thì gần như không có promo; thử ở kênh giai đoạn `monetize`).
 - [ ] Đủ 3 item cho một kênh → không tạo thêm item cho đợt đó ở kênh ấy. Bấm "Tạm dừng" đợt → không có item mới.
@@ -134,13 +134,13 @@ Script dưới đây tạo một data dir **tạm** (chép `config.toml` và `se
 
 ## 7. Offer Scout, CTA bio, gói đăng tay, người dẫn AI (WP-3.4 → WP-3.7)
 
-- [ ] `/offers` → "Nhập feed sản phẩm (CSV)": nhập file feed của network (cột tên, link sản phẩm, link affiliate, giá, % hoa hồng, đánh giá, số đánh giá). Kết quả có số dòng nhập / cập nhật / bỏ qua hợp lý.
-- [ ] "Gợi ý offer hôm nay" có tối đa 5 ứng viên, điểm cao nhất ở trên; rê chuột vào điểm thấy các thành phần. Sản phẩm trùng từ khóa với xu hướng gần đây của kênh có điểm cao hơn.
-- [ ] Bấm "Tạo offer" → có offer mới; bấm lần nữa trên cùng ứng viên (nếu còn hiện) → báo lỗi, không tạo offer thứ hai. "Bỏ qua" → ứng viên biến mất khỏi gợi ý.
+- [x] `/offers` → "Nhập feed sản phẩm (CSV)": nhập file feed của network (cột tên, link sản phẩm, link affiliate, giá, % hoa hồng, đánh giá, số đánh giá). Kết quả có số dòng nhập / cập nhật / bỏ qua hợp lý.
+- [x] "Gợi ý offer hôm nay" có tối đa 5 ứng viên, điểm cao nhất ở trên; rê chuột vào điểm thấy các thành phần. Sản phẩm trùng từ khóa với xu hướng gần đây của kênh có điểm cao hơn.
+- [x] Bấm "Tạo offer" → có offer mới; bấm lần nữa trên cùng ứng viên (nếu còn hiện) → báo lỗi, không tạo offer thứ hai. "Bỏ qua" → ứng viên biến mất khỏi gợi ý.
 - [ ] Sáng hôm sau, điểm gợi ý được tính lại (thứ tự có thể đổi khi có xu hướng mới).
 - [ ] "Hồ sơ kênh" → "Nút trên trang bio": thêm nút Zalo/Telegram. Trong vòng 1 giờ (hoặc bấm "Đăng lại trang bio"), mở `bio_url` trên điện thoại: nút hiện ở đầu trang, bấm mở đúng đích, URL có `utm_source=bio&utm_medium=cta`.
 - [ ] Tải gói đăng tay của một video promo có cảnh AI: caption Facebook/Instagram/TikTok có `#quangcao`, `#affiliate`, `#AIgenerated`; Threads có dòng `Quảng cáo · Có nội dung AI`; không có link `http`.
-- [ ] "Hồ sơ kênh" → chọn "Người dẫn" là một nhân vật của kênh. Video mới có nhịp `presenter` → cảnh Muse của nhịp đó có nhân vật đúng như ảnh tham chiếu. Chọn "Không dùng" → hành vi như trước.
+- [x] "Hồ sơ kênh" → chọn "Người dẫn" là một nhân vật của kênh. Video mới có nhịp `presenter` → cảnh Muse của nhịp đó có nhân vật đúng như ảnh tham chiếu. Chọn "Không dùng" → hành vi như trước.
 
 ## 8. Cờ nhãn AI qua API (WP-3.8, tùy chọn)
 
@@ -155,7 +155,8 @@ Mặc định tắt. Chỉ bật khi muốn thử trên tài khoản thật:
 
 | Ngày giờ | Bước | Mô tả (kết quả thực tế ↔ mong đợi) | Ảnh/log |
 |---|---|---|---|
-| | | | |
+| 2026-12-01 06:37 | Mục 7.6 (tải gói đăng tay `.zip` trên `/approval`) | Thực tế: bấm nút `Gói 5 MXH (.zip)` trên `Video #40` (video promo có cảnh Muse AI) tại `/approval` tải về `publish_pack_video_40.zip` từ `/api/v1/videos/40/publish-pack` (`build_publish_pack_zip`), trong `captions.txt` chỉ có hashtag gốc (`#bac925 #trangsucbac...`), **thiếu** `#quangcao`, `#AIgenerated` (FB/IG/TikTok) và **thiếu** `Quảng cáo · Có nội dung AI` (Threads). ↔ Mong đợi: nút tải gói đăng tay trên `web-next` phải kèm nhãn công khai theo `build_manual_bundle_zip` (`/api/v1/videos/{id}/manual-bundle`, hiện chưa được gắn link ở `ApprovalQueueGrid.tsx` hay `videos/[id]/page.tsx`). | `publish_pack_video_40.zip` (`captions.txt`) |
+| 2026-12-01 06:37 | Mục 0.1, 0.3–0.4, 2.4, 3.2–3.4, 4, 5.3–5.4, 6.6–6.9, 7.4–7.5, 8 | Chưa kiểm được: thiếu tài khoản MXH (`accounts=0`), R2 (`r2.bucket=""`), bot Telegram (`TELEGRAM_BOT_TOKEN` chưa đặt), hoặc cần chờ qua ngày (`7.4`, `3.3`, `5.4` cuối tuần). Ghi nhận: `item #22` (`Tập #2` `Mẹo 30 giây #2`) và `item #23` (promo nhân bản từ đợt #1 cho kênh 2) đã tự sinh sau 00:00, nhưng bị `failed` ở khâu tạo asset Muse (`task #32` lỗi `Video duration must be positive (got 0.0)`, `task #40` bị Muse từ chối cảnh `presenter` sau khi đã gỡ `MC Linh Đan`). | `items #22–#23`, `muse_tasks #32, #40` |
 
 ## 10. Kết luận
 

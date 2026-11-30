@@ -123,7 +123,7 @@ sub_id_param = "sub_id"       # thay bằng tên tham số thật của network
 
 | Ngày giờ | Bước | Mô tả (kết quả thực tế ↔ mong đợi) | Ảnh/log |
 |---|---|---|---|
-| | | | |
+| 2026-12-01 06:37 | Toàn bộ P2 (§0–§7) | Chưa kiểm được (tạm hoãn theo yêu cầu người dùng chuyển sang Nhóm C–D): phụ thuộc tài khoản MXH (`accounts=0`), Cloudflare R2 (`r2.bucket=""`), bot Telegram (`TELEGRAM_BOT_TOKEN` chưa đặt) và link affiliate thật (`offer_id=3` mới tạo từ Offer Scout vẫn chưa có bài đăng thật). | — |
 
 ## 9. Kết luận
 
