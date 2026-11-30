@@ -18,7 +18,7 @@ Bạn đã quyết định (2026-11-28) kiểm P2, P3, P4 một lượt sau khi 
 
 ## 1. Sao lưu và nâng cấp DB (`043` → `046`)
 
-- [x] Tắt app. Sao lưu DB (tab "Sao lưu & Khôi phục (.vcx)" trong `/settings`, hoặc chép cả `app.db`, `app.db-wal`, `app.db-shm` khi app **đã tắt**).
+- [ ] Tắt app. Sao lưu DB (tab "Sao lưu & Khôi phục (.vcx)" trong `/settings`, hoặc chép cả `app.db`, `app.db-wal`, `app.db-shm` khi app **đã tắt**).
 - [x] Ghi số hàng trước khi nâng cấp:
   ```powershell
   @'
@@ -161,8 +161,8 @@ AI chỉ soạn nháp. **Không có gì được gửi nếu bạn chưa bấm "
 ## 10. Hành vi cũ không đổi khi chưa bật gì
 
 - [ ] Campaign mức 1, mức 2 với `hook_variants = 1`: tin Telegram xin duyệt và "✅ Đã đăng" vẫn gửi như trước.
-- [x] Không bật `api_ad_flags`: bài đăng không có nhãn quảng cáo mới.
-- [x] Kênh không có đợt quảng bá chéo: caption không có dòng `👉 Theo dõi` / `👉 Tìm kênh`.
+- [ ] Không bật `api_ad_flags`: bài đăng không có nhãn quảng cáo mới.
+- [ ] Kênh không có đợt quảng bá chéo: caption không có dòng `👉 Theo dõi` / `👉 Tìm kênh`.
 - [ ] Tin hoãn trong giờ yên lặng (video xong lúc đêm) vẫn tới Telegram sau giờ yên lặng.
 
 ## 11. Ghi lỗi gặp phải
@@ -172,7 +172,10 @@ AI chỉ soạn nháp. **Không có gì được gửi nếu bạn chưa bấm "
 | 2026-11-28 22:23 | Mục 3 (WP-4.7) — giữ chữ đang gõ dở khi chuyển tab | Đã phát hiện lỗi `TabPanel` unmount `ChannelProfileTab` làm mất chữ đang gõ khi chuyển tab; đã sửa ở commit `0309bbd` (`forceMount` + `data-[state=inactive]:hidden`) và kiểm chứng lại đạt trên UI ngày 2026-11-29. | `web-next/src/app/settings/page.tsx` (`0309bbd`) |
 | 2026-11-29 08:28 | Mục 2, 3.3–3.4, 4.2–4.3, 7.1, 7.5, 8, 9 (trừ SQL 9.5), 10.1, 10.4 | Chưa bật / chưa kết nối tài khoản MXH thật (`accounts = 0`), chưa cấu hình R2 (`r2.bucket = ""`) và bot Telegram (`TELEGRAM_BOT_TOKEN` chưa đặt), cờ tùy chọn `api_ad_flags = false` mặc định tắt. | Ghi nhận "chưa bật" theo quy tắc dòng 7 |
 | 2026-11-29 08:28 | Mục 5.3–5.4 (chạy thực tế Mức tự động 3 trong vài ngày) | Chưa bật / chờ chiến dịch chạy Mức 2 đủ ≥ 14 ngày liên tục và ≥ 10 video tự duyệt thực tế. | Ghi nhận "chưa bật" theo quy tắc dòng 7 & mục 5 |
-| 2026-11-30 09:18 | Mục 6.6 | Chưa kiểm được qua UI: `web-next` `/approval` hiện chưa có nút bấm "Làm lại" trực tiếp cho `Video #31` (`item #17`, `chosen_video_id = 31`, đang ở `pending_approval`) và Telegram chưa cấu hình bot token để bấm nút inline `🔄 Làm lại`. Luồng tự làm lại (`auto_quality`) đã chạy thật cho biến thể của `#28` (`#30 -> #36`, `#32 -> #37`, `#34 -> #38`) và `Video #19 -> #21` (R2). | `item #17`, `videos #31..#35` (`SID=29`) |
+| 2026-11-30 10:39 | Mục 6.6 | Đã triển khai nút `Làm lại` trên `/approval` + `POST /api/v1/approvals/{video_id}/redo` (`eab7b42`, test tự động đạt đủ 6 ca). Kiểm trên máy thật: UI bấm `Làm lại` chạy thật cho `Video #31 → #40` (`item #17`) và `Video #37 → #41` (`item #16`) — toast hiện đúng, video cũ chuyển `superseded` và rời hàng chờ. Tuy nhiên cả 2 job `replan` (`#141`, `#142`) đều dừng ở `failed` do kho shot của workspace đã cạn tổ hợp mới (`Skipping duplicate plan candidate (Jaccard > 0.70)`), nên chưa kiểm được live bước render xong → duyệt đi tiếp sang `Đã lên lịch`, chưa có video `studio` trong `pending_approval` để kiểm ẩn nút qua UI, và chưa kiểm được live lần bấm thứ 3 (`đã đạt tối đa 2 lần Làm lại`). Giữ `[ ]` ở Mục 6.6 tới khi bổ sung shot/video mới để chạy hết vòng render thật. | `item #16–#17`, `videos #31, #37, #40, #41`, `jobs #141–#142` |
+| 2026-11-30 10:39 | Mục 6.6 (lỗi phát hiện khi review) | Thực tế: replan của #40 và #41 thất bại thì video mới bị `failed`, video gốc (#31 8.4 điểm, #37 8.0 điểm) nằm lại `superseded`, rồi Conductor `failed_to_rendering` dựng lại **đúng kịch bản cũ** (#40 chấm 7.4, #41 chấm 7.6). ↔ Mong đợi: làm lại thất bại thì trả video gốc về hàng chờ, không dựng lại kịch bản cũ. Đã sửa ở `22e76c6` theo [HANDOFF_P4_REDO_REPLAN_FAILURE_FOR_GEMINI.md](HANDOFF_P4_REDO_REPLAN_FAILURE_FOR_GEMINI.md). | audit `video.failed_to_rendering` #40, #41 |
+| 2026-11-30 20:10 | Mục 6.6 (kiểm lại sau `22e76c6`) | Đạt phần trả video về: bấm `Làm lại` #40 → #44, replan thất bại → #40 về `pending_approval` (`redo_count` vẫn 1), #44 `superseded`, audit `video.redo_failed_restored`, không có job `render` cho #44, item #17 vẫn trỏ #40. Vẫn chưa kiểm được vòng dựng xong → duyệt → "Đã lên lịch" và lần bấm thứ 3 vì kho shot kênh 3 đã cạn. | `videos #40, #44`, `job #147` |
+| 2026-11-30 20:30 | Mục 1.1, 10.2, 10.3 (bỏ tick khi review) | 1.1: không có bản sao lưu nào trước khi nâng cấp DB (đã tìm khắp máy ngày 2026-11-29); bản sao lưu đầu tiên là `backups\before_p4_cleanup_*_app.db` do script dọn tạo. 10.2, 10.3: `accounts = 0`, `posts = 0`, chưa có bài nào để kiểm nhãn hay caption. Kiểm lại 10.2, 10.3 sau khi nối tài khoản. | — |
 
 ## 12. Kết luận
 
