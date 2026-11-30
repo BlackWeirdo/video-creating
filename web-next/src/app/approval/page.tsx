@@ -122,6 +122,27 @@ export default function ApprovalAndPublishingPage() {
     }
   };
 
+  const singleRedo = async (id: number) => {
+    setErr("");
+    try {
+      const res = await apiFetch<{ video_id: number; new_video_id: number }>(
+        `/api/v1/approvals/${id}/redo`,
+        {
+          method: "POST",
+          body: JSON.stringify({}),
+        }
+      );
+      const m = `Đã yêu cầu làm lại Video #${id} → đang lập kịch bản mới cho Video #${res.new_video_id}.`;
+      setMsg(m);
+      toast.success(m);
+      await load();
+    } catch (e) {
+      const m = e instanceof Error ? e.message : "Làm lại thất bại";
+      setErr(m);
+      toast.error(m);
+    }
+  };
+
   const handleBulkApprove = async () => {
     if (selectedIds.length === 0) return;
     setErr("");
@@ -214,6 +235,7 @@ export default function ApprovalAndPublishingPage() {
         }
         onApprove={singleApprove}
         onReject={singleReject}
+        onRedo={singleRedo}
       />
 
       <ChannelsAndOAuthPanel

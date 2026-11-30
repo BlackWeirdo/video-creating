@@ -1356,6 +1356,14 @@
     "methods": [
       "POST"
     ],
+    "path": "/api/v1/approvals/{video_id}/redo",
+    "module": "videocreator.api.v1.routes_publishing"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "POST"
+    ],
     "path": "/api/v1/approvals/bulk-approve",
     "module": "videocreator.api.v1.routes_publishing"
   },

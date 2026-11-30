@@ -20,6 +20,7 @@ from videocreator.posting.post_actions import cancel_scheduled_post, retry_faile
 from videocreator.posting.publish_pack import build_publish_pack_zip
 from videocreator.posting.slots import account_slot_override, parse_slots_input
 from videocreator.products import product_name_map
+from videocreator.redo import redo_video
 from videocreator.secrets_store import SecretsStore
 from videocreator.state import InvalidTransitionError
 
@@ -168,6 +169,42 @@ def api_v1_reject_video(
             "reject_reason": (saved or {}).get("reject_reason"),
         }
     )
+
+
+@router.post("/approvals/{video_id}/redo")
+def api_v1_redo_video(request: Request, video_id: int) -> JSONResponse:
+    paths: AppPaths = request.app.state.paths
+    try:
+        new_vid = redo_video(
+            paths.db_file,
+            video_id,
+            by="api",
+            is_auto_retry=False,
+            max_retries=2,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except InvalidTransitionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    if new_vid is None:
+        v_row = query_one(
+            paths.db_file,
+            "SELECT engine, status, redo_count FROM videos WHERE id = ?",
+            (video_id,),
+        )
+        engine = str((v_row or {}).get("engine") or "")
+        status = str((v_row or {}).get("status") or "")
+        redo_count = int((v_row or {}).get("redo_count") or 0)
+        if engine == "studio":
+            msg = "Video Studio không làm lại ở đây; hãy sửa bằng prompt ở trang Studio."
+        elif redo_count >= 2:
+            msg = f"Video #{video_id} đã đạt tối đa 2 lần Làm lại."
+        else:
+            msg = f"Video #{video_id} đã được xử lý (trạng thái {status}), không làm lại được."
+        raise HTTPException(status_code=409, detail=msg)
+
+    return JSONResponse({"video_id": video_id, "new_video_id": int(new_vid)})
 
 
 @router.post("/approvals/bulk-approve")

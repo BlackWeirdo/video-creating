@@ -6,6 +6,7 @@ import {
   Check,
   CheckCircle2,
   Download,
+  RefreshCw,
   ShieldAlert,
   ShieldCheck,
   X,
@@ -29,6 +30,7 @@ export function ApprovalQueueGrid({
   onToggleSelectAll,
   onApprove,
   onReject,
+  onRedo,
 }: {
   pending: ApprovalVideo[];
   selectedIds: number[];
@@ -36,11 +38,22 @@ export function ApprovalQueueGrid({
   onToggleSelectAll: () => void;
   onApprove: (id: number) => Promise<void>;
   onReject: (id: number, reasonCode: RejectReasonCode, note: string) => Promise<void>;
+  onRedo: (id: number) => Promise<void>;
 }) {
   const [rejectingId, setRejectingId] = useState<number | null>(null);
   const [selectedCode, setSelectedCode] = useState<RejectReasonCode>("boring_hook");
   const [rejectNote, setRejectNote] = useState("");
   const [submittingReject, setSubmittingReject] = useState(false);
+  const [redoingId, setRedoingId] = useState<number | null>(null);
+
+  const handleRedo = async (id: number) => {
+    setRedoingId(id);
+    try {
+      await onRedo(id);
+    } finally {
+      setRedoingId(null);
+    }
+  };
 
   const openRejectPicker = (id: number) => {
     if (rejectingId === id) {
@@ -175,6 +188,18 @@ export function ApprovalQueueGrid({
                   >
                     <X className="w-3.5 h-3.5" /> Từ chối
                   </Button>
+                  {v.engine !== "studio" && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      disabled={redoingId === v.id}
+                      onClick={() => void handleRedo(v.id)}
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />{" "}
+                      {redoingId === v.id ? "Đang gửi…" : "Làm lại"}
+                    </Button>
+                  )}
                   {v.output_url && (
                     <Button asChild size="sm" variant="secondary">
                       <a href={`/api/v1/videos/${v.id}/publish-pack`}>

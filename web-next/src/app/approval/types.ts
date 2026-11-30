@@ -29,6 +29,7 @@ export const HARD_GATE_LABELS: Record<string, string> = {
 
 export interface ApprovalVideo {
   id: number;
+  engine: string;
   status: string;
   aspect_ratio: string;
   style_preset: string;
