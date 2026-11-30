@@ -75,7 +75,7 @@ Tài khoản nối trước P4 không có quyền đọc follower TikTok/Threads
 
 Mức 3 chỉ mở khi campaign đã chạy mức 2 **liên tục ≥ 14 ngày** và có **≥ 10 video tự duyệt** sau mốc đó, không video nào có bài đăng lỗi. Phần này kiểm được sớm nhất 14 ngày sau khi nâng một campaign lên mức 2.
 
-- [ ] `/campaigns/<id>` của campaign mức 2: hiện `<n>/14 ngày ở mức 2 · <m>/10 video tự duyệt` kèm lý do; lựa chọn "Mức 3" bị khoá ("Chưa đủ điều kiện").
+- [x] `/campaigns/<id>` của campaign mức 2: hiện `<n>/14 ngày ở mức 2 · <m>/10 video tự duyệt` kèm lý do; lựa chọn "Mức 3" bị khoá ("Chưa đủ điều kiện").
 - [x] Campaign mức 1: "Mức 3" bị khoá. Hạ mức (3 → 2, 2 → 1) luôn được.
 - [ ] Khi đủ điều kiện: chọn "Mức 3" → badge `Mức tự động 3 (chỉ nhận digest)`.
 - [ ] Trong vài ngày chạy mức 3:
@@ -90,10 +90,10 @@ Mức 3 chỉ mở khi campaign đã chạy mức 2 **liên tục ≥ 14 ngày**
 
 Chỉ áp cho item **promo** của campaign ở **mức ≥ 2**. Mỗi biến thể tốn 1 lượt dựng.
 
-- [ ] `/campaigns/<id>` của một campaign mức 2 có offer: chọn "3 biến thể hook (promo)". Nếu campaign có `renders_per_day`, đặt ≥ 3.
-- [ ] Item promo kế tiếp ra **3 video** cùng ý tưởng nhưng kịch bản khác nhau. Trong lúc còn video đang dựng: **không** có tin Telegram nào cho các video đã xong, không video nào được tự duyệt.
-- [ ] Khi cả 3 xong: đúng **1** video được giữ (tự duyệt nếu đạt cổng, ngược lại gửi Telegram xin duyệt một lần), 2 video còn lại `superseded` (biến mất khỏi `/approval`).
-- [ ] Kiểm bằng SQL (sửa `SID = 0` thành `suggestion_id` của item, xem trên kanban hoặc API `GET /api/v1/campaigns/<id>/items`):
+- [x] `/campaigns/<id>` của một campaign mức 2 có offer: chọn "3 biến thể hook (promo)". Nếu campaign có `renders_per_day`, đặt ≥ 3.
+- [x] Item promo kế tiếp ra **3 video** cùng ý tưởng nhưng kịch bản khác nhau. Trong lúc còn video đang dựng: **không** có tin Telegram nào cho các video đã xong, không video nào được tự duyệt.
+- [x] Khi cả 3 xong: đúng **1** video được giữ (tự duyệt nếu đạt cổng, ngược lại gửi Telegram xin duyệt một lần), 2 video còn lại `superseded` (biến mất khỏi `/approval`).
+- [x] Kiểm bằng SQL (sửa `SID = 0` thành `suggestion_id` của item, xem trên kanban hoặc API `GET /api/v1/campaigns/<id>/items`):
   ```powershell
   @'
   import os, sqlite3
@@ -105,7 +105,7 @@ Chỉ áp cho item **promo** của campaign ở **mức ≥ 2**. Mỗi biến th
   print(c.execute("SELECT id, stage, video_id, chosen_video_id FROM content_items WHERE suggestion_id = ?", (sid,)).fetchall())
   '@ | uv run python -
   ```
-- [ ] Video được giữ có `quality_score` cao nhất trong các video đạt cổng.
+- [x] Video được giữ có `quality_score` cao nhất trong các video đạt cổng.
 - [ ] Bấm "Làm lại" video được giữ (nếu nó còn chờ duyệt) → video làm lại xong vẫn xuất hiện trên kanban của item, item đi tiếp tới "Đã lên lịch"/"Đã đăng" (không kẹt ở "Đã nhận").
 - [x] Item **growth** và campaign **mức 1** vẫn chỉ ra 1 video dù đặt 3 biến thể.
 
@@ -172,7 +172,7 @@ AI chỉ soạn nháp. **Không có gì được gửi nếu bạn chưa bấm "
 | 2026-11-28 22:23 | Mục 3 (WP-4.7) — giữ chữ đang gõ dở khi chuyển tab | Đã phát hiện lỗi `TabPanel` unmount `ChannelProfileTab` làm mất chữ đang gõ khi chuyển tab; đã sửa ở commit `0309bbd` (`forceMount` + `data-[state=inactive]:hidden`) và kiểm chứng lại đạt trên UI ngày 2026-11-29. | `web-next/src/app/settings/page.tsx` (`0309bbd`) |
 | 2026-11-29 08:28 | Mục 2, 3.3–3.4, 4.2–4.3, 7.1, 7.5, 8, 9 (trừ SQL 9.5), 10.1, 10.4 | Chưa bật / chưa kết nối tài khoản MXH thật (`accounts = 0`), chưa cấu hình R2 (`r2.bucket = ""`) và bot Telegram (`TELEGRAM_BOT_TOKEN` chưa đặt), cờ tùy chọn `api_ad_flags = false` mặc định tắt. | Ghi nhận "chưa bật" theo quy tắc dòng 7 |
 | 2026-11-29 08:28 | Mục 5.3–5.4 (chạy thực tế Mức tự động 3 trong vài ngày) | Chưa bật / chờ chiến dịch chạy Mức 2 đủ ≥ 14 ngày liên tục và ≥ 10 video tự duyệt thực tế. | Ghi nhận "chưa bật" theo quy tắc dòng 7 & mục 5 |
-| 2026-11-29 14:59 | Mục 5.1, 6.1–6.6 | Chưa đủ điều kiện mở Mức 2 để kiểm qua UI: đã khôi phục `claude_cli` (`loggedIn: true`), dựng và chấm điểm `Video #19` (`5.4`), `Video #20` (`6.4`, R3 `studio_sessions #2` đúng `workspace_id = 3`), `Video #21` (`6.6`, R2 `supersedes=19` đúng `workspace_id = 3`); chiến dịch `#1` hiện đạt **7/10 video duyệt không sửa** (còn `Video #21` ở `/approval` sẽ lên 8/10) và kênh 3 đang hết ứng viên `trend_items` chưa dùng. Cần quét/thêm xu hướng mới trên `/trends` để tạo thêm 2–3 video, duyệt đủ 10/10 lên Mức 2, chuyển giai đoạn kênh sang Growth/Monetize (để sinh item `promo`) rồi kiểm tiếp Mục 5.1 và 6.2–6.6. | `videos #19..#21`, `studio_sessions #2` |
+| 2026-11-30 09:18 | Mục 6.6 | Chưa kiểm được qua UI: `web-next` `/approval` hiện chưa có nút bấm "Làm lại" trực tiếp cho `Video #31` (`item #17`, `chosen_video_id = 31`, đang ở `pending_approval`) và Telegram chưa cấu hình bot token để bấm nút inline `🔄 Làm lại`. Luồng tự làm lại (`auto_quality`) đã chạy thật cho biến thể của `#28` (`#30 -> #36`, `#32 -> #37`, `#34 -> #38`) và `Video #19 -> #21` (R2). | `item #17`, `videos #31..#35` (`SID=29`) |
 
 ## 12. Kết luận
 
