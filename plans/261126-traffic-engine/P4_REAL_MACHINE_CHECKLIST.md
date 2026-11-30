@@ -12,7 +12,7 @@
 
 Bạn đã quyết định (2026-11-28) kiểm P2, P3, P4 một lượt sau khi xong code. Vì vậy DB thật sẽ nhảy thẳng từ `43` lên `46` ở lần mở app đầu tiên.
 
-- [ ] Gemini đã làm xong **A4** trong handoff P4 (khóa gửi trả lời bình luận) và Claude đã review.
+- [x] Gemini đã làm xong **A4** trong handoff P4 (khóa gửi trả lời bình luận) và Claude đã review.
 - [ ] Làm **mục 1 của checklist này trước** (sao lưu và nâng cấp DB một lần), rồi mới làm [P2_REAL_MACHINE_CHECKLIST.md](P2_REAL_MACHINE_CHECKLIST.md) và [P3_REAL_MACHINE_CHECKLIST.md](P3_REAL_MACHINE_CHECKLIST.md) (bỏ qua mục nâng cấp DB của hai checklist đó), cuối cùng làm từ mục 2 của checklist này.
 - [ ] R2 đã cấu hình; bot Telegram đang chạy; vai `writer` AI hoạt động.
 
@@ -63,7 +63,7 @@ Tài khoản nối trước P4 không có quyền đọc follower TikTok/Threads
 - [x] `/settings` → tab "Hồ sơ kênh" → khối "Thông tin kênh": đổi tên, ngách, Telegram Chat ID rồi bấm "Lưu thông tin kênh". Tải lại trang → giá trị mới còn nguyên; tên kênh mới hiện ở bộ chọn kênh.
 - [x] Đang gõ dở trong khối này thì chuyển sang tab khác rồi quay lại → chữ đang gõ không bị ghi đè bằng giá trị cũ khi chưa lưu.
 - [ ] (Nếu đặt Telegram Chat ID) dán một link video bằng `/link` trong nhóm chat đó → trend item vào đúng kênh (hoàn tất bước tùy chọn của P3 mục 2).
-- [ ] (Chỉ khi có kênh có nút CTA bio mà R2 **chưa** cấu hình) sau 1 giờ, `logs\app.log` có dòng `R2 chưa cấu hình; bỏ qua làm mới trang bio`, **không** có dòng lỗi bio mỗi giờ.
+- [x] (Chỉ khi có kênh có nút CTA bio mà R2 **chưa** cấu hình) sau 1 giờ, `logs\app.log` có dòng `R2 chưa cấu hình; bỏ qua làm mới trang bio`, **không** có dòng lỗi bio mỗi giờ.
 
 ## 4. Follower TikTok và Threads (WP-4.4)
 
@@ -176,6 +176,8 @@ AI chỉ soạn nháp. **Không có gì được gửi nếu bạn chưa bấm "
 | 2026-11-30 10:39 | Mục 6.6 (lỗi phát hiện khi review) | Thực tế: replan của #40 và #41 thất bại thì video mới bị `failed`, video gốc (#31 8.4 điểm, #37 8.0 điểm) nằm lại `superseded`, rồi Conductor `failed_to_rendering` dựng lại **đúng kịch bản cũ** (#40 chấm 7.4, #41 chấm 7.6). ↔ Mong đợi: làm lại thất bại thì trả video gốc về hàng chờ, không dựng lại kịch bản cũ. Đã sửa ở `22e76c6` theo [HANDOFF_P4_REDO_REPLAN_FAILURE_FOR_GEMINI.md](HANDOFF_P4_REDO_REPLAN_FAILURE_FOR_GEMINI.md). | audit `video.failed_to_rendering` #40, #41 |
 | 2026-11-30 20:10 | Mục 6.6 (kiểm lại sau `22e76c6`) | Đạt phần trả video về: bấm `Làm lại` #40 → #44, replan thất bại → #40 về `pending_approval` (`redo_count` vẫn 1), #44 `superseded`, audit `video.redo_failed_restored`, không có job `render` cho #44, item #17 vẫn trỏ #40. Vẫn chưa kiểm được vòng dựng xong → duyệt → "Đã lên lịch" và lần bấm thứ 3 vì kho shot kênh 3 đã cạn. | `videos #40, #44`, `job #147` |
 | 2026-11-30 20:30 | Mục 1.1, 10.2, 10.3 (bỏ tick khi review) | 1.1: không có bản sao lưu nào trước khi nâng cấp DB (đã tìm khắp máy ngày 2026-11-29); bản sao lưu đầu tiên là `backups\before_p4_cleanup_*_app.db` do script dọn tạo. 10.2, 10.3: `accounts = 0`, `posts = 0`, chưa có bài nào để kiểm nhãn hay caption. Kiểm lại 10.2, 10.3 sau khi nối tài khoản. | — |
+| 2026-11-30 21:03 | Mục 6.6 (thêm 5 shot mới + thử lại `#40`, `#41`) | Thực tế: đã tạo thêm 5 shot AI mới `#31–#35` (`muse_tasks #23, #25, #27, #28, #29`) qua `/muse` kênh #3 (`35` shots), rồi bấm `Làm lại` cho `#40 → #45` (`job #148`) và `#41 → #46` (`job #149`) nhưng cả hai vẫn bị `Skipping duplicate plan candidate (Jaccard > 0.70)` và được `22e76c6` trả `#40, #41` về `pending_approval`. ↔ Nguyên nhân gốc: `create_remix_plans` khi `replace_video_id` bật ép `count=1`, giữ nguyên `recommended_shot_ids` / `beat_shot_map` / `beats[*].shot_id` của suggestion cũ và `build_planner_prompt` không truyền danh sách tập shot cấm (`anc_sets` / `existing_sets`), khiến AI writer luôn lặp lại tập shot trong `beat_shot_map` thay vì dùng các shot mới `#31–#35`. Giữ `[ ]` ở Mục 6.6 để gửi Claude xem xét sửa planner. | `shots #31–#35`, `videos #40, #41, #45, #46`, `jobs #148–#149` |
+| 2026-11-30 21:55 | Mục 3.4 | Đạt: đã gắn nút CTA bio (`zalo`, `"Tư vấn trang sức bạc 925"`, `https://zalo.me/0900000000`) cho kênh #3 qua `/settings` khi `r2.bucket = ""`; sau 1 giờ (`20:54:59 → 21:54:59`), `logs\app.log` ghi đúng `2026-11-30T21:54:59 [INFO] videocreator.tracking.bio_page: R2 chưa cấu hình; bỏ qua làm mới trang bio`, không có cảnh báo/lỗi `bio_page`. | `channel_profiles.bio_ctas_json` (ws=3), `logs\app.log` |
 
 ## 12. Kết luận
 
