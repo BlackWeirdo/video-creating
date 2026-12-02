@@ -28,11 +28,13 @@ T = TypeVar("T", bound=BaseModel)
 
 
 class DeterministicSeriesWriter(AIProvider):
-    """Handwritten deterministic writer returning a suggestion for the first trend in prompt."""
+    """Handwritten deterministic writer returning a suggestion for the first matching trend in prompt."""
 
-    def __init__(self, *, trend_ids_by_fmt: dict[int, int] | None = None) -> None:
+    def __init__(
+        self, *, trend_ids_by_fmt: dict[int, int | list[int]] | None = None
+    ) -> None:
         self.calls: list[str] = []
-        self.trend_ids_by_fmt = dict(trend_ids_by_fmt or {})
+        self.trend_ids_by_fmt: dict[int, int | list[int]] = dict(trend_ids_by_fmt or {})
 
     def generate_text(
         self, prompt: str, *, system: str = "", temperature: float = 0.7
@@ -48,15 +50,26 @@ class DeterministicSeriesWriter(AIProvider):
 
         in_prompt_ids = [int(m) for m in _re.findall(r'"trend_item_id":\s*(\d+)', prompt)]
         chosen_tid = in_prompt_ids[0] if in_prompt_ids else 1
-        if "Format #" in prompt:
-            for fmt_id, tid in self.trend_ids_by_fmt.items():
-                if f"Format #{fmt_id}" in prompt and (not in_prompt_ids or tid in in_prompt_ids):
-                    chosen_tid = tid
-                    break
-        elif self.trend_ids_by_fmt:
-            for tid in self.trend_ids_by_fmt.values():
+
+        def _pick(raw_tids: int | list[int]) -> int | None:
+            tids = raw_tids if isinstance(raw_tids, list) else [raw_tids]
+            for tid in tids:
                 if not in_prompt_ids or tid in in_prompt_ids:
-                    chosen_tid = tid
+                    return tid
+            return None
+
+        if "Format #" in prompt:
+            for fmt_id, raw_tids in self.trend_ids_by_fmt.items():
+                if f"Format #{fmt_id}" in prompt:
+                    picked = _pick(raw_tids)
+                    if picked is not None:
+                        chosen_tid = picked
+                        break
+        elif self.trend_ids_by_fmt:
+            for raw_tids in self.trend_ids_by_fmt.values():
+                picked = _pick(raw_tids)
+                if picked is not None:
+                    chosen_tid = picked
                     break
         return schema.model_validate(
             {
@@ -199,8 +212,10 @@ def test_series_crud_validation_and_cadence_due_rules(tmp_path: Path) -> None:
         assert ser_wd["id"] not in listed_ids
 
 
+@pytest.mark.parametrize("seed", [0, 1, 2, 3, 7])
 def test_conductor_schedules_series_once_per_day_increments_number_and_prioritizes_format(
     tmp_path: Path,
+    seed: int,
 ) -> None:
     app = create_app(data_dir=tmp_path / "data_series_cond", start_worker=False)
     paths = app.state.paths
@@ -224,7 +239,7 @@ def test_conductor_schedules_series_once_per_day_increments_number_and_prioritiz
 
     tid_other_1 = _seed_trend(paths.db_file, ws_id, ext_id="tr_o_1", format_id=fmt_other, score=99.0)
     tid_ser_1 = _seed_trend(paths.db_file, ws_id, ext_id="tr_s_1", format_id=fmt_series, score=5.0)
-    tid_ser_2 = _seed_trend(paths.db_file, ws_id, ext_id="tr_s_2", format_id=fmt_series, score=4.0)
+    tid_ser_2 = _seed_trend(paths.db_file, ws_id, ext_id="tr_s_2", format_id=fmt_series, score=4.5)
     tid_other_2 = _seed_trend(paths.db_file, ws_id, ext_id="tr_o_2", format_id=fmt_other, score=8.0)
 
     ser = create_series(
@@ -241,12 +256,15 @@ def test_conductor_schedules_series_once_per_day_increments_number_and_prioritiz
     camp_secondary = create_campaign(paths.db_file, ws_id, name="Chiến dịch phụ", daily_target=1)
 
     writer = DeterministicSeriesWriter(
-        trend_ids_by_fmt={fmt_series: tid_ser_1, fmt_other: tid_other_1}
+        trend_ids_by_fmt={
+            fmt_series: [tid_ser_1, tid_ser_2],
+            fmt_other: [tid_other_1, tid_other_2],
+        }
     )
 
     day1_utc = datetime(2026, 11, 28, 3, 0, tzinfo=timezone.utc)
     res_1 = run_conductor_tick(
-        paths, now_dt=day1_utc, writer_provider=writer, rng=random.Random(4)
+        paths, now_dt=day1_utc, writer_provider=writer, rng=random.Random(seed)
     )
     assert res_1["series"] == 1
     assert res_1["created"] == 2  # 1 series item on primary (daily_target=1) + 1 regular item on secondary
@@ -256,7 +274,7 @@ def test_conductor_schedules_series_once_per_day_increments_number_and_prioritiz
         paths,
         now_dt=day1_utc + timedelta(hours=2),
         writer_provider=writer,
-        rng=random.Random(4),
+        rng=random.Random(seed),
     )
     assert res_1b["series"] == 0
     assert res_1b["created"] == 0
@@ -293,11 +311,16 @@ def test_conductor_schedules_series_once_per_day_increments_number_and_prioritiz
         "title": "Mẹo 30 giây #1",
     }
 
-    # Day 2 tick advances series to episode #2
-    writer.trend_ids_by_fmt = {fmt_series: tid_ser_2, fmt_other: tid_other_2}
+    # Day 2 tick advances series to episode #2 (seed 2 more series trends for day 2)
+    tid_ser_3 = _seed_trend(paths.db_file, ws_id, ext_id="tr_s_3", format_id=fmt_series, score=4.0)
+    tid_ser_4 = _seed_trend(paths.db_file, ws_id, ext_id="tr_s_4", format_id=fmt_series, score=3.5)
+    writer.trend_ids_by_fmt = {
+        fmt_series: [tid_ser_2, tid_ser_3, tid_ser_4],
+        fmt_other: [tid_other_2, tid_other_1],
+    }
     day2_utc = day1_utc + timedelta(days=1)
     res_2 = run_conductor_tick(
-        paths, now_dt=day2_utc, writer_provider=writer, rng=random.Random(4)
+        paths, now_dt=day2_utc, writer_provider=writer, rng=random.Random(seed)
     )
     assert res_2["series"] == 1
 
