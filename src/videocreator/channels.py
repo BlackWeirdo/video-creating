@@ -707,6 +707,18 @@ def _normalize_bootstrap_watch_item(source: str, kind: str, value: str) -> dict[
     return {"source": src, "kind": knd, "value": clean_val}
 
 
+def _expand_bootstrap_watch_item(source: str, kind: str, value: str) -> list[dict[str, str]]:
+    """Splits comma-separated `keyword`/`hashtag` values into individual normalized watch items."""
+    knd = str(kind or "").strip().lower()
+    raw_val = str(value or "").strip()
+    if knd in ("keyword", "hashtag") and "," in raw_val:
+        parts = [p.strip() for p in raw_val.split(",") if p.strip()]
+        if not parts:
+            raise ValueError("Giá trị mục theo dõi không được để trống.")
+        return [_normalize_bootstrap_watch_item(source, knd, part) for part in parts]
+    return [_normalize_bootstrap_watch_item(source, knd, raw_val)]
+
+
 def bootstrap_channel(
     paths: AppPaths,
     workspace_id: int,
@@ -778,7 +790,7 @@ def bootstrap_channel(
         f"{sources_prompt_block}\n"
         f"{offer_block}\n"
         "Hãy đề xuất bản nháp khởi tạo kênh tiếng Việt gồm:\n"
-        "1. `watch_items`: 5–10 từ khóa/hashtag/tài khoản sát ngách nhất (chỉ dùng đúng `source` và `kind` đang ready ở trên; với hashtag/account chỉ ghi tên handle/tag gọn).\n"
+        "1. `watch_items`: 5–10 từ khóa/hashtag/tài khoản sát ngách nhất (chỉ dùng đúng `source` và `kind` đang ready ở trên; mỗi mục chỉ một từ khóa/hashtag; với hashtag/account chỉ ghi tên handle/tag gọn).\n"
         "2. `hot_thresholds`: `min_views` và `min_outlier_mult` phù hợp quy mô ngách.\n"
         "3. `persona`: `voice`, `audience`, `visual_style`, `do` (3–5 ý), `dont` (3–5 ý)."
     )
@@ -793,14 +805,17 @@ def bootstrap_channel(
         if src not in ready_kinds_by_source or knd not in ready_kinds_by_source[src]:
             continue
         try:
-            norm = _normalize_bootstrap_watch_item(src, knd, item.value)
+            expanded = _expand_bootstrap_watch_item(src, knd, item.value)
         except ValueError:
             continue
-        dedup_key = (norm["source"], norm["kind"], norm["value"].lower())
-        if dedup_key in seen_watch:
-            continue
-        seen_watch.add(dedup_key)
-        cleaned_watch_items.append(norm)
+        for norm in expanded:
+            dedup_key = (norm["source"], norm["kind"], norm["value"].lower())
+            if dedup_key in seen_watch:
+                continue
+            seen_watch.add(dedup_key)
+            cleaned_watch_items.append(norm)
+            if len(cleaned_watch_items) >= 10:
+                break
         if len(cleaned_watch_items) >= 10:
             break
 
@@ -880,15 +895,16 @@ def apply_bootstrap(
     for entry in raw_items:
         if not isinstance(entry, dict):
             raise ValueError("Mỗi mục trong selected_watch_items phải là object {source, kind, value}.")
-        norm = _normalize_bootstrap_watch_item(
+        expanded = _expand_bootstrap_watch_item(
             str(entry.get("source") or ""),
             str(entry.get("kind") or ""),
             str(entry.get("value") or ""),
         )
-        dk = (norm["source"], norm["kind"], norm["value"].lower())
-        if dk not in seen_keys:
-            seen_keys.add(dk)
-            normalized_items.append(norm)
+        for norm in expanded:
+            dk = (norm["source"], norm["kind"], norm["value"].lower())
+            if dk not in seen_keys:
+                seen_keys.add(dk)
+                normalized_items.append(norm)
 
     cur_auto_cfg = get_auto_hunter_config(paths.db_file, ws_id)
     now_iso = utc_now_iso()

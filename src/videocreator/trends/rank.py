@@ -2,9 +2,47 @@
 from __future__ import annotations
 import math
 from datetime import datetime, timezone
+from typing import Any
 
 from videocreator.timeutil import utc_now
 from videocreator.trends.base import TrendItem
+
+ADS_SCORE_FACTOR = 0.5
+
+
+def engagement_counts(metrics: dict[str, Any] | None) -> dict[str, float]:
+    """Extracts normalized engagement counters (`likes`, `comments`, `shares`, `saves`, `views`)
+    from heterogeneous source metric dicts."""
+    m = metrics or {}
+    return {
+        "likes": float(m.get("likes") or m.get("like_count") or 0.0),
+        "comments": float(m.get("comments") or m.get("comment_count") or 0.0),
+        "shares": float(m.get("shares") or m.get("share_count") or 0.0),
+        "saves": float(m.get("saves") or m.get("collect_count") or m.get("save_count") or 0.0),
+        "views": float(m.get("views") or m.get("view_count") or 0.0),
+    }
+
+
+def recent_velocity(
+    prev: dict[str, Any] | None,
+    cur: dict[str, Any] | None,
+    hours: float,
+) -> float | None:
+    """Computes recent growth velocity per hour over `hours` (`>= 1.0`), clamping negative
+    metric deltas to zero. Returns `None` when `hours < 1.0`."""
+    if hours < 1.0:
+        return None
+    p = engagement_counts(prev)
+    c = engagement_counts(cur)
+    d_likes = max(0.0, c["likes"] - p["likes"])
+    d_comments = max(0.0, c["comments"] - p["comments"])
+    d_shares = max(0.0, c["shares"] - p["shares"])
+    d_saves = max(0.0, c["saves"] - p["saves"])
+    d_views = max(0.0, c["views"] - p["views"])
+    vel = (d_likes + 2.0 * d_comments + 4.0 * d_shares + 3.0 * d_saves + d_views / 100.0) / float(
+        hours
+    )
+    return round(vel, 4)
 
 
 def compute_outlier_multiplier(
@@ -39,11 +77,15 @@ def score_trend_item(
     now_dt: datetime | None = None,
     *,
     author_median_velocity: float | None = None,
+    recent_velocity: float | None = None,
 ) -> float:
     """Computes within-source score for `item`.
 
     - Social (`youtube`, `tiktok`, `facebook`, `ig_discovery`, `ig_hashtag`):
-      `((likes + 2 * comments + 4 * shares + 3 * saves + views / 100) / max(hours_age, 24)) * outlier_mult`
+      `velocity * outlier_mult * (ADS_SCORE_FACTOR if is_ad else 1.0)`, where `velocity`
+      is `recent_velocity` when available or lifetime velocity
+      `(likes + 2 * comments + 4 * shares + 3 * saves + views / 100) / max(hours_age, 24)`.
+      Paid ads (`metrics.is_ad == True`) skip the outlier multiplier (`outlier_mult = 1.0`).
     - Ads (`ad_library`):
       `days_running * (1.5 if is_active else 1.0) + log10(max(eu_reach, 1))`
       (returns 0.0 if `days_running < 30`)
@@ -68,15 +110,25 @@ def score_trend_item(
         mult = 1.5 if is_active else 1.0
         return round(days_running * mult + math.log10(eu_reach), 4)
 
-    likes = float(metrics.get("likes") or metrics.get("like_count") or 0.0)
-    comments = float(metrics.get("comments") or metrics.get("comment_count") or 0.0)
-    shares = float(metrics.get("shares") or metrics.get("share_count") or 0.0)
-    saves = float(metrics.get("saves") or metrics.get("collect_count") or metrics.get("save_count") or 0.0)
-    views = float(metrics.get("views") or metrics.get("view_count") or 0.0)
+    counts = engagement_counts(metrics)
+    likes = counts["likes"]
+    comments = counts["comments"]
+    shares = counts["shares"]
+    saves = counts["saves"]
+    views = counts["views"]
     followers = float(metrics.get("author_followers") or 0.0)
 
     hours_age = max(24.0, (base_utc - pub_utc).total_seconds() / 3600.0)
-    raw_velocity = (likes + 2.0 * comments + 4.0 * shares + 3.0 * saves + views / 100.0) / hours_age
+    lifetime_velocity = (
+        likes + 2.0 * comments + 4.0 * shares + 3.0 * saves + views / 100.0
+    ) / hours_age
+    raw_velocity = (
+        max(0.0, float(recent_velocity)) if recent_velocity is not None else lifetime_velocity
+    )
+
+    if bool(metrics.get("is_ad")):
+        return round(raw_velocity * ADS_SCORE_FACTOR, 4)
+
     outlier_mult = compute_outlier_multiplier(
         raw_velocity,
         views=views,

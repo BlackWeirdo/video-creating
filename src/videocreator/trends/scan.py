@@ -12,7 +12,7 @@ from videocreator.job_store import report_active_job_progress
 from videocreator.logging_setup import redact_text
 from videocreator.paths import AppPaths
 from videocreator.secrets_store import SecretsStore
-from videocreator.timeutil import UTC_ISO_FORMAT, utc_now
+from videocreator.timeutil import UTC_ISO_FORMAT, parse_iso_utc, utc_now
 from videocreator.trends.ad_library import MetaAdLibrarySource
 from videocreator.trends.apify import APIFY_SOURCE_CLASSES, APIFY_TOKEN_KEY, ApifyTikTokSource
 from videocreator.trends.base import TrendItem, TrendSource, WatchItem
@@ -20,7 +20,7 @@ from statistics import median
 from videocreator.trends.facebook import FacebookSource
 from videocreator.trends.ig_discovery import IGBusinessDiscoverySource
 from videocreator.trends.ig_hashtag import IGHashtagSource
-from videocreator.trends.rank import score_trend_item
+from videocreator.trends.rank import recent_velocity, score_trend_item
 from videocreator.trends.timing import (
     expected_item_seconds,
     format_duration_vi,
@@ -86,6 +86,47 @@ def upsert_trend_item_with_flag(
     ws_id = int(workspace_id) if workspace_id is not None and int(workspace_id) > 0 else 1
 
     with get_write_conn(db_file) as conn:
+        existing = conn.execute(
+            "SELECT id, metrics_json, fetched_at FROM trend_items WHERE workspace_id = ? AND source = ? AND external_id = ?",
+            (ws_id, item.source, item.external_id),
+        ).fetchone()
+        is_new = existing is None
+        prev_metrics: dict[str, Any] = {}
+        if existing and existing["metrics_json"]:
+            try:
+                parsed_prev = json.loads(str(existing["metrics_json"]))
+                if isinstance(parsed_prev, dict):
+                    prev_metrics = parsed_prev
+            except Exception:
+                prev_metrics = {}
+        if prev_metrics.get("pinned") and "pinned" not in metrics_dict:
+            metrics_dict["pinned"] = True
+
+        rv: float | None = None
+        if existing is not None and item.source != "ad_library":
+            prev_fetched = parse_iso_utc(existing["fetched_at"])
+            hours_delta = (
+                (base_utc - prev_fetched).total_seconds() / 3600.0
+                if prev_fetched is not None
+                else 0.0
+            )
+            if hours_delta >= 1.0:
+                rv = recent_velocity(prev_metrics, metrics_dict, hours_delta)
+                if rv is not None:
+                    metrics_dict["recent_velocity"] = rv
+                    metrics_dict["velocity_window_h"] = round(hours_delta, 1)
+            else:
+                try:
+                    if prev_metrics.get("recent_velocity") is not None:
+                        rv = float(prev_metrics["recent_velocity"])
+                        metrics_dict["recent_velocity"] = rv
+                    if prev_metrics.get("velocity_window_h") is not None:
+                        metrics_dict["velocity_window_h"] = float(
+                            prev_metrics["velocity_window_h"]
+                        )
+                except (TypeError, ValueError):
+                    rv = None
+
         author_median: float | None = None
         if item.source != "ad_library" and item.author.strip():
             peer_rows = conn.execute(
@@ -110,9 +151,16 @@ def upsert_trend_item_with_flag(
                     base_velocities.append(pscore / max(1.0, pmult))
                 author_median = float(median(base_velocities))
 
-        base_score = score_trend_item(item, now_dt=base_utc, author_median_velocity=None)
+        base_score = score_trend_item(
+            item, now_dt=base_utc, author_median_velocity=None, recent_velocity=rv
+        )
         score = (
-            score_trend_item(item, now_dt=base_utc, author_median_velocity=author_median)
+            score_trend_item(
+                item,
+                now_dt=base_utc,
+                author_median_velocity=author_median,
+                recent_velocity=rv,
+            )
             if author_median is not None
             else base_score
         )
@@ -128,22 +176,16 @@ def upsert_trend_item_with_flag(
                 video_url=item.video_url,
             ),
             now_dt=base_utc,
+            recent_velocity=rv,
         )
-        if item.source != "ad_library" and raw_no_boost > 0 and score > raw_no_boost * 1.02:
+        if (
+            item.source != "ad_library"
+            and not bool(metrics_dict.get("is_ad"))
+            and raw_no_boost > 0
+            and score > raw_no_boost * 1.02
+        ):
             metrics_dict["outlier_mult"] = round(score / raw_no_boost, 2)
 
-        existing = conn.execute(
-            "SELECT id, metrics_json FROM trend_items WHERE workspace_id = ? AND source = ? AND external_id = ?",
-            (ws_id, item.source, item.external_id),
-        ).fetchone()
-        is_new = existing is None
-        if existing and existing["metrics_json"] and "pinned" not in metrics_dict:
-            try:
-                prev_metrics = json.loads(str(existing["metrics_json"]))
-                if isinstance(prev_metrics, dict) and prev_metrics.get("pinned"):
-                    metrics_dict["pinned"] = True
-            except Exception:
-                pass
         metrics_str = json.dumps(metrics_dict, ensure_ascii=False)
         conn.execute(
             """

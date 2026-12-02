@@ -73,6 +73,7 @@ COMPUTE_JOB_KINDS: frozenset[str] = frozenset(
         "render",
         "restyle_video",
         "analyse",
+        "analyse_trend",
         "studio",
         "localize_extract",
         "localize_render",

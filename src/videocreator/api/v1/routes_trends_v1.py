@@ -135,6 +135,11 @@ def api_v1_create_watch_item(
     clean_val = body.value.strip()
     if not clean_val:
         raise HTTPException(status_code=400, detail="Giá trị theo dõi không được rỗng")
+    if kind_name in ("keyword", "hashtag") and "," in clean_val:
+        raise HTTPException(
+            status_code=400,
+            detail="Mỗi mục theo dõi chỉ chứa một từ khóa hoặc hashtag; hãy tách thành nhiều mục.",
+        )
 
     adapter = build_trend_sources(paths, secrets, include_all=True).get(src_name)
     if adapter is None:
