@@ -7,6 +7,7 @@ from typing import Any
 from videocreator.config import load_settings
 from videocreator.db import get_conn, query_all, query_one, record_audit
 from videocreator.jobs import PRIORITY_BACKGROUND, PRIORITY_PINNED, enqueue_job
+from videocreator.jsonutil import loads_or
 from videocreator.paths import AppPaths
 from videocreator.timeutil import UTC_ISO_FORMAT, utc_now, utc_now_iso
 
@@ -106,15 +107,23 @@ def other_analysis_jobs_pending(paths: AppPaths, trend_item_id: int) -> bool:
     return row is not None
 
 
-def enqueue_trend_analysis(paths: AppPaths, trend_item_id: int) -> bool:
-    """Queues analysis for one item. No-op (False) if it is analysed or already has a live job."""
+def enqueue_trend_analysis(
+    paths: AppPaths, trend_item_id: int, *, allow_reanalyse: bool = False
+) -> bool:
+    """Queues analysis for one item. No-op (False) if analysed (unless `allow_reanalyse` on `metadata_only`) or has a live job."""
     row = query_one(
         paths.db_file,
         "SELECT workspace_id, analysis_json, json_extract(metrics_json, '$.pinned') AS pinned FROM trend_items WHERE id = ?",
         (trend_item_id,),
     )
-    if row is None or row.get("analysis_json"):
+    if row is None:
         return False
+    raw_analysis = row.get("analysis_json")
+    if raw_analysis:
+        parsed = loads_or(raw_analysis, {})
+        mode = parsed.get("analysis_mode") if isinstance(parsed, dict) else None
+        if not (allow_reanalyse and mode == "metadata_only"):
+            return False
     if _has_active_job(paths, trend_item_id):
         return False
     priority = PRIORITY_PINNED if row.get("pinned") else PRIORITY_BACKGROUND
@@ -166,7 +175,13 @@ def enqueue_top_trends(
                 paths.db_file,
                 """
                 SELECT id, metrics_json FROM trend_items
-                WHERE source = ? AND workspace_id = ? AND (analysis_json IS NULL OR analysis_json = '')
+                WHERE source = ? AND workspace_id = ?
+                  AND (
+                    (analysis_json IS NULL OR analysis_json = '')
+                    OR (json_extract(analysis_json, '$.analysis_mode') = 'metadata_only'
+                        AND json_extract(analysis_json, '$.video_status') IS NULL
+                        AND source != 'ad_library')
+                  )
                   AND (
                     COALESCE(analysis_status, '') != 'failed'
                     OR (analysis_retry_at IS NOT NULL AND analysis_retry_at <= ?)
@@ -181,7 +196,13 @@ def enqueue_top_trends(
                 paths.db_file,
                 """
                 SELECT id, metrics_json FROM trend_items
-                WHERE source = ? AND (analysis_json IS NULL OR analysis_json = '')
+                WHERE source = ?
+                  AND (
+                    (analysis_json IS NULL OR analysis_json = '')
+                    OR (json_extract(analysis_json, '$.analysis_mode') = 'metadata_only'
+                        AND json_extract(analysis_json, '$.video_status') IS NULL
+                        AND source != 'ad_library')
+                  )
                   AND (
                     COALESCE(analysis_status, '') != 'failed'
                     OR (analysis_retry_at IS NOT NULL AND analysis_retry_at <= ?)
@@ -204,7 +225,7 @@ def enqueue_top_trends(
             ):
                 continue
             taken_for_source += 1
-            if enqueue_trend_analysis(paths, int(c["id"])):
+            if enqueue_trend_analysis(paths, int(c["id"]), allow_reanalyse=True):
                 queued.append(int(c["id"]))
     return queued
 

@@ -208,8 +208,8 @@ def test_outlier_scoring_apify_mappers_and_per_source_balanced_selection(tmp_pat
     cands = select_suggestion_candidates(paths.db_file)
     top3_sources = {c["source"] for c in cands[:3]}
     assert top3_sources == {"ad_library", "tiktok", "youtube"}
-    # metadata_only item ranks behind all 5 real video-analysed items despite higher raw score
-    assert cands[-1]["external_id"] == "ig_meta"
+    # Non-pinned metadata_only items are excluded from automatic suggestion selection (D14)
+    assert "ig_meta" not in [c["external_id"] for c in cands]
 
 
 class _BlueprintProvider:

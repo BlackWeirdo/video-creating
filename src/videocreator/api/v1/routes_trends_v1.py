@@ -454,8 +454,8 @@ def api_v1_analyse_trend(request: Request, item_id: int) -> JSONResponse:
     row = query_one(paths.db_file, "SELECT id FROM trend_items WHERE id = ?", (item_id,))
     if row is None:
         raise HTTPException(status_code=404, detail=f"Trend item #{item_id} not found")
-    job_id = enqueue_trend_analysis(paths, item_id)
-    return JSONResponse({"queued": job_id is not None, "job_id": job_id, "item_id": item_id})
+    queued = enqueue_trend_analysis(paths, item_id, allow_reanalyse=True)
+    return JSONResponse({"queued": queued, "item_id": item_id})
 
 
 # ---------- Suggestions ----------

@@ -17,6 +17,7 @@ from videocreator.db import get_conn, query_all, query_one, record_audit
 from videocreator.ai.base import BudgetExceeded
 from videocreator.ai.budget import budget_day
 from videocreator.jobs import QuotaWaitRequested
+from videocreator.jsonutil import loads_or
 from videocreator.paths import AppPaths
 from videocreator.trends.analyse_queue import (
     enqueue_trend_analysis,
@@ -171,9 +172,13 @@ def run_analyse_trend_job(
     )
     if row is None:
         return f"Trend item #{trend_item_id} no longer exists"
-    if row.get("analysis_json"):
-        set_analysis_status(paths, trend_item_id, "done", now_dt=now_dt)
-        return f"Trend item #{trend_item_id} was already analysed; nothing to do"
+    raw_analysis = row.get("analysis_json")
+    if raw_analysis:
+        parsed_analysis = loads_or(raw_analysis, {})
+        mode = parsed_analysis.get("analysis_mode") if isinstance(parsed_analysis, dict) else None
+        if mode != "metadata_only":
+            set_analysis_status(paths, trend_item_id, "done", now_dt=now_dt)
+            return f"Trend item #{trend_item_id} was already analysed; nothing to do"
     pinned = bool(row.get("pinned"))
     set_analysis_status(paths, trend_item_id, "running", now_dt=now_dt)
     try:

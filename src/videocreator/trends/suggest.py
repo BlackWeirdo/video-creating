@@ -213,6 +213,11 @@ def select_suggestion_candidates(
             return []
         filters.append(f"AND t.id IN ({','.join('?' for _ in trend_item_ids)})")
         params_list.extend(int(i) for i in trend_item_ids)
+    else:
+        filters.append(
+            "AND (COALESCE(json_extract(t.metrics_json, '$.pinned'), 0) = 1 "
+            "OR COALESCE(json_extract(t.analysis_json, '$.analysis_mode'), 'video') != 'metadata_only')"
+        )
     if workspace_id is not None and int(workspace_id) > 0:
         filters.append("AND t.workspace_id = ?")
         params_list.append(int(workspace_id))
@@ -475,7 +480,14 @@ def make_suggestions(
 
     with get_conn(paths.db_file) as conn:
         for cand in batch.suggestions[:max_suggestions]:
-            tid = cand.trend_item_id if cand.trend_item_id in valid_trend_ids else next(iter(valid_trend_ids))
+            if cand.trend_item_id not in valid_trend_ids:
+                logger.warning(
+                    "Skipping suggestion with invalid trend_item_id=%s (valid=%s)",
+                    cand.trend_item_id,
+                    sorted(valid_trend_ids),
+                )
+                continue
+            tid = cand.trend_item_id
             sug_ws_id = int(workspace_id) if workspace_id and int(workspace_id) > 0 else ws_by_tid.get(tid, 1)
             ws_shot_ids = ws_shots_cache.setdefault(
                 sug_ws_id, _workspace_shot_ids(paths.db_file, sug_ws_id)

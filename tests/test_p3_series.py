@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import random
 from typing import TypeVar
 
 import pytest
@@ -43,14 +44,20 @@ class DeterministicSeriesWriter(AIProvider):
         self, prompt: str, schema: type[T], *, system: str = ""
     ) -> T:
         self.calls.append(prompt)
-        chosen_tid = 1
+        import re as _re
+
+        in_prompt_ids = [int(m) for m in _re.findall(r'"trend_item_id":\s*(\d+)', prompt)]
+        chosen_tid = in_prompt_ids[0] if in_prompt_ids else 1
         if "Format #" in prompt:
             for fmt_id, tid in self.trend_ids_by_fmt.items():
-                if f"Format #{fmt_id}" in prompt:
+                if f"Format #{fmt_id}" in prompt and (not in_prompt_ids or tid in in_prompt_ids):
                     chosen_tid = tid
                     break
         elif self.trend_ids_by_fmt:
-            chosen_tid = next(iter(self.trend_ids_by_fmt.values()))
+            for tid in self.trend_ids_by_fmt.values():
+                if not in_prompt_ids or tid in in_prompt_ids:
+                    chosen_tid = tid
+                    break
         return schema.model_validate(
             {
                 "suggestions": [
@@ -238,13 +245,18 @@ def test_conductor_schedules_series_once_per_day_increments_number_and_prioritiz
     )
 
     day1_utc = datetime(2026, 11, 28, 3, 0, tzinfo=timezone.utc)
-    res_1 = run_conductor_tick(paths, now_dt=day1_utc, writer_provider=writer)
+    res_1 = run_conductor_tick(
+        paths, now_dt=day1_utc, writer_provider=writer, rng=random.Random(4)
+    )
     assert res_1["series"] == 1
     assert res_1["created"] == 2  # 1 series item on primary (daily_target=1) + 1 regular item on secondary
 
     # Second tick on the same day creates 0 series items (daily quota met & series already created today)
     res_1b = run_conductor_tick(
-        paths, now_dt=day1_utc + timedelta(hours=2), writer_provider=writer
+        paths,
+        now_dt=day1_utc + timedelta(hours=2),
+        writer_provider=writer,
+        rng=random.Random(4),
     )
     assert res_1b["series"] == 0
     assert res_1b["created"] == 0
@@ -284,7 +296,9 @@ def test_conductor_schedules_series_once_per_day_increments_number_and_prioritiz
     # Day 2 tick advances series to episode #2
     writer.trend_ids_by_fmt = {fmt_series: tid_ser_2, fmt_other: tid_other_2}
     day2_utc = day1_utc + timedelta(days=1)
-    res_2 = run_conductor_tick(paths, now_dt=day2_utc, writer_provider=writer)
+    res_2 = run_conductor_tick(
+        paths, now_dt=day2_utc, writer_provider=writer, rng=random.Random(4)
+    )
     assert res_2["series"] == 1
 
     primary_items_all = query_all(

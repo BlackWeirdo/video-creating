@@ -25,12 +25,16 @@ class _RecordingCrossPromoWriter:
         self.prompts: list[str] = []
 
     def generate_json(self, prompt: str, schema: type) -> SuggestionsBatchSchema:
+        import re as _re
+
         self.prompts.append(prompt)
+        m = _re.search(r'"trend_item_id":\s*(\d+)', prompt)
+        tid = int(m.group(1)) if m else 1
         return schema.model_validate(
             {
                 "suggestions": [
                     {
-                        "trend_item_id": 1,
+                        "trend_item_id": tid,
                         "text": "Video tăng trưởng giới thiệu kênh anh em",
                         "formula_name": "cross-promo-hook",
                         "angle": "",

@@ -125,10 +125,14 @@ class RecordingSuggestAndPlanWriter(AIProvider):
     def generate_json(self, prompt: str, schema: Type[T], *, max_tokens: int = 4096) -> T:
         self.prompts.append(prompt)
         if schema is SuggestionsBatchSchema:
+            import re as _re
+
+            m = _re.search(r'"trend_item_id":\s*(\d+)', prompt)
+            tid = int(m.group(1)) if m else 1
             out_sug = SuggestionsBatchSchema(
                 suggestions=[
                     SuggestionCandidateSchema(
-                        trend_item_id=1,
+                        trend_item_id=tid,
                         text="Mở đầu 2 giây chỉ ra lỗi nhiệt độ nước và cách ủ đúng chuẩn",
                         formula_name="hook-first",
                         angle=self._angle,
