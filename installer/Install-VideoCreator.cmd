@@ -89,6 +89,15 @@ Set-Location $InstallDir
 & $uv sync --frozen
 if ($LASTEXITCODE -ne 0) { & $uv sync }
 
+if (-not (Test-Path "$InstallDir\tools\rea\Scripts\rea-video.exe")) {
+    Write-Host "[4b/5] Dang cai dat rea-video (phan tich video xu huong)..." -ForegroundColor Yellow
+    $env:UV_BIN = $uv
+    & cmd.exe /c "`"$InstallDir\installer\install_rea.cmd`""
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "[Canh bao] Cai rea-video that bai. Ban co the chay lai installer\install_rea.cmd sau." -ForegroundColor Yellow
+    }
+}
+
 # 5. Tao Shortcut tren Desktop va Start Menu
 Write-Host "[5/5] Dang tao bieu tuong Video Creator V2 ngoai Desktop..." -ForegroundColor Yellow
 $WshShell = New-Object -ComObject WScript.Shell

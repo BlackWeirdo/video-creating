@@ -29,8 +29,8 @@ $PinnedRuntimes = [ordered]@{
     }
     ytdlp_exe = @{
         RelPath = "runtime\yt-dlp\yt-dlp.exe"
-        Url     = "https://github.com/yt-dlp/yt-dlp/releases/download/2025.03.31/yt-dlp.exe"
-        Sha256  = "5374c46da65bbe661d3220a23646c785c3e53264485edc31436e8dba3889337c"
+        Url     = "https://github.com/yt-dlp/yt-dlp/releases/download/2026.11.23/yt-dlp.exe"
+        Sha256  = "622ed48023cac1daa52a3bf3a6ac38f03514de214b5f0fa069389fd0f6d17e5c"
     }
     uv_exe = @{
         RelPath = "runtime\uv\uv.exe"

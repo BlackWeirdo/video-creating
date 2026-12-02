@@ -18,7 +18,7 @@ from videocreator.reports import daily_summary, weekly_summary
 from videocreator.tg.notify import flush_deferred_notifications
 from videocreator.tg.sender import send_text
 from videocreator.timeutil import parse_dow_hhmm, parse_hhmm
-from videocreator.trends.download import cleanup_expired_reference_videos
+from videocreator.trends.download import cleanup_expired_reference_videos, update_bundled_yt_dlp
 
 logger = logging.getLogger("videocreator.scheduler")
 
@@ -202,6 +202,12 @@ class AppScheduler:
             logger.error("Error in nightly_backup_and_cleanup tick: %s", exc)
 
         try:
+            yt_res = await asyncio.to_thread(update_bundled_yt_dlp)
+            logger.info("Nightly bundled yt-dlp update: %s", yt_res)
+        except Exception as exc:
+            logger.error("Error in nightly update_bundled_yt_dlp: %s", exc)
+
+        try:
             from datetime import datetime, timedelta
 
             from videocreator.ai.budget import app_timezone
@@ -326,6 +332,11 @@ class AppScheduler:
         try:
             if delay_s > 0:
                 await asyncio.sleep(delay_s)
+            try:
+                yt_res = await asyncio.to_thread(update_bundled_yt_dlp)
+                logger.info("Startup bundled yt-dlp update: %s", yt_res)
+            except Exception as exc:
+                logger.warning("Startup bundled yt-dlp update failed: %s", exc)
             from videocreator.trends.auto_hunter import run_auto_trend_hunter_tick
 
             await asyncio.to_thread(

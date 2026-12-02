@@ -2,6 +2,7 @@
 from __future__ import annotations
 import ipaddress
 import logging
+import os
 import subprocess
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -10,8 +11,8 @@ from urllib.parse import urlsplit
 
 from videocreator.config import load_settings
 from videocreator.db import get_conn, query_all, query_one
-from videocreator.paths import AppPaths, find_ffmpeg_binary, find_yt_dlp_command
-from videocreator.ai.budget import app_timezone
+from videocreator.logging_setup import redact_text
+from videocreator.paths import AppPaths, REPO_ROOT, find_ffmpeg_binary, find_yt_dlp_command
 from videocreator.timeutil import UTC_ISO_FORMAT, local_day_start_utc_iso, utc_now
 
 logger = logging.getLogger("videocreator.trends.download")
@@ -82,15 +83,61 @@ def _default_yt_dlp_download(url: str, dest_path: Path) -> bool:
             timeout=240,
             check=False,
         )
-        return proc.returncode == 0 and dest_path.exists() and dest_path.stat().st_size > 0
+        ok = proc.returncode == 0 and dest_path.exists() and dest_path.stat().st_size > 0
+        if not ok:
+            combined = "\n".join(
+                part for part in (proc.stderr or "", proc.stdout or "") if part
+            ).strip()
+            tail = redact_text(combined)[-400:] if combined else "(no output)"
+            logger.warning(
+                "yt-dlp download failed for %s (rc=%d, file_exists=%s): %s",
+                redact_text(url),
+                proc.returncode,
+                dest_path.exists(),
+                tail,
+            )
+        return ok
     except Exception as exc:
-        logger.warning("yt-dlp failed for %s: %s", url, exc)
+        logger.warning("yt-dlp failed for %s: %s", redact_text(url), redact_text(str(exc)))
         return False
+
+
+def update_bundled_yt_dlp() -> str:
+    """Update the bundled `runtime/yt-dlp` binary in-place; skips env/venv/PATH overrides."""
+    try:
+        cmd = find_yt_dlp_command()
+        exe_name = "yt-dlp.exe" if os.name == "nt" else "yt-dlp"
+        bundled = REPO_ROOT / "runtime" / "yt-dlp" / exe_name
+        if len(cmd) != 1 or Path(os.path.abspath(cmd[0])) != Path(os.path.abspath(bundled)):
+            return "skipped"
+        if not bundled.is_file():
+            return "skipped"
+        proc = subprocess.run(
+            [str(bundled), "-U"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=180,
+            check=False,
+        )
+        combined = "\n".join(
+            part.strip() for part in (proc.stdout or "", proc.stderr or "") if part and part.strip()
+        )
+        lines = [ln.strip() for ln in combined.splitlines() if ln.strip()]
+        if proc.returncode != 0:
+            tail = redact_text(lines[-1]) if lines else f"rc={proc.returncode}"
+            return f"error: {tail}"
+        return redact_text(lines[-1]) if lines else "ok"
+    except Exception as exc:
+        return f"error: {redact_text(str(exc))}"
 
 
 def count_today_reference_downloads(
     db_file: Path, now_dt: datetime | None = None
 ) -> int:
+    from videocreator.ai.budget import app_timezone
+
     day_start = local_day_start_utc_iso(app_timezone(db_file), now_dt)
     row = query_one(
         db_file,
@@ -111,16 +158,17 @@ def get_live_reference_video_rel(db_file: Path, trend_item_id: int) -> str | Non
     return rel or None
 
 
-def fetch_reference_video(
+def fetch_reference_video_detailed(
     paths: AppPaths,
     trend_item_id: int,
     *,
     downloader_fn: Callable[[str, Path], bool] | None = None,
     now_dt: datetime | None = None,
     ignore_daily_cap: bool = False,
-) -> Path | None:
-    """Downloads a top trend video into `media/reference/` (never into `shots` or `footage`, `BR-REF-01..03`).
+) -> tuple[Path | None, str]:
+    """Downloads a top trend video into `media/reference/` and returns `(path, reason)`.
 
+    Reasons: `ok`, `missing`, `unsafe_url`, `daily_cap`, `download_failed`.
     `ignore_daily_cap` is for videos the owner pasted by hand: they have their own daily cap
     (`trends/links.py`) and must not lose their file to the scan's top-N downloads.
     """
@@ -130,11 +178,11 @@ def fetch_reference_video(
         (trend_item_id,),
     )
     if item_row is None:
-        return None
+        return None, "missing"
     raw_url = str(item_row.get("url") or "")
     if not _is_safe_public_http_url(raw_url):
         logger.warning("Rejected unsafe trend URL on item #%d: %s", trend_item_id, raw_url)
-        return None
+        return None, "unsafe_url"
 
     existing = query_one(
         paths.db_file,
@@ -144,13 +192,13 @@ def fetch_reference_video(
     if existing and existing.get("path") and not existing.get("deleted_at"):
         p = paths.media_dir / str(existing["path"])
         if p.exists():
-            return p
+            return p, "ok"
 
     cfg = load_settings(paths.config_file)
     base_utc = utc_now(now_dt)
     if not ignore_daily_cap and count_today_reference_downloads(paths.db_file, now_dt=base_utc) >= max(1, cfg.trends.download_top_n):
         logger.info("Reached daily reference video download cap (%d/day)", cfg.trends.download_top_n)
-        return None
+        return None, "daily_cap"
 
     paths.reference_dir.mkdir(parents=True, exist_ok=True)
     rel_path = f"reference/ref_{trend_item_id}.mp4"
@@ -159,7 +207,7 @@ def fetch_reference_video(
     dl = downloader_fn or _default_yt_dlp_download
     ok = dl(str(item_row["url"]), dest_file)
     if not ok or not dest_file.exists():
-        return None
+        return None, "download_failed"
 
     dl_iso = base_utc.strftime(UTC_ISO_FORMAT)
     with get_conn(paths.db_file) as conn:
@@ -174,7 +222,26 @@ def fetch_reference_video(
             """,
             (trend_item_id, rel_path, dl_iso),
         )
-    return dest_file
+    return dest_file, "ok"
+
+
+def fetch_reference_video(
+    paths: AppPaths,
+    trend_item_id: int,
+    *,
+    downloader_fn: Callable[[str, Path], bool] | None = None,
+    now_dt: datetime | None = None,
+    ignore_daily_cap: bool = False,
+) -> Path | None:
+    """Downloads a top trend video into `media/reference/` (never into `shots` or `footage`, `BR-REF-01..03`)."""
+    path, _reason = fetch_reference_video_detailed(
+        paths,
+        trend_item_id,
+        downloader_fn=downloader_fn,
+        now_dt=now_dt,
+        ignore_daily_cap=ignore_daily_cap,
+    )
+    return path
 
 
 def cleanup_expired_reference_videos(
