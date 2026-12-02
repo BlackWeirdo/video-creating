@@ -117,13 +117,18 @@ def test_run_analyse_trend_job_missing_item_and_failure_path(tmp_path: Path) -> 
     tid = _add_item(paths, "youtube", "fail", 5)
     # Offline setup: reference file + rea cache already on disk (no yt-dlp, no rea-video subprocess),
     # and no AI route configured, so the AI step raises immediately.
+    import shutil
+
+    samples_dir = Path(__file__).resolve().parent / "samples"
     rel = f"reference/ref_{tid}.mp4"
     (paths.media_dir / "reference").mkdir(parents=True, exist_ok=True)
-    (paths.media_dir / rel).write_bytes(b"dummy")
+    shutil.copy2(samples_dir / "clip1_6s.mp4", paths.media_dir / rel)
     rea = paths.media_dir / f"reference/rea_{tid}"
-    (rea / "stems").mkdir(parents=True)
-    (rea / "VIDEO.md").write_text("v", encoding="utf-8")
-    (rea / "timeline.md").write_text("t", encoding="utf-8")
+    (rea / "video").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(samples_dir / "rea_clip1" / "VIDEO.md", rea / "VIDEO.md")
+    shutil.copy2(samples_dir / "rea_clip1" / "breakdown.json", rea / "breakdown.json")
+    shutil.copy2(samples_dir / "rea_clip1" / "storyboard.jpg", rea / "storyboard.jpg")
+    shutil.copy2(samples_dir / "rea_clip1" / "video" / "timeline.md", rea / "video" / "timeline.md")
     with get_conn(paths.db_file) as conn:
         conn.execute(
             "INSERT INTO reference_videos (trend_item_id, path, downloaded_at) VALUES (?, ?, '2026-11-14T10:00:00Z')",

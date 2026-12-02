@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import shutil
 
 import pytest
 from fastapi.testclient import TestClient
@@ -44,11 +45,14 @@ def _seed_offline_trend_item(
         tid = int(cur.lastrowid or 0)
         rel = f"reference/ref_{tid}.mp4"
         (paths.media_dir / "reference").mkdir(parents=True, exist_ok=True)
-        (paths.media_dir / rel).write_bytes(b"dummy-video")
+        samples_dir = Path(__file__).resolve().parent / "samples"
+        shutil.copy2(samples_dir / "clip1_6s.mp4", paths.media_dir / rel)
         rea_dir = paths.media_dir / f"reference/rea_{tid}"
-        (rea_dir / "stems").mkdir(parents=True, exist_ok=True)
-        (rea_dir / "VIDEO.md").write_text("scene breakdown", encoding="utf-8")
-        (rea_dir / "timeline.md").write_text("0-3s hook", encoding="utf-8")
+        (rea_dir / "video").mkdir(parents=True, exist_ok=True)
+        shutil.copy2(samples_dir / "rea_clip1" / "VIDEO.md", rea_dir / "VIDEO.md")
+        shutil.copy2(samples_dir / "rea_clip1" / "breakdown.json", rea_dir / "breakdown.json")
+        shutil.copy2(samples_dir / "rea_clip1" / "storyboard.jpg", rea_dir / "storyboard.jpg")
+        shutil.copy2(samples_dir / "rea_clip1" / "video" / "timeline.md", rea_dir / "video" / "timeline.md")
         conn.execute(
             "INSERT INTO reference_videos (trend_item_id, path, downloaded_at) VALUES (?, ?, '2026-11-26T10:00:00Z')",
             (tid, rel),

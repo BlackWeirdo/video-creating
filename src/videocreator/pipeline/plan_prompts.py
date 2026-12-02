@@ -59,8 +59,11 @@ def check_plan_facts(
 
 ANALYSIS_LABELS: tuple[tuple[str, str], ...] = (
     ("hook", "Mở đầu"),
+    ("hook_spoken", "Lời nói 3 giây đầu"),
+    ("hook_onscreen_text", "Chữ trên màn hình 3 giây đầu"),
     ("structure", "Cấu trúc"),
     ("reference_duration_s", "Thời lượng mẫu"),
+    ("shot_count", "Số cảnh (đo)"),
     ("cut_pace_s", "Nhịp cắt"),
     ("hook_layout", "Bố cục chữ mở đầu"),
     ("text_style", "Kiểu chữ"),

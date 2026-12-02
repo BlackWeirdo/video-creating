@@ -10,6 +10,8 @@ from videocreator.jsonutil import loads_or
 # Fields of `TrendAnalysisSchema` (`trends/analyse.py`) passed downstream to planner / Studio / renderer.
 ANALYSIS_KEYS: tuple[str, ...] = (
     "hook",
+    "hook_spoken",
+    "hook_onscreen_text",
     "structure",
     "beats",
     "look",
@@ -19,6 +21,7 @@ ANALYSIS_KEYS: tuple[str, ...] = (
     "why_it_works",
     "analysis_mode",
     "reference_duration_s",
+    "shot_count",
     "audio_mode",
     "hook_layout",
     "energy_level",

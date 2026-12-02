@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from videocreator.ai.base import AIError, AIProvider
 from videocreator.app import create_app
 from videocreator.db import get_conn, query_all, query_one
-from videocreator.trends.analyse import TrendAnalysisSchema
+from videocreator.trends.analyse import TrendMetadataAnalysisSchema
 from videocreator.trends.formats import (
     FormatAssignmentSchema,
     FormatBeatSummary,
@@ -125,11 +125,10 @@ class AnalyseOkFormatFailWriter(AIProvider):
         return True, None
 
     def generate_json(self, prompt: str, schema: Type[T], *, max_tokens: int = 4096) -> T:
-        if schema is TrendAnalysisSchema:
-            out_a = TrendAnalysisSchema(
+        if schema is TrendMetadataAnalysisSchema:
+            out_a = TrendMetadataAnalysisSchema(
                 hook="3 sai lầm khi pha cà phê cold brew",
                 why_it_works="Đánh trúng lỗi phổ biến ngay giây đầu",
-                analysis_mode="metadata_only",
             )
             return schema.model_validate(out_a.model_dump())
         if schema is FormatAssignmentSchema:

@@ -44,10 +44,14 @@ from videocreator.studio.api_agent import (
 )
 from videocreator.studio.checks import scan_scene_contract, scan_tsx_for_product_violations
 from videocreator.studio.remotion_files import LIB_TSX
-from videocreator.trends.analyse import TrendAnalysisSchema, analyse_trend_item
+from videocreator.trends.analyse import (
+    TrendAnalysisSchema,
+    TrendMetadataAnalysisSchema,
+    analyse_trend_item,
+)
 from videocreator.trends.apify_mappers import map_facebook_reel, map_instagram, map_tiktok
 from videocreator.trends.base import TrendItem
-from videocreator.trends.rea_reference import detect_rea_lang
+from videocreator.trends.rea_reference import _read_rea_outputs
 from videocreator.trends.scan import upsert_trend_item
 from videocreator.trends.suggest import (
     SuggestionsBatchSchema,
@@ -67,11 +71,7 @@ def test_outlier_scoring_apify_mappers_and_per_source_balanced_selection(tmp_pat
     paths = get_paths(tmp_path)
     migrate(paths.db_file)
 
-    # 1. Language auto-detection for rea-video
-    assert detect_rea_lang("Chế tác nhẫn bạc thủ công tại xưởng Hà Nội") == "vi"
-    assert detect_rea_lang("Handcrafted sterling silver wax carving") == "en"
-
-    # 2. Apify mappers preserve saves, shares, likes, and author_followers
+    # 1. Apify mappers preserve saves, shares, likes, and author_followers
     tt = map_tiktok(
         {
             "id": "tt_99",
@@ -220,6 +220,8 @@ class _BlueprintProvider:
         return schema.model_validate(
             {
                 "hook": "Cận cảnh giũa nhẫn bạc lấp lánh dưới đèn vàng",
+                "hook_spoken": "",
+                "hook_onscreen_text": "",
                 "structure": [
                     {"t": "0-2s", "duration_s": 2.0, "role": "hook", "what": "Giũa nhẫn bạc", "visual_tags": ["closeup", "craft"]},
                     {"t": "2-6s", "duration_s": 4.0, "role": "payoff", "what": "Đeo nhẫn hoàn thiện", "visual_tags": ["wearing"]},
@@ -229,25 +231,32 @@ class _BlueprintProvider:
                 "music_mood": "Sôi động, bắt beat",
                 "why_it_works": "Mở đầu có chuyển động tay thợ thật",
                 "analysis_mode": "video",
-                "reference_duration_s": 15.0,  # will be overwritten by probed actual duration (~6.0s)
+                "reference_duration_s": 15.0,  # will be overwritten by probed/measured duration (~6.0s)
                 "audio_mode": "asmr_original",
                 "hook_layout": "kinetic_words",
                 "energy_level": "energetic",
             }
         )
 
-    def generate_json(self, prompt: str, schema: type[TrendAnalysisSchema]) -> TrendAnalysisSchema:
+    def generate_json(self, prompt: str, schema: type[TrendMetadataAnalysisSchema]) -> TrendMetadataAnalysisSchema:
         return schema.model_validate(
             {
                 "hook": "Ý tưởng từ caption khi không tải được video",
-                "structure": [],
-                "cut_pace_s": 2.5,
-                "text_style": "Gọn",
-                "music_mood": "Ấm áp",
                 "why_it_works": "Caption gợi tò mò",
-                "analysis_mode": "video",  # must be forced to metadata_only by analyse_trend_item
             }
         )
+
+
+def _copy_sample_rea_clip1(out_dir: Path) -> dict[str, Any]:
+    src = SAMPLES_DIR / "rea_clip1"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src / "VIDEO.md", out_dir / "VIDEO.md")
+    shutil.copy2(src / "breakdown.json", out_dir / "breakdown.json")
+    shutil.copy2(src / "storyboard.jpg", out_dir / "storyboard.jpg")
+    (out_dir / "video").mkdir(parents=True, exist_ok=True)
+    for md_file in (src / "video").glob("*.md"):
+        shutil.copy2(md_file, out_dir / "video" / md_file.name)
+    return _read_rea_outputs(out_dir)
 
 
 @pytest.mark.local
@@ -272,7 +281,8 @@ def test_analyse_trend_item_blueprint_video_vs_metadata_only(tmp_path: Path) -> 
         vision_provider=prov,
         writer_provider=prov,
         downloader_fn=lambda _u, dest: (dest.parent.mkdir(parents=True, exist_ok=True), shutil.copy2(CLIP_PORTRAIT, dest))[1] is not None,
-        decompose_fn=lambda _mp4, out_dir: {"video_md": "Beat 1: Hook", "timeline_md": "0-2s", "storyboard": None},
+        decompose_fn=lambda _mp4, out_dir: _copy_sample_rea_clip1(out_dir),
+        transcribe_fn=lambda _p: [],
     )
     assert bp_video["analysis_mode"] == "video"
     assert abs(float(bp_video["reference_duration_s"]) - 6.0) < 0.4
