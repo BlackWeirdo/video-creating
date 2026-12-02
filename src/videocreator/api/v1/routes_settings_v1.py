@@ -199,6 +199,10 @@ async def api_v1_update_settings(
     validated.videogen.gateway_base_url = _validate_api_endpoint_url(
         validated.videogen.gateway_base_url, "videogen.gateway_base_url"
     )
+    validated.r2.bucket = validated.r2.bucket.strip()
+    validated.r2.public_base = _validate_api_endpoint_url(
+        validated.r2.public_base, "r2.public_base"
+    ).rstrip("/")
 
     prev_remote_ack = bool((cur.get("muse_gateway") or {}).get("remote_hardened_confirmed"))
     save_settings(paths.config_file, validated)

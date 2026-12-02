@@ -310,6 +310,23 @@ def test_v1_settings_secrets_masking_validation_and_v1_html_compatibility(tmp_pa
         assert app.state.worker.io_concurrency == 6
         assert app.state.worker.compute_concurrency == 2
 
+        # R2 bucket & public_base normalization / validation
+        bad_r2 = client.put(
+            "/api/v1/settings",
+            json={"r2": {"bucket": "my-bucket", "public_base": "http://public.example.com"}},
+        )
+        assert bad_r2.status_code == 400
+
+        upd_r2 = client.put(
+            "/api/v1/settings",
+            json={"r2": {"bucket": "  my-bucket  ", "public_base": "https://pub-abc.r2.dev/"}},
+        )
+        assert upd_r2.status_code == 200
+        assert upd_r2.json()["settings"]["r2"] == {
+            "bucket": "my-bucket",
+            "public_base": "https://pub-abc.r2.dev",
+        }
+
         # Validation 404 & 422
         assert client.get("/api/v1/videos/999999").status_code == 404
         assert client.patch("/api/v1/shots/1", json={"focus_x": 1.8}).status_code == 422

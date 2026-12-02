@@ -40,6 +40,8 @@ export default function SettingsPage() {
   const [claudeCheckerModel, setClaudeCheckerModel] = useState("claude-haiku-5-5");
   const [timezone, setTimezone] = useState("Asia/Ho_Chi_Minh");
   const [mirrorBaseUrl, setMirrorBaseUrl] = useState("");
+  const [r2Bucket, setR2Bucket] = useState("");
+  const [r2PublicBase, setR2PublicBase] = useState("");
 
   const [viProvider, setViProvider] = useState("edge");
   const [viVoice, setViVoice] = useState("vi-VN-HoaiMyNeural-Female");
@@ -94,6 +96,7 @@ export default function SettingsPage() {
             };
             schedule: { timezone: string };
             models?: { mirror_base_url?: string };
+            r2?: { bucket?: string; public_base?: string };
             muse_gateway?: MuseGatewaySettingsShape;
           };
         }>("/api/v1/settings", { signal }),
@@ -177,6 +180,8 @@ export default function SettingsPage() {
           }
           setTimezone(s.schedule?.timezone ?? "Asia/Ho_Chi_Minh");
           setMirrorBaseUrl(s.models?.mirror_base_url ?? "");
+          setR2Bucket(s.r2?.bucket ?? "");
+          setR2PublicBase(s.r2?.public_base ?? "");
           if (s.muse_gateway) {
             setMuseCfg((prev) => ({ ...prev, ...s.muse_gateway }));
             setMuseCfgVersion((v) => v + 1);
@@ -304,6 +309,10 @@ export default function SettingsPage() {
             setClaudeWriterModel={setClaudeWriterModel}
             claudeCheckerModel={claudeCheckerModel}
             setClaudeCheckerModel={setClaudeCheckerModel}
+            r2Bucket={r2Bucket}
+            setR2Bucket={setR2Bucket}
+            r2PublicBase={r2PublicBase}
+            setR2PublicBase={setR2PublicBase}
             onReload={load}
             onMessage={setMsg}
             onError={setErr}

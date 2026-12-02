@@ -139,6 +139,10 @@ export function AiKeysPoolTab({
   setClaudeWriterModel,
   claudeCheckerModel,
   setClaudeCheckerModel,
+  r2Bucket = "",
+  setR2Bucket,
+  r2PublicBase = "",
+  setR2PublicBase,
   onReload,
   onMessage,
   onError,
@@ -155,6 +159,10 @@ export function AiKeysPoolTab({
   setClaudeWriterModel: (v: string) => void;
   claudeCheckerModel: string;
   setClaudeCheckerModel: (v: string) => void;
+  r2Bucket?: string;
+  setR2Bucket?: (v: string) => void;
+  r2PublicBase?: string;
+  setR2PublicBase?: (v: string) => void;
   onReload: () => Promise<void>;
   onMessage: (m: string) => void;
   onError?: (m: string) => void;
@@ -173,6 +181,8 @@ export function AiKeysPoolTab({
   const [claudeThirdPartyKey, setClaudeThirdPartyKey] = useState("");
   const [savingClaude, setSavingClaude] = useState(false);
   const [claudeSavedNotice, setClaudeSavedNotice] = useState("");
+  const [savingR2, setSavingR2] = useState(false);
+  const [r2SavedNotice, setR2SavedNotice] = useState("");
 
   const [poolProvider, setPoolProvider] = useState("gemini");
   const [poolLabel, setPoolLabel] = useState("");
@@ -185,6 +195,52 @@ export function AiKeysPoolTab({
   const thirdPartyConfigured = Boolean(
     secrets.find((s) => s.name === "ANTHROPIC_THIRD_PARTY_API_KEY")?.configured
   );
+  const r2SecretsConfiguredCount = ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"].filter(
+    (name) => secrets.find((s) => s.name === name)?.configured
+  ).length;
+  const r2TotalConfiguredCount =
+    r2SecretsConfiguredCount +
+    (r2Bucket.trim() ? 1 : 0) +
+    (r2PublicBase.trim() ? 1 : 0);
+
+  const saveR2Config = async () => {
+    const cleanBucket = r2Bucket.trim();
+    const cleanBase = r2PublicBase.trim().replace(/\/+$/, "");
+    if ((cleanBucket && !cleanBase) || (!cleanBucket && cleanBase)) {
+      toast.info("Hãy nhập cả Tên Bucket R2 và URL công khai R2.");
+      return;
+    }
+    setSavingR2(true);
+    setR2SavedNotice("");
+    onError?.("");
+    try {
+      await apiFetch("/api/v1/settings", {
+        method: "PUT",
+        body: JSON.stringify({
+          r2: {
+            bucket: cleanBucket,
+            public_base: cleanBase,
+          },
+        }),
+      });
+      setR2Bucket?.(cleanBucket);
+      setR2PublicBase?.(cleanBase);
+      const m = cleanBucket
+        ? `Đã lưu cấu hình Bucket R2 (${cleanBucket}).`
+        : "Đã xóa cấu hình Bucket R2.";
+      setR2SavedNotice(m);
+      onMessage(m);
+      toast.success(m);
+      await onReload();
+    } catch (e2) {
+      const msg =
+        e2 instanceof Error ? e2.message : "Không thể lưu cấu hình Bucket R2";
+      onError?.(msg);
+      toast.error(msg);
+    } finally {
+      setSavingR2(false);
+    }
+  };
 
   const saveClaudeConfig = async () => {
     setSavingClaude(true);
@@ -766,6 +822,100 @@ export function AiKeysPoolTab({
                         );
                       })}
                     </div>
+
+                    {group.id === "publishing" && (
+                      <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/65 p-3.5 space-y-3">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="space-y-0.5">
+                            <div className="text-[13px] font-bold text-[var(--text-primary)]">
+                              Thông số Bucket Cloudflare R2 (đi kèm 3 khóa R2 ở trên)
+                            </div>
+                            <p className="text-[12px] text-[var(--text-secondary)]">
+                              R2 cần đủ cả 3 khóa bí mật ở trên + tên Bucket và URL công khai dưới đây để lưu video tạm và đăng trang Link-in-Bio.
+                            </p>
+                          </div>
+                          <Badge
+                            tone={
+                              r2TotalConfiguredCount === 5
+                                ? "emerald"
+                                : r2TotalConfiguredCount > 0
+                                  ? "amber"
+                                  : "neutral"
+                            }
+                            className="tabular-nums shrink-0"
+                          >
+                            {r2TotalConfiguredCount === 5
+                              ? "✓ Đủ 5/5 thông số R2"
+                              : `${r2TotalConfiguredCount}/5 thông số R2`}
+                          </Badge>
+                        </div>
+
+                        <div className="grid md:grid-cols-2 gap-3">
+                          <div>
+                            <FieldLabel htmlFor="r2-bucket">
+                              Tên Bucket R2 (<code>r2.bucket</code>)
+                            </FieldLabel>
+                            <TextInput
+                              id="r2-bucket"
+                              value={r2Bucket}
+                              onChange={(e) => setR2Bucket?.(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  void saveR2Config();
+                                }
+                              }}
+                              placeholder="VD: videocreator-media"
+                              disabled={!settingsLoaded || savingR2}
+                            />
+                          </div>
+                          <div>
+                            <FieldLabel htmlFor="r2-public-base">
+                              URL công khai Bucket (<code>r2.public_base</code>)
+                            </FieldLabel>
+                            <TextInput
+                              id="r2-public-base"
+                              value={r2PublicBase}
+                              onChange={(e) => setR2PublicBase?.(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  void saveR2Config();
+                                }
+                              }}
+                              placeholder="VD: https://pub-xxxxxxxxxxxxxxxx.r2.dev"
+                              disabled={!settingsLoaded || savingR2}
+                            />
+                          </div>
+                        </div>
+
+                        <p className="text-[11.5px] text-[var(--text-muted)] leading-relaxed">
+                          Trong Cloudflare → <strong>R2 Object Storage</strong> → chọn Bucket bạn đã tạo → tab <strong>Settings</strong> → bật <strong>Public Development URL</strong> (hoặc gắn Custom Domain) rồi dán link <code>https://...</code> vào ô bên phải.
+                        </p>
+
+                        {r2SavedNotice && (
+                          <div
+                            role="status"
+                            className="rounded-[8px] border border-[var(--st-emerald-bd)] bg-[var(--st-emerald-bg)] px-2.5 py-1.5 text-[12px] text-[var(--st-emerald-tx)] flex items-center gap-1.5 font-medium"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>{r2SavedNotice}</span>
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={!settingsLoaded || savingR2}
+                            onClick={() => void saveR2Config()}
+                          >
+                            <Save className="w-3.5 h-3.5" />
+                            {savingR2 ? "Đang lưu..." : "Lưu Bucket & Public URL"}
+                          </Button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })
