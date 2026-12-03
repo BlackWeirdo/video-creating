@@ -1,9 +1,10 @@
-# Lịch kiểm máy thật gộp P1–P4
+# Lịch kiểm máy thật gộp P1–P4 và đợt chất lượng xu hướng
 
-> Mục đích: một thứ tự duy nhất để kiểm nốt các phần P1–P4 còn lại trên máy thật, theo đúng điều kiện phụ thuộc.
+> Mục đích: một thứ tự duy nhất để kiểm nốt các phần P1–P4 và đợt chất lượng xu hướng (`plans/261202-trend-analysis-quality`) trên máy thật, theo đúng điều kiện phụ thuộc.
 > File này **không thay** các checklist. Kết quả vẫn tick và ghi lỗi trong từng checklist:
-> - P1: 4 bước ở mục "Báo cáo cuối P1" của [HANDOFF_P1_FOR_GEMINI.md](HANDOFF_P1_FOR_GEMINI.md) (P1 không có file checklist riêng; kết quả ghi ở mục 5 của file này).
+> - P1: kết quả ghi ở mục 6 của file này (P1 không có file checklist riêng).
 > - P2: [P2_REAL_MACHINE_CHECKLIST.md](P2_REAL_MACHINE_CHECKLIST.md) · P3: [P3_REAL_MACHINE_CHECKLIST.md](P3_REAL_MACHINE_CHECKLIST.md) · P4: [P4_REAL_MACHINE_CHECKLIST.md](P4_REAL_MACHINE_CHECKLIST.md)
+> - Đợt chất lượng xu hướng: kết quả ghi ngay trong bảng nhóm T (mục 2).
 >
 > Ký hiệu mục: `P2 §3.2` = checklist P2, mục 3, ô thứ 2.
 
@@ -15,59 +16,102 @@
 2. **Chỉ tick khi có bằng chứng** (ảnh chụp, dòng log, kết quả SQL chỉ đọc). Bước nào thiếu điều kiện thì để trống và ghi "chưa kiểm được: <lý do>" ở mục ghi lỗi của checklist đó.
 3. **Sao lưu trước mỗi thay đổi lớn** (nối tài khoản, đổi `config.toml`): tab "Sao lưu & Khôi phục (.vcx)" trong `/settings`.
 4. Gặp lỗi thì ghi bảng lỗi, không tự sửa code. Gửi bảng lỗi cho Claude để viết handoff.
+5. **Mở lại app** sau mỗi lần kéo code mới: app chạy thẳng từ repo, code Python chỉ có hiệu lực ở lần mở kế tiếp.
 
-## 1. Hiện trạng (2026-11-30)
+## 1. Hiện trạng (2026-12-03)
+
+**Code:** P0–P4 xong. Đợt chất lượng xu hướng xong và được review đạt (commit `2dfffa0` … `cc495e4` trên `feat/muse-gateway`, chưa push). DB thật `user_version = 46`, không có migration mới.
 
 | Phase | Đã có bằng chứng | Còn lại |
 |---|---|---|
-| P1 | Item tự chạy qua kanban tới "Sẵn sàng"/"Đã lên lịch" (campaign #1, kênh 3) | Campaign "Chỉ kéo traffic", offer nhập từ link, đếm item 24 giờ, digest 20:00 |
-| P2 | Không có (0/44) | Toàn bộ; cần tài khoản, R2, Telegram, offer affiliate |
-| P3 | Không có (0/46) | Toàn bộ; một phần làm được ngay |
-| P4 | Mục 1 (trừ 1.1), 3.1–3.2, 4.1, 5.1–5.2, 6.1–6.5, 6.7, 7.2–7.4, 7.6, 9.5 | 6.6; mọi mục cần tài khoản/Telegram/R2; mục 5.3+ |
+| P1 | Item tự chạy qua kanban tới "Sẵn sàng"/"Đã lên lịch" (campaign #1, kênh 3). Campaign "Chỉ kéo traffic" (#2, #3) chỉ tạo item `growth` (mục 6, bước 2). | Đếm item 24 giờ (B2), digest 20:00 (cần C3), offer nhập từ link thật (D1) |
+| P2 | Không có (0/44) | Toàn bộ; cần tài khoản, Telegram, offer affiliate |
+| P3 | Không có (0/46) | Toàn bộ; một phần làm được ngay (nhóm B) |
+| P4 | Mục 1 (trừ 1.1), 3.1–3.2, 4.1, 5.1–5.2, 6.1–6.5, 6.7, 7.2–7.4, 7.6, 9.5 | 6.6; mọi mục cần tài khoản/Telegram; mục 5.3+. **§3.4 không còn kiểm được** (xem B10) |
+| Xu hướng | Chạy thật trên **bản sao** dữ liệu: phân tích #76 (18 shot, voiceover, hook nói đúng), kịch bản 2 bước cho gợi ý #35 (3 hook, trong ngân sách từ, không gắn cờ sai) | Toàn bộ nhóm T trên app thật |
 
-DB thật: `user_version = 46`. Không có tài khoản MXH, R2, bot Telegram. Có 1 offer `own`. Có 1 campaign (kênh 3, mức 2 từ 2026-11-30). Ngách các kênh là `general`, `general`, `niche`.
+Môi trường thật (đọc `mode=ro` ngày 2026-12-03):
+
+| Hạng mục | Trạng thái |
+|---|---|
+| Kênh | 4 kênh, ngách thật: #1 "Mẹo Gia Dụng Nhà Bếp" (`strict_footage`), #2 "Phụ Kiện & Quà Tặng Tinh Tế" (`hybrid_remix`), #3 "Bán hàng online - trang sức" (`full_ai`), #4 "Johnson Health Tech" (`full_ai`) |
+| Campaign | #1 kênh 3 (offer #1, mức 2, 8 item/ngày); #2 kênh 2 và #3 kênh 1 ("Chỉ kéo traffic", mức 1) |
+| Item campaign | #1: 12 `scheduled`, 6 `ready`, 3 `failed`; #2: 2 `ready`, 4 `failed`; **#3: 0 item**. Cả 7 item `failed` đều báo "Không có kịch bản hợp lệ nào được tạo từ phản hồi của AI." (trước khi có planner 2 bước) |
+| Offer | #1 `own` (kênh 3), #2 `own` (kênh 2), #3 `affiliate` (kênh 3) |
+| Tài khoản đăng bài | 1 (Threads, kênh 4). 0 bài đã đăng |
+| Shot / footage | 0 footage. Shot: kênh 3 có 42 (do AI sinh), kênh 2 có 9, **kênh 1 và kênh 4 có 0** |
+| Mục theo dõi | Kênh 2: YouTube `"khuyên tai bạc, mặt dây chuyền bạc, nhẫn bạc"` (**3 từ khóa ghép, cần tách**), Ad Library `bạc 925`, TikTok `bac925`. Kênh 3: TikTok `bac925`. **Kênh 1 và kênh 4: không có** |
+| Trend item | TikTok: 3 `video`, 24 `metadata_only`, 10 chưa phân tích. YouTube: 4 `metadata_only` (4 mục `failed` cũ do lỗi `httpx2`), 21 chưa phân tích. Ad Library: 12 `metadata_only`. Lượt quét cuối 2026-12-02 04:46 UTC |
+| Series / nhân vật | Series "Mẹo Phối Đồ" (kênh 2, `daily`), "Bí quyết bạc" (kênh 3, `weekdays`). 1 nhân vật |
+| Bí mật | R2 đã cấu hình (bucket `video-creating`), Apify có token, **chưa có `TELEGRAM_BOT_TOKEN`** |
+| Công cụ | yt-dlp `2026.11.23` (tự cập nhật). rea-video ở `tools/rea` (commit `0f5e6f2`, `onnxruntime 1.20.1`). `faster_whisper_small` sẵn sàng |
+| AI | `claude_provider_mode = third_party` (shopdonk). `claude_api` đứng đầu route writer/checker/studio/translator; vision chỉ có `claude_api` |
 
 ---
 
-## 2. Nhóm A — Chuẩn bị (làm ngay, không cần tài khoản)
+## 2. Nhóm T — Kiểm đợt chất lượng xu hướng (làm đầu tiên)
 
-| # | Việc | Mở khóa |
-|---|---|---|
-| A1 | Chạy `claude auth login` nếu writer báo hết hạn. Bật dịch vụ giọng đọc MoneyPrinterTurbo (cổng 8080) | Lồng tiếng, điểm chất lượng; P3 §6 (chấm độ hợp cần writer) |
-| A2 | Nạp thêm footage có sản phẩm cho kênh 3, phân tích xong ở "Kho Footage & Shot" | P4 §6.6 (Làm lại đang thất bại vì kho shot cạn) |
-| A3 | Bổ sung thông tin sản phẩm cho offer #1 (`/offers`: giá, chất liệu, công dụng…) và chọn footage có sản phẩm trong 2 giây đầu | Bớt hard gate `unverified_claims` và `product_late`; cần cho P4 §5 (≥ 10 video tự duyệt) |
-| A4 | Đặt **ngách thật, khác nhau** cho 3 kênh ở `/settings` → "Hồ sơ kênh" → "Thông tin kênh" (sửa chữ `niche` của kênh 3) | P3 §0.2, P3 §6 |
-| A5 | Tạo campaign cho kênh 1 và kênh 2; **một trong hai là "Chỉ kéo traffic"**. Bật "Nhận quảng bá từ bộ phân phối" ở cả 3 campaign | P1 bước 2, P3 §0.5, P3 §6 |
-| A6 | Tạo 1 nhân vật cho một kênh (để chọn "Người dẫn") | P3 §7.7 |
-| A7 | Chuẩn bị 1 file CSV feed sản phẩm của network (cột tên, link sản phẩm, link affiliate, giá, % hoa hồng, đánh giá, số đánh giá) | P3 §7.1–7.4 |
+Không cần tài khoản. Mở lại app trước (luật 0.5). Lượt quét tự chạy theo chu kỳ của Auto Trend Hunter từng kênh (tick 10 phút), hoặc bấm quét ở `/trends`.
 
-## 3. Nhóm B — Kiểm ngay sau nhóm A (vẫn chưa cần tài khoản)
+| # | Việc | Kiểm thế nào | Kỳ vọng | Kết quả |
+|---|---|---|---|---|
+| T0 | Mở lại app | `logs\app.log` | Có dòng `Startup bundled yt-dlp update: …` | |
+| T1 | Sửa mục theo dõi (người dùng tự làm trên `/trends`) | UI | Tách mục YouTube kênh 2 thành 3 mục `khuyên tai bạc`, `mặt dây chuyền bạc`, `nhẫn bạc` rồi xóa mục cũ. Thêm 2–3 mục cho **kênh 1** và **kênh 4**. Thử nhập `a, b` → báo lỗi "Mỗi mục theo dõi chỉ chứa một từ khóa…" | |
+| T2 | Phân tích lại TikTok cũ | SQL: `SELECT id, json_extract(analysis_json,'$.analysis_mode'), json_extract(analysis_json,'$.video_status'), analysis_status, analysis_error FROM trend_items WHERE source='tiktok'` | Sau 1–2 lượt quét, mỗi lượt khoảng 3 mục mỗi nguồn chuyển sang `video` / `video_status='ok'`. `media\reference\rea_<id>\` có `VIDEO.md`, `breakdown.json`. Job `analyse_trend` chạy ở lane `compute` | |
+| T3 | Chất lượng một phân tích mới | Mở `analysis_json` của 1 mục vừa phân tích; mở file `media\reference\ref_<id>.mp4` xem 3 giây đầu | `structure` ≥ 2 beat với role chung (không có `wearing`); `shot_count`, `cut_pace_s`, `audio_mode` khớp video; `hook_spoken` gần đúng lời nói 0–3s; `hook_onscreen_text` đúng chữ trên màn hình | |
+| T4 | Thời gian và chi phí phân tích | `jobs` (`started_at`, `finished_at`) và `ai_usage` (`kind='vision'`) | Khoảng 6–9 phút mỗi video 60s; khoảng $0.08 mỗi lệnh vision. Ghi số thật | |
+| T5 | Lỗi rea-video hiện rõ | `analysis_error` các mục `failed` | Nếu có lỗi rea-video thì thông điệp tiếng Việt ("Chưa cài rea-video…", "rea-video lỗi…"); không có phân tích giả | |
+| T6 | Mục hết lượt tải trong ngày | `jobs` có `status='waiting_quota'`, `kind='analyse_trend'` khi đã đủ `download_top_n = 5` lượt | Mục chờ sang ngày, không bị ghi `metadata_only` | |
+| T7 | Gợi ý chỉ dựa trên phân tích có video | SQL: `SELECT s.id, json_extract(t.analysis_json,'$.analysis_mode') FROM suggestions s JOIN trend_items t ON t.id=s.trend_item_id WHERE s.created_at >= '<ngày kiểm>'` | Không có gợi ý mới từ mục `metadata_only`, trừ mục đã ghim | |
+| T8 | Kịch bản 2 bước | Nhận 1 gợi ý ở UI → mở video vừa tạo | `plan_json` có `hook_options` (3 câu khác kiểu) và `chosen_hook`; tổng số từ ≤ 1.15 × (thời lượng × 3.5); phụ đề đầu tiên trên video là câu hook; với growth, `unverified_claims` rỗng hoặc chỉ còn câu khẳng định tuyệt đối/sức khỏe thật | |
+| T9 | Item campaign không còn lỗi kịch bản | Kanban campaign #1, #2 sau 1–2 tick Conductor | Item mới không còn lỗi "Không có kịch bản hợp lệ…". Với biến thể hook (campaign #1 mức 2), mỗi item có đủ số video yêu cầu. 7 item `failed` cũ không tự chạy lại; ghi lại nếu muốn xử lý | |
+| T10 | Điểm theo tốc độ gần đây | Sau 2 lượt quét cách nhau ≥ 1 giờ: `json_extract(metrics_json,'$.recent_velocity')`, `$.velocity_window_h` của các mục TikTok được quét lại | Có 2 khóa này; mục `is_ad = true` không có `outlier_mult` | |
+| T11 | Chi phí có token cache | So tổng `cost_usd` của `ai_usage` (route `api`) trong 1 ngày với số tiền shopdonk trừ cùng ngày | Không còn dòng writer có `input_units = 1` cho prompt dài. Ghi độ lệch giữa 2 con số (app dùng hệ số cache của Anthropic) | |
+
+Đã biết, chưa sửa (không ghi thành lỗi mới):
+- Đường Studio vẫn dùng luật kiểm chứng cũ cho mọi nội dung (chỉ 5/39 gợi ý đi qua Studio).
+- Whisper small còn nhận sai một số từ ("sát tai", "tòn ten").
+- Campaign #3 (kênh 1, `strict_footage`) đứng yên cho tới khi có footage (A2) và mục theo dõi (T1).
+
+## 3. Nhóm A — Chuẩn bị (không cần tài khoản)
+
+| # | Việc | Mở khóa | Trạng thái 2026-12-03 |
+|---|---|---|---|
+| A1 | Chạy `claude auth login` nếu writer báo hết hạn. Bật dịch vụ giọng đọc MoneyPrinterTurbo (cổng 8080) | Lồng tiếng, điểm chất lượng; P3 §6 | Writer giờ chạy `claude_api` (shopdonk) trước; chỉ cần đăng nhập khi muốn dùng thuê bao làm dự phòng. Giọng đọc: chưa kiểm |
+| A2 | Nạp footage có sản phẩm cho kênh 3, **và cho kênh 1** (bắt buộc với `strict_footage`), phân tích xong ở "Kho Footage & Shot" | P4 §6.6; campaign #3 | ❌ 0 footage |
+| A3 | Bổ sung thông tin sản phẩm cho offer #1 (`/offers`: giá, chất liệu, công dụng…), chọn footage có sản phẩm trong 2 giây đầu | Bớt hard gate `unverified_claims`, `product_late`; P4 §5 | Chưa kiểm |
+| A4 | Đặt ngách thật, khác nhau cho các kênh | P3 §0.2, §6 | ✅ Xong (4 kênh) |
+| A5 | Tạo campaign cho kênh 1 và kênh 2, một trong hai "Chỉ kéo traffic". Bật "Nhận quảng bá từ bộ phân phối" ở cả 3 campaign | P1 bước 2, P3 §0.5, §6 | ✅ Campaign #2, #3 đã có. Bật "Nhận quảng bá": chưa kiểm |
+| A6 | Tạo 1 nhân vật cho một kênh | P3 §7.7 | ✅ Có 1 nhân vật |
+| A7 | Chuẩn bị 1 file CSV feed sản phẩm của network (tên, link sản phẩm, link affiliate, giá, % hoa hồng, đánh giá, số đánh giá) | P3 §7.1–7.4 | Chưa có |
+
+## 4. Nhóm B — Kiểm sau nhóm T và A (vẫn chưa cần tài khoản)
 
 | Thứ tự | Mục | Ghi chú |
 |---|---|---|
-| B1 | **P1 bước 2**: kiểm campaign "Chỉ kéo traffic" vừa tạo ở A5 | Offer "nhập từ link" chuyển sang D1 (cần link affiliate thật) |
-| B2 | **P1 bước 3**: sau 24 giờ, đếm item mỗi campaign so với `daily_target` và tỷ lệ growth/promo của giai đoạn kênh; item tự tới "Sẵn sàng"; không có đề xuất mới từ auto hunter cho kênh đang chạy campaign | Đếm qua kanban hoặc SQL chỉ đọc |
-| B3 | **P3 §2.1–2.3**: cùng một hashtag cho watchlist của 2 kênh, quét, kiểm trend item riêng từng kênh | Có thể phải chờ vài lần quét mới trúng video chung |
-| B4 | **P3 §5.1, 5.2, 5.4**: tạo series `daily` và `weekdays`, kiểm item series theo ngày | §5.3 (dòng đầu caption) chờ có bài đăng, chuyển sang D |
-| B5 | **P3 §6.1–6.5**: bật nhận quảng bá, tạo đợt, xem độ hợp và lý do, offer nhân bản, kênh không nhận | §6.6–6.9 (item promo theo giọng kênh, tỷ lệ promo mỗi ngày, giới hạn 3 item và tạm dừng, SQL) theo dõi tiếp trong 1–2 ngày |
-| B6 | **P3 §7.1–7.4**: Offer Scout (nhập CSV, gợi ý, tạo offer, chấm lại sáng hôm sau) | Dùng file ở A7 |
+| B1 | **P1 bước 2**: campaign "Chỉ kéo traffic" | ✅ Đạt (mục 6). Offer "nhập từ link" chuyển sang D1 |
+| B2 | **P1 bước 3**: sau 24 giờ, đếm item mỗi campaign so với `daily_target` và tỷ lệ growth/promo của giai đoạn kênh; item tự tới "Sẵn sàng"; không có đề xuất mới từ auto hunter cho kênh đang chạy campaign | **Làm được ngay.** Kiểm cùng lúc với T9 |
+| B3 | **P3 §2.1–2.3**: cùng một hashtag cho watchlist của 2 kênh, quét, kiểm trend item riêng từng kênh | Kênh 2 và kênh 3 đã cùng theo dõi `bac925`, chỉ cần đọc kết quả lượt quét |
+| B4 | **P3 §5.1, 5.2, 5.4**: series `daily` và `weekdays`, kiểm item series theo ngày | 2 series đã tạo; còn kiểm item theo ngày. §5.3 chờ bài đăng (D6) |
+| B5 | **P3 §6.1–6.5**: bật nhận quảng bá, tạo đợt, xem độ hợp và lý do, offer nhân bản, kênh không nhận | §6.6–6.9 theo dõi tiếp 1–2 ngày |
+| B6 | **P3 §7.1–7.4**: Offer Scout (nhập CSV, gợi ý, tạo offer, chấm lại sáng hôm sau) | Cần A7 |
 | B7 | **P3 §7.6**: tải gói đăng tay của một video promo có cảnh AI, kiểm hashtag/nhãn | Cần một video promo có cảnh Muse |
 | B8 | **P3 §7.7**: chọn "Người dẫn", kiểm cảnh `presenter` | Dùng nhân vật ở A6 |
-| B9 | **P4 §6.6**: bấm "Làm lại" video được giữ → dựng xong → duyệt → item "Đã lên lịch"; bấm đủ lần thứ 3 thấy lỗi giới hạn | Cần A2. Kiểm ẩn nút với video Studio khi có video Studio chờ duyệt |
-| B10 | **P4 §3.4** (phải làm **trước C2**): thêm một nút CTA ở "Hồ sơ kênh" → "Nút trên trang bio", chờ 1 giờ, kiểm `logs\app.log` có dòng `R2 chưa cấu hình; bỏ qua làm mới trang bio` và không có dòng lỗi bio | Sau khi cấu hình R2 thì mục này không kiểm được nữa |
+| B9 | **P4 §6.6**: bấm "Làm lại" video được giữ → dựng xong → duyệt → item "Đã lên lịch"; bấm đủ lần thứ 3 thấy lỗi giới hạn | Cần A2. Planner 2 bước có thể đã giảm lỗi "kho shot cạn"; ghi lại kết quả |
+| B10 | ~~**P4 §3.4**: nút CTA trang bio khi chưa có R2~~ | **Không còn kiểm được**: R2 đã cấu hình trước khi kiểm (phát hiện 2026-12-03). Ghi "chưa kiểm được: R2 đã cấu hình" vào P4 §3.4 |
 
-## 4. Nhóm C — Cấu hình môi trường (một lần, trước nhóm D)
+## 5. Nhóm C — Cấu hình môi trường (một lần, trước nhóm D)
 
-| # | Việc | Ghi chú |
-|---|---|---|
-| C1 | Sao lưu DB (luật 0.3) | Ghi lại đường dẫn file sao lưu ở mục 5 |
-| C2 | Cấu hình **R2** (tab lưu trữ). Nếu bucket có lifecycle rule thì loại trừ tiền tố `bio/` | P2 §0.2, §0.5 |
-| C3 | Cấu hình **bot Telegram** (`TELEGRAM_BOT_TOKEN`), đặt `tg_chat_id` cho từng kênh | P2 §0.3; P4 §5, §10 |
-| C4 | Nối tài khoản theo P4 §2 (bảng quyền mới D13). Mỗi kênh tối thiểu 1 tài khoản; cần ít nhất 1 Facebook hoặc Threads và 1 TikTok, Instagram hoặc YouTube | P2 §0.1, P3 §0.3; điền "Link hồ sơ kênh" (P4 §7.1) luôn lúc này |
-| C5 | Tạo **1 offer affiliate** từ link trang sản phẩm thật (`source_url`), kèm link affiliate của network có `{sub_id}` | P2 §0.4, §3.1–3.2; P1 bước 2 (offer nhập từ link) |
-| C6 | Xem lại `config.toml` theo P2 §2 (tắt app khi sửa). Giữ `api_ad_flags`, `api_ai_flags` = `false` cho tới D5 | — |
+| # | Việc | Ghi chú | Trạng thái 2026-12-03 |
+|---|---|---|---|
+| C1 | Sao lưu DB (luật 0.3) | Ghi đường dẫn file ở mục 6 | ✅ `backup-20261130-151713.vcx`. Sao lưu lại trước C3/C4 |
+| C2 | Cấu hình **R2**. Nếu bucket có lifecycle rule thì loại trừ tiền tố `bio/` | P2 §0.2, §0.5 | ✅ Đã cấu hình. Lifecycle rule: chưa kiểm |
+| C3 | Cấu hình **bot Telegram** (`TELEGRAM_BOT_TOKEN`), đặt `tg_chat_id` cho từng kênh | P2 §0.3; P4 §5, §10; P1 bước 4 | ❌ Chưa có — **việc chặn nhiều mục nhất** |
+| C4 | Nối tài khoản theo P4 §2 (bảng quyền D13). Mỗi kênh tối thiểu 1 tài khoản; cần ít nhất 1 Facebook hoặc Threads và 1 TikTok, Instagram hoặc YouTube. Điền "Link hồ sơ kênh" (P4 §7.1) | P2 §0.1, P3 §0.3 | ⚠️ Mới có 1 tài khoản Threads (kênh 4) |
+| C5 | Tạo **1 offer affiliate** từ link trang sản phẩm thật (`source_url`), kèm link affiliate có `{sub_id}` | P2 §0.4, §3.1–3.2; P1 bước 2 | ⚠️ Có offer #3 `affiliate` (kênh 3); kiểm `source_url` và `{sub_id}` |
+| C6 | Xem lại `config.toml` theo P2 §2 (tắt app khi sửa). Giữ `api_ad_flags`, `api_ai_flags` = `false` cho tới D5 | — | Chưa kiểm |
 
-## 5. Nhóm D — Kiểm sau cấu hình (ngày D = ngày đăng bài promo đầu tiên)
+## 6. Nhóm D — Kiểm sau cấu hình (ngày D = ngày đăng bài promo đầu tiên)
 
 | Thứ tự | Khi nào | Mục |
 |---|---|---|
@@ -82,22 +126,23 @@ DB thật: `user_version = 46`. Không có tài khoản MXH, R2, bot Telegram. C
 | D9 | Ngày D + 8 đến D + 14 | **P2 §7** (vòng học format, mở khóa mức 2 theo P2) |
 | D10 | Từ **2026-12-14**, khi campaign #1 có ≥ 10 video tự duyệt (cần A3) | **P4 §5.3–5.4** (mức 3 chạy vài ngày, digest, `/pending`), **P4 §10.4** (tin hoãn giờ yên lặng) |
 
-Ghi kết quả P1 tại đây (P1 không có file checklist):
+## 7. Kết quả P1 (P1 không có file checklist)
 
 | Bước P1 | Ngày | Kết quả (đạt / không đạt / chưa kiểm được) | Bằng chứng |
 |---|---|---|---|
 | 1. Sao lưu trước khi nâng cấp | — | Không còn áp dụng (DB đã ở `046`; xem P4 §11, dòng 2026-11-30 20:30). Đã tạo bản sao lưu `.vcx` mới cho C1: `C:\Users\ADMIN\AppData\Local\VideoCreatorV2\backups\backup-20261130-151713.vcx` | `backup-20261130-151713.vcx` |
 | 2. Campaign "Chỉ kéo traffic" + campaign promo với offer nhập từ link | 2026-11-30 | Đạt phần campaign "Chỉ kéo traffic"; phần offer nhập từ link thật chờ C5/D1 | Campaign `#2` (kênh 2) & `#3` (kênh 1) chế độ `Chỉ kéo traffic` (`offer_id=None`), Conductor tạo 100% item `growth` (`items #18, #19` → `videos #47, #48` tự chạy tới `pending_approval`) |
-| 3. Đếm item sau 24 giờ, kanban tự chạy, không có đề xuất mới | | Chưa kiểm được (mới chạy đợt kiểm 2026-11-30 → sáng 2026-12-01; cần đủ 24 giờ) | `campaigns #1–#3`, `content_items #18–#23` |
+| 3. Đếm item sau 24 giờ, kanban tự chạy, không có đề xuất mới | | Chưa kiểm được. Đã đủ 24 giờ từ 2026-12-01; kiểm ở B2 | `campaigns #1–#3`, `content_items #18–#28` |
 | 4. Digest 20:00 và "Duyệt tất cả đạt luật cứng" | | Chưa kiểm được (chưa cấu hình `TELEGRAM_BOT_TOKEN`) | — |
 
-## 6. Mốc kết thúc
+## 8. Mốc kết thúc
 
 | Phase | Xong khi |
 |---|---|
-| P1 | 3 bước 2–4 ở bảng trên đạt |
+| Xu hướng | T0–T11 đạt hoặc có bảng lỗi đã gửi Claude |
+| P1 | 3 bước 2–4 ở mục 7 đạt |
 | P2 | Đạt "Định nghĩa hoàn thành P2" (P2 §9): sau D9 |
 | P3 | Đạt "Định nghĩa hoàn thành P3" (P3 §10), sau D6 và nhóm B |
-| P4 | Mọi mục trừ §8 (tùy chọn) đạt; §5.3+ sau D10 |
+| P4 | Mọi mục trừ §8 (tùy chọn) và §3.4 (không còn kiểm được) đạt; §5.3+ sau D10 |
 
 Khi một phase xong hoặc có bảng lỗi: gửi cho Claude để review và viết handoff nếu cần.
