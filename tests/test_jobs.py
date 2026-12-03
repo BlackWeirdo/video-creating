@@ -12,6 +12,7 @@ from videocreator.job_store import (
     claim_next_queued_job,
     recover_interrupted_jobs,
     requeue_waiting_quota_jobs,
+    retry_failed_job,
     wake_expired_quota_jobs,
 )
 from videocreator.jobs import JobRegistry, JobWorker, QuotaWaitRequested, enqueue_job, run_one_job
@@ -188,3 +189,112 @@ def test_waiting_quota_stamps_wait_start_and_claim_clears_it(tmp_path: Path) -> 
     assert claimed is not None and int(claimed["id"]) == job_id
     mid = query_one(db_file, "SELECT finished_at FROM jobs WHERE id = ?", (job_id,))
     assert mid is not None and mid["finished_at"] is None
+
+
+def test_wake_respects_future_wake_after_without_resting_provider(tmp_path: Path) -> None:
+    db_file = tmp_path / "app.db"
+    migrate(db_file)
+    job_id = _add_waiting_job(db_file, started_ago_s=3600)
+    execute(
+        db_file,
+        "UPDATE jobs SET wake_after = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+1800 seconds') WHERE id = ?",
+        (job_id,),
+    )
+
+    assert wake_expired_quota_jobs(db_file) == 0
+    row = query_one(db_file, "SELECT status, wake_after FROM jobs WHERE id = ?", (job_id,))
+    assert row is not None and row["status"] == "waiting_quota" and row["wake_after"] is not None
+
+
+def test_wake_respects_future_wake_after_with_resting_api_provider(tmp_path: Path) -> None:
+    db_file = tmp_path / "app.db"
+    migrate(db_file)
+    mark_provider_resting(db_file, "gemini_api", duration_s=1800, error_msg="429 free tier")
+    job_id = _add_waiting_job(db_file, started_ago_s=3600)
+    execute(
+        db_file,
+        """
+        UPDATE jobs
+        SET finished_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-900 seconds'),
+            wake_after = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+1800 seconds')
+        WHERE id = ?
+        """,
+        (job_id,),
+    )
+
+    assert wake_expired_quota_jobs(db_file, cooldown_s=300) == 0
+    row = query_one(db_file, "SELECT status FROM jobs WHERE id = ?", (job_id,))
+    assert row is not None and row["status"] == "waiting_quota"
+
+
+def test_wake_wakes_past_wake_after_in_both_branches(tmp_path: Path) -> None:
+    db_file = tmp_path / "app.db"
+    migrate(db_file)
+    job_free = _add_waiting_job(db_file, started_ago_s=600)
+    execute(
+        db_file,
+        "UPDATE jobs SET wake_after = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-10 seconds') WHERE id = ?",
+        (job_free,),
+    )
+    assert wake_expired_quota_jobs(db_file) == 1
+    r1 = query_one(db_file, "SELECT status, wake_after FROM jobs WHERE id = ?", (job_free,))
+    assert r1 is not None and r1["status"] == "queued" and r1["wake_after"] is None
+
+    mark_provider_resting(db_file, "gemini_api", duration_s=1800, error_msg="429 free tier")
+    job_resting = _add_waiting_job(db_file, started_ago_s=600)
+    execute(
+        db_file,
+        """
+        UPDATE jobs
+        SET finished_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-600 seconds'),
+            wake_after = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-10 seconds')
+        WHERE id = ?
+        """,
+        (job_resting,),
+    )
+    assert wake_expired_quota_jobs(db_file, cooldown_s=300) == 1
+    r2 = query_one(db_file, "SELECT status, wake_after FROM jobs WHERE id = ?", (job_resting,))
+    assert r2 is not None and r2["status"] == "queued" and r2["wake_after"] is None
+
+
+def test_run_one_job_records_wake_after_from_quota_wait(tmp_path: Path) -> None:
+    from datetime import datetime, timezone
+
+    db_file = tmp_path / "app.db"
+    migrate(db_file)
+    registry = JobRegistry()
+
+    def _handler(_ref_id: int | None) -> str:
+        raise QuotaWaitRequested("daily download cap reached", retry_after_s=3600)
+
+    registry.register("analyse_trend", _handler)
+    job_id = enqueue_job(db_file, "analyse_trend", ref_id=123)
+
+    before = datetime.now(timezone.utc)
+    asyncio.run(run_one_job(db_file, registry=registry))
+    after = datetime.now(timezone.utc)
+
+    row = query_one(db_file, "SELECT status, wake_after FROM jobs WHERE id = ?", (job_id,))
+    assert row is not None and row["status"] == "waiting_quota" and row["wake_after"] is not None
+    wake_dt = datetime.fromisoformat(str(row["wake_after"]).replace("Z", "+00:00"))
+    delta_before = (wake_dt - before).total_seconds()
+    delta_after = (wake_dt - after).total_seconds()
+    assert 3595 <= delta_before <= 3605
+    assert 3595 <= delta_after <= 3605
+
+
+def test_retry_failed_job_clears_wake_after(tmp_path: Path) -> None:
+    db_file = tmp_path / "app.db"
+    migrate(db_file)
+    job_id = _add_waiting_job(db_file, started_ago_s=10)
+    execute(
+        db_file,
+        "UPDATE jobs SET wake_after = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+3600 seconds') WHERE id = ?",
+        (job_id,),
+    )
+
+    retried = retry_failed_job(db_file, job_id)
+    assert retried["status"] == "queued"
+    assert retried["wake_after"] is None
+    row = query_one(db_file, "SELECT status, wake_after FROM jobs WHERE id = ?", (job_id,))
+    assert row is not None and row["status"] == "queued" and row["wake_after"] is None

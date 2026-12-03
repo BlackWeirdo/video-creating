@@ -123,6 +123,7 @@ class RoutedProvider:
                             f"is out of quota and api_fallback='ask'. Waiting for quota recovery or user approval."
                         ),
                         retry_after_s=wait_s,
+                        provider_managed=True,
                     )
 
             try:
@@ -171,6 +172,7 @@ class RoutedProvider:
                     f"are resting due to quota limits (policy={policy})."
                 ),
                 retry_after_s=wait_s,
+                provider_managed=True,
             )
 
         if last_error is not None:

@@ -115,6 +115,7 @@ def retry_failed_job(db_file: Path, job_id: int) -> dict[str, Any]:
                 error = NULL,
                 started_at = NULL,
                 finished_at = NULL,
+                wake_after = NULL,
                 progress = 0.0,
                 step = ''
             WHERE id = ?
@@ -190,15 +191,24 @@ def wake_expired_quota_jobs(db_file: Path, *, cooldown_s: int = WAKE_COOLDOWN_S)
         }
         if not resting:
             cur = conn.execute(
-                "UPDATE jobs SET status = 'queued' WHERE status = 'waiting_quota'"
+                """
+                UPDATE jobs
+                SET status = 'queued',
+                    wake_after = NULL
+                WHERE status = 'waiting_quota'
+                  AND (wake_after IS NULL OR wake_after <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+                """
             )
             return int(cur.rowcount or 0)
         if SUBSCRIPTION_PROVIDER in resting:
             return 0
         cur = conn.execute(
             """
-            UPDATE jobs SET status = 'queued'
+            UPDATE jobs
+            SET status = 'queued',
+                wake_after = NULL
             WHERE status = 'waiting_quota'
+              AND (wake_after IS NULL OR wake_after <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
               AND (COALESCE(finished_at, started_at) IS NULL
                    OR COALESCE(finished_at, started_at) <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?))
             """,
@@ -258,6 +268,7 @@ def claim_next_queued_job(
                 attempts = ?,
                 started_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
                 finished_at = NULL,
+                wake_after = NULL,
                 error = NULL
             WHERE id = ? AND status = 'queued'
             """,
@@ -308,6 +319,7 @@ def complete_job(
     error: str | None = None,
     log_tail: str | None = None,
     step: str | None = None,
+    wake_after_s: int | None = None,
 ) -> None:
     if status not in ("done", "failed", "waiting_quota", "queued"):
         raise ValueError(f"Invalid job completion status: {status}")
@@ -323,6 +335,7 @@ def complete_job(
                         log_tail = COALESCE(?, log_tail),
                         progress = 1.0,
                         step = ?,
+                        wake_after = NULL,
                         finished_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
                     WHERE id = ?
                     """,
@@ -341,6 +354,7 @@ def complete_job(
                             THEN 'Hoàn tất'
                             ELSE step
                         END,
+                        wake_after = NULL,
                         finished_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
                     WHERE id = ?
                     """,
@@ -355,6 +369,7 @@ def complete_job(
                     error = ?,
                     log_tail = COALESCE(?, log_tail),
                     step = ?,
+                    wake_after = NULL,
                     finished_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
                 WHERE id = ?
                 """,
@@ -363,18 +378,35 @@ def complete_job(
         elif status == "waiting_quota":
             # For waiting_quota, finished_at marks when the wait began; wake_expired_quota_jobs measures cooldown from it.
             wait_step = clean_step or f"Tạm chờ hạn mức: {(error or 'Hết hạn mức AI').strip()}"[:120]
-            conn.execute(
-                """
-                UPDATE jobs
-                SET status = ?,
-                    error = ?,
-                    log_tail = COALESCE(?, log_tail),
-                    step = ?,
-                    finished_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-                WHERE id = ?
-                """,
-                (status, error, log_tail, wait_step, job_id),
-            )
+            if wake_after_s is not None:
+                delay_mod = f"+{max(0, int(wake_after_s))} seconds"
+                conn.execute(
+                    """
+                    UPDATE jobs
+                    SET status = ?,
+                        error = ?,
+                        log_tail = COALESCE(?, log_tail),
+                        step = ?,
+                        wake_after = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?),
+                        finished_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+                    WHERE id = ?
+                    """,
+                    (status, error, log_tail, wait_step, delay_mod, job_id),
+                )
+            else:
+                conn.execute(
+                    """
+                    UPDATE jobs
+                    SET status = ?,
+                        error = ?,
+                        log_tail = COALESCE(?, log_tail),
+                        step = ?,
+                        wake_after = NULL,
+                        finished_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+                    WHERE id = ?
+                    """,
+                    (status, error, log_tail, wait_step, job_id),
+                )
         else:
             conn.execute(
                 """

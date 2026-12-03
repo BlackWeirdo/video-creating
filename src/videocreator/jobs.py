@@ -99,11 +99,16 @@ class QuotaWaitRequested(Exception):
     """Raised by a job handler when subscription quota is exhausted and policy is 'never' or 'ask'."""
 
     def __init__(
-        self, reason: str = "Waiting for subscription quota", *, retry_after_s: int = 3600
+        self,
+        reason: str = "Waiting for subscription quota",
+        *,
+        retry_after_s: int = 3600,
+        provider_managed: bool = False,
     ) -> None:
         super().__init__(reason)
         self.reason = reason
         self.retry_after_s = retry_after_s
+        self.provider_managed = provider_managed
 
 
 class JobRegistry:
@@ -268,7 +273,19 @@ async def run_one_job(
         logger.info("Finished job id=%d kind=%s", job_id, kind)
     except QuotaWaitRequested as exc:
         logger.warning("Job id=%d waiting for quota: %s", job_id, exc)
-        await asyncio.to_thread(complete_job, db_file, job_id, status="waiting_quota", error=str(exc))
+        wake_s = (
+            None
+            if exc.provider_managed or exc.retry_after_s is None
+            else int(exc.retry_after_s)
+        )
+        await asyncio.to_thread(
+            complete_job,
+            db_file,
+            job_id,
+            status="waiting_quota",
+            error=str(exc),
+            wake_after_s=wake_s,
+        )
     except asyncio.CancelledError:
         logger.info("Job id=%d cancelled during graceful shutdown; requeueing", job_id)
         await asyncio.to_thread(requeue_gracefully_stopped_jobs, db_file, {job_id})

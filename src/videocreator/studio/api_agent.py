@@ -266,6 +266,7 @@ def make_studio_generator(
                     raise QuotaWaitRequested(
                         reason=f"Provider đăng ký ({', '.join(resting_sub)}) hết hạn mức và api_fallback='ask'.",
                         retry_after_s=wait_s,
+                        provider_managed=True,
                     )
                 if accumulated_cost >= float(settings.studio.max_session_usd):
                     raise BudgetExceeded(
@@ -303,6 +304,7 @@ def make_studio_generator(
             raise QuotaWaitRequested(
                 reason=f"Các provider đăng ký Studio ({', '.join(resting_sub)}) đang nghỉ chờ hạn mức.",
                 retry_after_s=wait_s,
+                provider_managed=True,
             )
         if last_error is not None:
             raise last_error

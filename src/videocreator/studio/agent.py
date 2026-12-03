@@ -59,7 +59,11 @@ def run_studio_job(
     except QuotaWaitRequested:
         raise
     except ProviderQuotaExhausted as exc:
-        raise QuotaWaitRequested(str(exc), retry_after_s=int(getattr(exc, "retry_after_s", 3600) or 3600)) from exc
+        raise QuotaWaitRequested(
+            str(exc),
+            retry_after_s=int(getattr(exc, "retry_after_s", 3600) or 3600),
+            provider_managed=True,
+        ) from exc
     except Exception as exc:
         err_msg = str(exc)[:600]
         with get_conn(paths.db_file) as conn:
