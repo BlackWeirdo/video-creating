@@ -10,6 +10,9 @@ from videocreator.db import get_conn, query_one
 from videocreator.paths import AppPaths
 from videocreator.timeutil import local_day
 
+CACHE_READ_PRICE_FACTOR = 0.1
+CACHE_WRITE_PRICE_FACTOR = 1.25
+
 
 def app_timezone(db_file: Path) -> str:
     """`schedule.timezone` of the data directory that holds `db_file` (default when no config yet)."""
@@ -33,14 +36,26 @@ def estimate_token_cost(
     model: str,
     units_in: int,
     units_out: int,
+    *,
+    cache_read_in: int = 0,
+    cache_write_in: int = 0,
 ) -> float:
-    """Calculates USD cost from `config.toml` `[prices.<model>]`."""
+    """Calculates USD cost from `config.toml` `[prices.<model>]`.
+
+    Formula:
+    `(units_in * input + cache_write_in * input * CACHE_WRITE_PRICE_FACTOR`
+    `+ cache_read_in * input * CACHE_READ_PRICE_FACTOR + units_out * output) / 1_000_000`.
+    """
     price = settings.prices.get(model)
     if price is None:
         return 0.0
+    in_rate = float(price.input_per_million_usd)
+    out_rate = float(price.output_per_million_usd)
     cost = (
-        (max(0, units_in) * float(price.input_per_million_usd))
-        + (max(0, units_out) * float(price.output_per_million_usd))
+        (max(0, units_in) * in_rate)
+        + (max(0, cache_write_in) * in_rate * CACHE_WRITE_PRICE_FACTOR)
+        + (max(0, cache_read_in) * in_rate * CACHE_READ_PRICE_FACTOR)
+        + (max(0, units_out) * out_rate)
     ) / 1_000_000.0
     return round(cost, 6)
 

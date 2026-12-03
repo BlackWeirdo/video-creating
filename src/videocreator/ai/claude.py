@@ -339,9 +339,23 @@ class ClaudeAPIProvider:
                         raise AIError("Claude API refused the request (stop_reason='refusal')")
 
                     usage = getattr(resp, "usage", None)
-                    units_in = int(getattr(usage, "input_tokens", 0) or 0)
-                    units_out = int(getattr(usage, "output_tokens", 0) or 0)
-                    cost_usd = estimate_token_cost(settings, self.model, units_in, units_out)
+                    units_in = max(0, int(getattr(usage, "input_tokens", 0) or 0))
+                    cache_read_in = max(
+                        0, int(getattr(usage, "cache_read_input_tokens", 0) or 0)
+                    )
+                    cache_write_in = max(
+                        0, int(getattr(usage, "cache_creation_input_tokens", 0) or 0)
+                    )
+                    units_out = max(0, int(getattr(usage, "output_tokens", 0) or 0))
+                    cost_usd = estimate_token_cost(
+                        settings,
+                        self.model,
+                        units_in,
+                        units_out,
+                        cache_read_in=cache_read_in,
+                        cache_write_in=cache_write_in,
+                    )
+                    total_in = units_in + cache_read_in + cache_write_in
 
                     record_usage(
                         self.db_file,
@@ -349,7 +363,7 @@ class ClaudeAPIProvider:
                         model=self.model,
                         kind=self.role,
                         route="api",
-                        units_in=units_in,
+                        units_in=total_in,
                         units_out=units_out,
                         cost_usd=cost_usd,
                     )
