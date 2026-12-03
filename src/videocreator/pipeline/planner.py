@@ -322,6 +322,7 @@ def create_remix_plans(
             linked_products,
             checker_provider=checker_provider,
             channel=channel,
+            content_kind=eff_content_kind,
         )
         normalized["unverified_claims"] = unverified
         normalized["footage_id"] = source_footage_id

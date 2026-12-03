@@ -18,6 +18,32 @@ from videocreator.workspaces import DEFAULT_CHANNEL_LABEL
 logger = logging.getLogger("videocreator.pipeline.planner")
 
 
+_COMMON_NON_CLAIM_RULE = (
+    "- Câu hỏi, lời kêu gọi hành động (theo dõi, lưu video, mua hàng), cảm nhận chủ quan và lời nhắc "
+    '"chỉ mang tính tham khảo" KHÔNG phải tuyên bố sai, KHÔNG được liệt kê.\n'
+)
+
+_PROMO_FACT_CHECK_RULES = (
+    "Luật kiểm tra (BR-PRD-04 & BR-PRD-06):\n"
+    "- Mọi thông số cụ thể về chất liệu, thành phần, độ tinh khiết, kích thước, trọng lượng, dung tích, xuất xứ, giá bán "
+    "PHẢI khớp với dữ liệu sự thật ở trên.\n"
+    "- Nếu dữ liệu sự thật trống hoặc không nêu thông số đó, lời và caption chỉ được nói về cảm xúc, hình ảnh, trải nghiệm và quy trình thấy được trong video.\n"
+    + _COMMON_NON_CLAIM_RULE
+    + "- Hãy liệt kê nguyên văn các câu/cụm từ vi phạm (tự bịa thông số không có trong facts_json) vào `unverified_claims`. "
+    "Nếu không có câu nào vi phạm, trả về mảng rỗng `[]`."
+)
+
+_GROWTH_FACT_CHECK_RULES = (
+    "Luật kiểm tra cho nội dung tăng trưởng kênh (growth):\n"
+    "- Kiến thức phổ thông, mẹo vặt, chia sẻ kinh nghiệm và hướng dẫn chung KHÔNG bị gắn cờ.\n"
+    "- CHỈ liệt kê vào `unverified_claims` 2 loại sau:\n"
+    "  (a) thông số, giá bán, xuất xứ hoặc chất lượng của một sản phẩm, thương hiệu hoặc cửa hàng cụ thể không có trong `facts_json`;\n"
+    '  (b) khẳng định tuyệt đối hoặc tuyên bố về sức khỏe, an toàn, pháp lý (ví dụ: "100%", "chắc chắn", "không bao giờ", "chữa", "an toàn tuyệt đối").\n'
+    + _COMMON_NON_CLAIM_RULE
+    + "- Nếu không có câu nào vi phạm 2 loại trên, trả về mảng rỗng `[]`."
+)
+
+
 def check_plan_facts(
     paths: AppPaths,
     plan_dict: dict[str, Any],
@@ -25,8 +51,9 @@ def check_plan_facts(
     *,
     checker_provider: AIProvider | None = None,
     channel: str = DEFAULT_CHANNEL_LABEL,
+    content_kind: str = "promo",
 ) -> list[str]:
-    """Runs the `checker` AI role (`BR-PRD-06`) to flag any unverified product claims in subtitles/captions."""
+    """Runs the `checker` AI role (`BR-PRD-06`) to flag unverified claims using `promo` or `growth` rules."""
     checker = checker_provider or get_provider(paths, "checker")
     facts_summary = []
     for p in products_info:
@@ -41,18 +68,15 @@ def check_plan_facts(
 
     subtitles = [s["text"] for s in plan_dict.get("shots", []) if s.get("text")]
     captions_map = plan_dict.get("captions", {})
+    is_growth = str(content_kind or "promo").strip().lower() == "growth"
+    rules_block = _GROWTH_FACT_CHECK_RULES if is_growth else _PROMO_FACT_CHECK_RULES
 
     prompt = (
         f"Bạn là bộ kiểm chứng thông tin sản phẩm (Fact Checker) cho {channel}.\n"
         f"Dữ liệu sự thật duy nhất của sản phẩm (facts_json): {json.dumps(facts_summary, ensure_ascii=False)}\n"
         f"Các dòng phụ đề trong kịch bản: {json.dumps(subtitles, ensure_ascii=False)}\n"
         f"4 bộ caption: {json.dumps(captions_map, ensure_ascii=False)}\n\n"
-        "Luật kiểm tra (BR-PRD-04 & BR-PRD-06):\n"
-        "- Mọi thông số cụ thể về chất liệu, thành phần, độ tinh khiết, kích thước, trọng lượng, dung tích, xuất xứ, giá bán "
-        "PHẢI khớp với dữ liệu sự thật ở trên.\n"
-        "- Nếu dữ liệu sự thật trống hoặc không nêu thông số đó, lời và caption chỉ được nói về cảm xúc, hình ảnh, trải nghiệm và quy trình thấy được trong video.\n"
-        "- Hãy liệt kê nguyên văn các câu/cụm từ vi phạm (tự bịa thông số không có trong facts_json) vào `unverified_claims`. "
-        "Nếu không có câu nào vi phạm, trả về mảng rỗng `[]`."
+        + rules_block
     )
     try:
         res = checker.generate_json(prompt, FactCheckResult)
