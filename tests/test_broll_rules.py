@@ -15,6 +15,7 @@ from videocreator.manual.tickets import create_manual_ticket, expire_stale_ticke
 from videocreator.paths import get_paths
 from videocreator.pipeline.broll_generate import generate_broll
 from videocreator.pipeline.plan_schema import PlannedShot, PlatformCaption, PlatformCaptions, VideoPlanItem
+from videocreator.pipeline.plan_store import with_parsed_lists
 from videocreator.pipeline.plan_validate import validate_and_normalize_plan
 from videocreator.pipeline.probe import probe_video
 from videocreator.pipeline.render import render_video
@@ -250,3 +251,158 @@ def test_manual_ticket_48h_remind_then_cancel(tmp_path: Path) -> None:
     assert cancelled_2 == [tid2]
     r2_after = query_one(paths.db_file, "SELECT status FROM manual_tickets WHERE id = ?", (tid2,))
     assert r2_after is not None and r2_after["status"] == "cancelled"
+
+
+@pytest.mark.local
+def test_fidelity_checked_muse_product_shots_allowed_as_product_shots(tmp_path: Path) -> None:
+    paths = get_paths(tmp_path)
+    migrate(paths.db_file)
+
+    rel_ftg = "footage/real_clip.mp4"
+    abs_ftg = paths.media_dir / rel_ftg
+    abs_ftg.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(SAMPLE_CLIP_1, abs_ftg)
+
+    with get_conn(paths.db_file) as conn:
+        p_cur = conn.execute(
+            "INSERT INTO products (workspace_id, name) VALUES (2, 'Nhẫn bạc S925')"
+        )
+        pid = int(p_cur.lastrowid or 0)
+        conn.execute(
+            """
+            INSERT INTO footage (id, workspace_id, path, sha256, duration_s, width, height, orientation, status)
+            VALUES (1, 2, ?, 'sha_real_muse_test', 6.0, 1080, 1920, 'portrait', 'analysed')
+            """,
+            (rel_ftg,),
+        )
+        conn.execute(
+            """
+            INSERT INTO shots (id, footage_id, idx, start_s, end_s, description, tags_json, has_product, product_ids_json, quality)
+            VALUES
+              (1, 1, 1, 0.0, 3.0, 'Cảnh mở rộng', '["closeup"]', 0, '[]', 5),
+              (2, 1, 2, 3.0, 6.0, 'Cảnh kết', '["payoff"]', 0, '[]', 5)
+            """
+        )
+
+        # Build DB rows matching real Muse product_motion + non-product + tagged ai_broll assets
+        shot_specs = [
+            (10, "assets/muse_prod_1.mp4", 1, json.dumps([pid]), '["muse_video"]'),
+            (11, "assets/muse_prod_2.mp4", 1, json.dumps([pid]), '["muse_video"]'),
+            (12, "assets/muse_prod_3.mp4", 1, json.dumps([pid]), '["muse_video"]'),
+            (13, "assets/muse_broll_0.mp4", 0, "[]", '["muse_video"]'),
+            (14, "assets/tagged_ai_broll.mp4", 1, json.dumps([pid]), '["ai_broll"]'),
+        ]
+        for idx_num, rel_asset, has_prod, prod_json, tags_json in shot_specs:
+            abs_asset = paths.media_dir / rel_asset
+            abs_asset.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(SAMPLE_CLIP_2, abs_asset)
+            a_cur = conn.execute(
+                """
+                INSERT INTO assets (workspace_id, kind, path, duration_s, meta_json)
+                VALUES (2, 'broll', ?, 6.0, ?)
+                """,
+                (
+                    rel_asset,
+                    json.dumps({"source": "muse", "muse_task_id": idx_num, "partial": False}),
+                ),
+            )
+            aid = int(a_cur.lastrowid or 0)
+            conn.execute(
+                """
+                INSERT INTO shots (id, footage_id, asset_id, idx, start_s, end_s, description, tags_json, has_product, product_ids_json, quality)
+                VALUES (?, NULL, ?, 0, 0.0, 5.0, ?, ?, ?, ?, 4)
+                """,
+                (idx_num, aid, f"Muse shot #{idx_num}", tags_json, has_prod, prod_json),
+            )
+
+    shot_map: dict[int, dict] = {}
+    for sid in (1, 2, 10, 11, 12, 13, 14):
+        row = query_one(paths.db_file, "SELECT * FROM shots WHERE id = ?", (sid,))
+        assert row is not None
+        shot_map[sid] = with_parsed_lists(row)
+
+    product_map = {pid: {"id": pid, "name": "Nhẫn bạc S925"}}
+
+    # 1. Asset shot with has_product=1 at index 0 alongside 2 other shots succeeds and preserves order
+    plan_hook_product = VideoPlanItem(
+        title="Muse product at hook",
+        formula="hook-first",
+        shots=[
+            PlannedShot(shot_id=10, start_s=0.0, duration_s=3.0, text="Cận cảnh nhẫn bạc S925"),
+            PlannedShot(shot_id=1, start_s=0.0, duration_s=3.0, text="Chi tiết tinh tế"),
+            PlannedShot(shot_id=2, start_s=3.0, duration_s=3.0, text="Chọn mẫu ngay"),
+        ],
+        captions=_dummy_captions(),
+    )
+    norm_hook = validate_and_normalize_plan(
+        plan_hook_product,
+        shot_map=shot_map,
+        product_map=product_map,
+        voice_lang="none",
+        caption_lang="vi",
+        target_duration_s=9.0,
+    )
+    assert [s["shot_id"] for s in norm_hook["shots"]] == [10, 1, 2]
+
+    # 2. Three asset shots with has_product=1 in one plan succeed without B-roll cap error
+    plan_three_muse_products = VideoPlanItem(
+        title="Three Muse product shots",
+        formula="product-showcase",
+        shots=[
+            PlannedShot(shot_id=10, start_s=0.0, duration_s=3.0, text="Góc 1"),
+            PlannedShot(shot_id=11, start_s=0.0, duration_s=3.0, text="Góc 2"),
+            PlannedShot(shot_id=12, start_s=0.0, duration_s=3.0, text="Góc 3"),
+        ],
+        captions=_dummy_captions(),
+    )
+    norm_three = validate_and_normalize_plan(
+        plan_three_muse_products,
+        shot_map=shot_map,
+        product_map=product_map,
+        voice_lang="none",
+        caption_lang="vi",
+        target_duration_s=9.0,
+    )
+    assert [s["shot_id"] for s in norm_three["shots"]] == [10, 11, 12]
+
+    # 3. Asset shot with has_product=0 stays B-roll and triggers BR-PRD-08 at hook position 0
+    plan_asset_no_product_hook = VideoPlanItem(
+        title="B-roll at hook",
+        formula="hook-first",
+        shots=[
+            PlannedShot(shot_id=13, start_s=0.0, duration_s=3.0, text="Cảnh nền"),
+            PlannedShot(shot_id=1, start_s=0.0, duration_s=3.0, text="Tiếp theo"),
+            PlannedShot(shot_id=2, start_s=3.0, duration_s=3.0, text="Kết thúc"),
+        ],
+        captions=_dummy_captions(),
+    )
+    with pytest.raises(ValueError, match="hook"):
+        validate_and_normalize_plan(
+            plan_asset_no_product_hook,
+            shot_map=shot_map,
+            product_map=product_map,
+            voice_lang="none",
+            caption_lang="vi",
+            target_duration_s=9.0,
+        )
+
+    # 4. Tagged ai_broll shot with has_product=1 still triggers BR-PRD-07
+    plan_tagged_broll_with_product = VideoPlanItem(
+        title="Tagged ai_broll with has_product=1",
+        formula="hook-first",
+        shots=[
+            PlannedShot(shot_id=1, start_s=0.0, duration_s=3.0, text="Mở đầu"),
+            PlannedShot(shot_id=14, start_s=0.0, duration_s=3.0, text="Cảnh B-roll gắn sai sản phẩm"),
+            PlannedShot(shot_id=2, start_s=3.0, duration_s=3.0, text="Kết thúc"),
+        ],
+        captions=_dummy_captions(),
+    )
+    with pytest.raises(ValueError, match="BR-PRD-07"):
+        validate_and_normalize_plan(
+            plan_tagged_broll_with_product,
+            shot_map=shot_map,
+            product_map=product_map,
+            voice_lang="none",
+            caption_lang="vi",
+            target_duration_s=9.0,
+        )

@@ -27,11 +27,12 @@ def sanitize_captions(captions: PlatformCaptions) -> dict[str, dict[str, Any]]:
 
 
 def _is_broll_shot(db_shot: dict[str, Any]) -> bool:
+    """Returns True for B-roll shots, exempting untagged asset-only shots with `has_product=1` because they passed fidelity review (P0 WP-0.5)."""
     tags = [str(t).lower() for t in (db_shot.get("tags") or [])]
     if "ai_broll" in tags or "stock_broll" in tags:
         return True
     if db_shot.get("asset_id") and not db_shot.get("footage_id"):
-        return True
+        return int(db_shot.get("has_product") or 0) != 1
     return False
 
 
