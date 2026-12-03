@@ -30,6 +30,12 @@ logger = logging.getLogger("videocreator.trends.analyse")
 NO_VIDEO_SOURCES: tuple[str, ...] = ("ad_library",)
 _FAKE_SEGMENT_RE = re.compile(r"^Segment \d+ \(")
 _URL_RE = re.compile(r"https?://\S+|www\.\S+", re.IGNORECASE)
+VISION_IMAGE_BUDGET_B64 = 700_000
+_VISION_IMAGE_TIERS: tuple[tuple[int, int], ...] = (
+    (720, 1024),
+    (560, 800),
+    (420, 640),
+)
 
 
 class TrendBeatSchema(BaseModel):
@@ -146,6 +152,91 @@ def _format_transcript(segments: list[dict[str, Any]]) -> str:
         if text:
             lines.append(f"[{start_s:.1f}-{end_s:.1f}s] {text}")
     return "\n".join(lines)
+
+
+def _b64_size(path: Path) -> int:
+    raw = path.stat().st_size
+    return ((raw + 2) // 3) * 4
+
+
+def _extract_vision_images(
+    ref_mp4: Path,
+    stamps: list[float],
+    storyboard: Path | str | None,
+    tmp_dir: Path,
+    *,
+    trend_item_id: int,
+    budget_b64: int = VISION_IMAGE_BUDGET_B64,
+) -> list[Path]:
+    """Extracts video frames and a scaled `storyboard.jpg` into `tmp_dir` within `budget_b64`."""
+    sb_src = Path(storyboard) if storyboard else None
+    has_sb = sb_src is not None and sb_src.is_file()
+
+    last_frames: list[Path] = []
+    last_frame_side = _VISION_IMAGE_TIERS[-1][0]
+
+    for frame_side, sb_side in _VISION_IMAGE_TIERS:
+        frames: list[Path] = []
+        for ts in stamps:
+            out_jpg = tmp_dir / f"frame_t{ts:05.1f}s.jpg"
+            try:
+                extract_thumbnail(ref_mp4, ts, out_jpg, max_side=frame_side)
+                if out_jpg.is_file() and out_jpg.stat().st_size > 0:
+                    frames.append(out_jpg)
+            except Exception as exc:
+                logger.warning(
+                    "Failed extracting frame at %.1fs for trend #%d: %s",
+                    ts,
+                    trend_item_id,
+                    exc,
+                )
+
+        if not frames:
+            return []
+
+        last_frames = frames
+        last_frame_side = frame_side
+        images = list(frames)
+        sb_label = "none"
+
+        if has_sb and sb_src is not None:
+            sb_out = tmp_dir / "storyboard.jpg"
+            try:
+                extract_thumbnail(sb_src, 0.0, sb_out, max_side=sb_side)
+                if sb_out.is_file() and sb_out.stat().st_size > 0:
+                    images.append(sb_out)
+                    sb_label = str(sb_side)
+            except Exception as exc:
+                sb_out.unlink(missing_ok=True)
+                logger.warning(
+                    "Failed scaling storyboard for trend #%d: %s",
+                    trend_item_id,
+                    exc,
+                )
+
+        total_b64 = sum(_b64_size(p) for p in images)
+        if total_b64 <= budget_b64:
+            logger.info(
+                "Trend #%d vision payload: %d images, %d KB base64 (frame side %d, storyboard side %s)",
+                trend_item_id,
+                len(images),
+                (total_b64 + 1023) // 1024,
+                frame_side,
+                sb_label,
+            )
+            return images
+
+    (tmp_dir / "storyboard.jpg").unlink(missing_ok=True)
+    frames_b64 = sum(_b64_size(p) for p in last_frames)
+    logger.info(
+        "Trend #%d vision payload: %d images, %d KB base64 (frame side %d, storyboard side %s)",
+        trend_item_id,
+        len(last_frames),
+        (frames_b64 + 1023) // 1024,
+        last_frame_side,
+        "omitted",
+    )
+    return last_frames
 
 
 def _run_metadata_only_analysis(
@@ -278,22 +369,15 @@ def analyse_trend_item(
         stamps = frame_timestamps(raw_duration_s if raw_duration_s and raw_duration_s > 0 else 15.0)
         with tempfile.TemporaryDirectory(prefix=f"vc_frames_{trend_item_id}_") as tmp_dir_str:
             tmp_dir = Path(tmp_dir_str)
-            frames: list[Path] = []
-            for ts in stamps:
-                out_jpg = tmp_dir / f"frame_t{ts:05.1f}s.jpg"
-                try:
-                    extract_thumbnail(ref_mp4, ts, out_jpg, max_side=720)
-                    if out_jpg.is_file() and out_jpg.stat().st_size > 0:
-                        frames.append(out_jpg)
-                except Exception as exc:
-                    logger.warning(
-                        "Failed extracting frame at %.1fs for trend #%d: %s",
-                        ts,
-                        trend_item_id,
-                        exc,
-                    )
+            thumbnails = _extract_vision_images(
+                ref_mp4,
+                stamps,
+                decomp.get("storyboard"),
+                tmp_dir,
+                trend_item_id=trend_item_id,
+            )
 
-            if not frames:
+            if not thumbnails:
                 analysis_dict = _run_metadata_only_analysis(
                     paths,
                     workspace_id=workspace_id,
@@ -306,11 +390,6 @@ def analyse_trend_item(
                     writer_provider=writer_provider,
                 )
             else:
-                storyboard = decomp.get("storyboard")
-                thumbnails = list(frames)
-                if storyboard and Path(storyboard).is_file():
-                    thumbnails.append(Path(storyboard))
-
                 rea_report = str(decomp.get("report") or "").strip()
                 duration_hint = (
                     f"- Thời lượng thực tế của video mẫu: {probed_duration_s:.1f}s\n"

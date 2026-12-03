@@ -223,6 +223,11 @@ def probe_claude_api_connection(
             client.close()
 
 
+def _read_timeout_for_role(role: str) -> float:
+    """Returns read timeout in seconds (`vision` gets 240s for multi-image Opus calls; others 120s)."""
+    return 240.0 if str(role or "").strip().lower() == "vision" else 120.0
+
+
 class ClaudeAPIProvider:
     """Implements `AIProvider` using `anthropic` SDK with structured output and budget guard."""
 
@@ -260,10 +265,11 @@ class ClaudeAPIProvider:
             return cached
         import anthropic
 
+        read_timeout = _read_timeout_for_role(self.role)
         timeout_cfg: Any = (
-            anthropic.Timeout(120.0, connect=10.0)
+            anthropic.Timeout(read_timeout, connect=10.0)
             if hasattr(anthropic, "Timeout")
-            else 120.0
+            else read_timeout
         )
         client_kwargs: dict[str, Any] = {
             "api_key": api_key,

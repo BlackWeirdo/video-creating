@@ -28,11 +28,10 @@ def extract_thumbnail(
         "-loglevel",
         "error",
         "-y",
-        "-ss",
-        f"{seek_s:.3f}",
-        "-i",
-        str(video_path),
     ]
+    if seek_s > 0.0:
+        cmd.extend(["-ss", f"{seek_s:.3f}"])
+    cmd.extend(["-i", str(video_path)])
     if max_side is not None:
         n = int(max_side)
         if n <= 0:
