@@ -20,6 +20,7 @@ import {
   Type,
 } from "lucide-react";
 import type { TrendAnalysis, TrendBeat, TrendItem } from "@/app/trends/types";
+import { trendAnalysisView } from "@/app/trends/readiness-utils";
 import { EmptyState } from "@/components/vc/StatCard";
 import { Card, CardTitleRow, SectionHeading } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -64,32 +65,32 @@ const HOOK_LAYOUT_LABELS: Record<string, string> = {
 };
 
 function renderStatusBadge(item: TrendItem) {
-  const st = (item.analysis_status || "").toLowerCase();
-  if (item.analysis || st === "done") {
-    return (
-      <Badge tone="emerald" className="text-[11px]">
-        <CheckCircle2 className="w-3 h-3" /> Đã bóc tách công thức
-      </Badge>
-    );
-  }
-  if (st === "running") {
+  const view = trendAnalysisView(item.analysis_status, Boolean(item.analysis));
+  if (view === "running") {
     return (
       <Badge tone="sky" className="text-[11px]">
         <Loader2 className="w-3 h-3 animate-spin" /> AI đang phân tích...
       </Badge>
     );
   }
-  if (st === "queued") {
+  if (view === "queued") {
     return (
       <Badge tone="amber" className="text-[11px]">
         <Clock className="w-3 h-3" /> Đang chờ tới lượt phân tích
       </Badge>
     );
   }
-  if (st === "failed") {
+  if (view === "failed") {
     return (
       <Badge tone="rose" className="text-[11px]">
         <AlertCircle className="w-3 h-3" /> Phân tích lỗi
+      </Badge>
+    );
+  }
+  if (view === "done") {
+    return (
+      <Badge tone="emerald" className="text-[11px]">
+        <CheckCircle2 className="w-3 h-3" /> Đã bóc tách công thức
       </Badge>
     );
   }
@@ -319,9 +320,9 @@ export function TrendItemsGrid({
                 0
             );
             const outlierMult = Number(t.metrics?.outlier_mult ?? 1);
-            const st = (t.analysis_status || "").toLowerCase();
-            const isAnalysing = st === "queued" || st === "running";
-            const isDone = Boolean(t.analysis) || st === "done";
+            const view = trendAnalysisView(t.analysis_status, Boolean(t.analysis));
+            const isAnalysing = view === "running" || view === "queued";
+            const isDone = view === "done";
 
             return (
               <article
@@ -392,7 +393,7 @@ export function TrendItemsGrid({
                             <Loader2 className="w-3.5 h-3.5 animate-spin" /> Đang
                             bóc tách...
                           </>
-                        ) : st === "failed" ? (
+                        ) : view === "failed" ? (
                           <>
                             <Play className="w-3.5 h-3.5" /> Phân tích lại
                           </>
@@ -431,7 +432,7 @@ export function TrendItemsGrid({
                   </div>
                 </div>
 
-                {st === "failed" && t.analysis_error && !t.analysis && (
+                {view === "failed" && t.analysis_error && (
                   <div className="rounded-[8px] border border-[var(--st-rose-bd)] bg-[var(--st-rose-bg)] px-3 py-2 text-[12px] text-[var(--st-rose-tx)]">
                     {t.analysis_error}
                   </div>

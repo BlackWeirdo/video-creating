@@ -186,3 +186,17 @@ export function classifyJobDisplay(job: JobRecord): JobDisplayInfo {
     stepText: job.error || job.step || "Tác vụ gặp lỗi",
   };
 }
+
+export type TrendAnalysisView = "running" | "queued" | "failed" | "done" | "idle";
+
+export function trendAnalysisView(
+  status: string | null | undefined,
+  hasAnalysis: boolean
+): TrendAnalysisView {
+  const s = (status || "").trim().toLowerCase();
+  if (s === "running") return "running";
+  if (s === "queued") return "queued";
+  if (s === "failed") return "failed";
+  if (s === "done" || hasAnalysis) return "done";
+  return "idle";
+}

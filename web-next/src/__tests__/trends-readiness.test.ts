@@ -7,6 +7,7 @@ import {
   isSourceHardLocked,
   resolveKindForSource,
   shouldAutoExpandGuide,
+  trendAnalysisView,
 } from "../app/trends/readiness-utils.ts";
 import type {
   AiReadiness,
@@ -180,5 +181,17 @@ describe("trends readiness-utils", () => {
     });
     assert.equal(partialSkippedDisp.tone, "amber");
     assert.equal(partialSkippedDisp.badgeLabel, "⚠ Hoàn tất một phần");
+  });
+
+  it("prioritizes latest job status over stale analysis in trendAnalysisView", () => {
+    assert.equal(trendAnalysisView("failed", true), "failed");
+    assert.equal(trendAnalysisView("failed", false), "failed");
+    assert.equal(trendAnalysisView("done", false), "done");
+    assert.equal(trendAnalysisView("", true), "done");
+    assert.equal(trendAnalysisView(null, true), "done");
+    assert.equal(trendAnalysisView("running", true), "running");
+    assert.equal(trendAnalysisView("QUEUED", true), "queued");
+    assert.equal(trendAnalysisView(undefined, false), "idle");
+    assert.equal(trendAnalysisView("", false), "idle");
   });
 });
