@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import zipfile
 from pathlib import Path
 
@@ -10,11 +11,13 @@ import pytest
 from videocreator.app import create_app
 from videocreator.db import get_conn, query_one
 from videocreator.offers import create_offer
+from videocreator.paths import REPO_ROOT
 from videocreator.posting.captions import (
     build_manual_bundle_zip,
     disclosure_lines,
     format_platform_caption,
 )
+from videocreator.posting.publish_pack import PUBLISH_PACK_PLATFORMS, build_publish_pack_zip
 from videocreator.workspaces import create_workspace
 
 pytestmark = pytest.mark.local
@@ -182,3 +185,99 @@ def test_manual_bundle_zip_adds_disclosure_labels_without_links_and_keeps_growth
     secs_g = _parse_bundle_sections(raw_g)
     for plat in ("facebook", "instagram", "threads", "tiktok"):
         assert secs_g[plat] == format_platform_caption(v_growth, plat)
+
+
+def test_publish_pack_zip_adds_disclosure_labels_and_keeps_plain_growth_unchanged(
+    tmp_path: Path,
+) -> None:
+    sample_clip = REPO_ROOT / "tests" / "samples" / "clip1_6s.mp4"
+    app = create_app(data_dir=tmp_path / "data_pub_pack", start_worker=False)
+    paths = app.state.paths
+    ws_id = create_workspace(paths.db_file, name="Kênh Publish Pack", niche="Trang sức")
+
+    offer_own = create_offer(
+        paths.db_file,
+        ws_id,
+        name="Nhẫn Bạc S925",
+        kind="own",
+    )
+
+    v_promo = _seed_bundle_video(
+        paths,
+        ws_id,
+        content_kind="promo",
+        offer_id=int(offer_own["id"]),
+        shot_meta={"source": "muse", "task_id": 101},
+    )
+    shutil.copy2(sample_clip, paths.media_dir / str(v_promo["output_path"]))
+
+    zip_promo = build_publish_pack_zip(paths, int(v_promo["id"]))
+    with zipfile.ZipFile(zip_promo, "r") as zf:
+        raw_txt = zf.read("captions.txt").decode("utf-8")
+        meta = json.loads(zf.read("metadata.json").decode("utf-8"))
+
+    secs_promo = _parse_bundle_sections(raw_txt)
+    for plat in ("facebook", "instagram", "tiktok"):
+        assert "#quangcao" in secs_promo[plat]
+        assert "#AIgenerated" in secs_promo[plat]
+        assert "#quangcao" in meta["captions"][plat]
+        assert "#AIgenerated" in meta["captions"][plat]
+    assert "Quảng cáo · Có nội dung AI" in secs_promo["threads"]
+    assert "Quảng cáo · Có nội dung AI" in meta["captions"]["threads"]
+    assert "youtube" in secs_promo and "youtube" in meta["captions"]
+
+    # Plain growth video using real footage (not ad, not AI) matches format_platform_caption
+    with get_conn(paths.db_file) as conn:
+        ft_id = int(
+            conn.execute(
+                "INSERT INTO footage (workspace_id, sha256, path, duration_s, width, height, status) VALUES (?, 'sha_pp_real_1', 'footage/pp_r.mp4', 4.0, 360, 640, 'ready')",
+                (ws_id,),
+            ).lastrowid
+            or 0
+        )
+        real_shot = int(
+            conn.execute(
+                "INSERT INTO shots (footage_id, idx, start_s, end_s, description, tags_json, has_product, quality) VALUES (?, 0, 0.0, 4.0, 'Cảnh thật', '[]', 0, 9)",
+                (ft_id,),
+            ).lastrowid
+            or 0
+        )
+        sug_g = int(
+            conn.execute(
+                "INSERT INTO suggestions (workspace_id, text, formula_json, status, content_kind) VALUES (?, 'Gợi ý growth', '{}', 'accepted', 'growth')",
+                (ws_id,),
+            ).lastrowid
+            or 0
+        )
+        mp4_g = paths.media_dir / "renders" / "pp_growth_real.mp4"
+        mp4_g.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(sample_clip, mp4_g)
+        plan_g = {
+            "title": "Growth Real Pack",
+            "shots": [{"shot_id": real_shot, "start_s": 0.0, "end_s": 3.0}],
+            "captions": {
+                "facebook": {"text": "Mẹo bảo quản bạc.", "hashtags": ["#meovat"]},
+                "instagram": {"text": "Mẹo bảo quản.", "hashtags": ["#meovat"]},
+                "threads": {"text": "Mẹo nhỏ mỗi ngày.", "hashtags": ["#meovat"]},
+                "tiktok": {"text": "Giữ bạc sáng.", "hashtags": ["#meovat"]},
+                "youtube": {"text": "Giữ bạc sáng bóng.", "hashtags": ["#meovat"]},
+            },
+        }
+        vid_g = int(
+            conn.execute(
+                "INSERT INTO videos (workspace_id, suggestion_id, status, plan_json, output_path) VALUES (?, ?, 'pending_approval', ?, 'renders/pp_growth_real.mp4')",
+                (ws_id, sug_g, json.dumps(plan_g, ensure_ascii=False)),
+            ).lastrowid
+            or 0
+        )
+    v_growth = query_one(paths.db_file, "SELECT * FROM videos WHERE id = ?", (vid_g,))
+    assert v_growth is not None
+    zip_growth = build_publish_pack_zip(paths, vid_g)
+    with zipfile.ZipFile(zip_growth, "r") as zf:
+        raw_g = zf.read("captions.txt").decode("utf-8")
+        meta_g = json.loads(zf.read("metadata.json").decode("utf-8"))
+    secs_g = _parse_bundle_sections(raw_g)
+    for plat in PUBLISH_PACK_PLATFORMS:
+        expected = format_platform_caption(v_growth, plat)
+        assert secs_g[plat] == expected
+        assert meta_g["captions"][plat] == expected

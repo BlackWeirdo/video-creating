@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from videocreator.config import load_settings
+from videocreator.config import Settings, load_settings
 from videocreator.db import query_one
 from videocreator.paths import AppPaths
 
@@ -288,6 +288,33 @@ def build_publish_caption(
     )
 
 
+def labeled_platform_caption(
+    paths: AppPaths,
+    video_row: dict[str, Any],
+    platform: str,
+    settings: Settings | None = None,
+) -> str:
+    """Builds a platform caption including public ad/affiliate & AI disclosure labels (WP-3.7, D21)."""
+    eff_settings = settings or load_settings(paths.config_file)
+    plat = str(platform or "").strip().lower()
+    text, tags = _extract_caption_parts(video_row, plat)
+    label_lines, extra_tags = disclosure_lines(paths, video_row, plat, tags)
+    if not label_lines and not extra_tags:
+        return format_platform_caption(video_row, plat)
+    merged_tags = [*tags, *extra_tags]
+    tail_blocks = list(label_lines)
+    if merged_tags:
+        tail_blocks.append(" ".join(merged_tags))
+    limit_cfg = eff_settings.platform_limits.get(plat)
+    max_chars = int(limit_cfg.max_caption_chars) if limit_cfg is not None else 2200
+    return _assemble_caption_within_limit(
+        text,
+        series_title="",
+        tail_blocks=tail_blocks,
+        max_chars=max_chars,
+    )
+
+
 def build_manual_bundle_zip(paths: AppPaths, video_id: int) -> Path:
     """Builds a downloadable `.zip` containing the rendered MP4, cover image, and 4 platform captions with public disclosure labels (WP-3.7, D21)."""
     v_row = query_one(paths.db_file, "SELECT * FROM videos WHERE id = ?", (video_id,))
@@ -305,25 +332,7 @@ def build_manual_bundle_zip(paths: AppPaths, video_id: int) -> Path:
     caption_lines = [f"=== PACK ĐĂNG TAY VIDEO #{video_id} ===", ""]
     for plat in ("facebook", "instagram", "threads", "tiktok"):
         caption_lines.append(f"--- {plat.upper()} ---")
-        text, tags = _extract_caption_parts(v_row, plat)
-        label_lines, extra_tags = disclosure_lines(paths, v_row, plat, tags)
-        if not label_lines and not extra_tags:
-            caption_lines.append(format_platform_caption(v_row, plat))
-        else:
-            merged_tags = [*tags, *extra_tags]
-            tail_blocks = list(label_lines)
-            if merged_tags:
-                tail_blocks.append(" ".join(merged_tags))
-            limit_cfg = settings.platform_limits.get(plat)
-            max_chars = int(limit_cfg.max_caption_chars) if limit_cfg is not None else 2200
-            caption_lines.append(
-                _assemble_caption_within_limit(
-                    text,
-                    series_title="",
-                    tail_blocks=tail_blocks,
-                    max_chars=max_chars,
-                )
-            )
+        caption_lines.append(labeled_platform_caption(paths, v_row, plat, settings))
         caption_lines.append("")
 
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:

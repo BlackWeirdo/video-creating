@@ -7,6 +7,7 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+from videocreator.config import load_settings
 from videocreator.db import query_one
 from videocreator.jsonutil import loads_or
 from videocreator.paths import AppPaths
@@ -14,7 +15,7 @@ from videocreator.pipeline.export import extract_cover_frame
 from videocreator.pipeline.ffmpeg import run_ffmpeg
 from videocreator.pipeline.probe import probe_video
 from videocreator.pipeline.subtitles import FONTS_DIR, SubtitleEvent, build_ass
-from videocreator.posting.captions import format_platform_caption
+from videocreator.posting.captions import labeled_platform_caption
 
 PUBLISH_PACK_PLATFORMS: tuple[str, ...] = (
     "facebook",
@@ -122,10 +123,11 @@ def build_publish_pack_zip(
             else base_cover
         )
 
+        settings = load_settings(paths.config_file)
         caption_lines = [f"=== PUBLISH PACK VIDEO #{video_id} ===", ""]
         captions_map: dict[str, str] = {}
         for plat in PUBLISH_PACK_PLATFORMS:
-            text_for_plat = format_platform_caption(v_row, plat)
+            text_for_plat = labeled_platform_caption(paths, v_row, plat, settings)
             captions_map[plat] = text_for_plat
             caption_lines.append(f"--- {plat.upper()} ---")
             caption_lines.append(text_for_plat)
