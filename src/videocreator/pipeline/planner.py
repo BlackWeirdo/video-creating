@@ -40,6 +40,8 @@ from videocreator.workspaces import channel_label
 
 logger = logging.getLogger("videocreator.pipeline.planner")
 
+_PROMPT_PRIOR_SETS_LIMIT = 5
+
 
 def _unique_shot_descriptions(shots: list[dict[str, Any]], limit: int = 40) -> list[str]:
     """Deduplicated non-empty shot descriptions (no IDs, capped at `limit`) for step-1 scripting."""
@@ -179,6 +181,7 @@ def create_remix_plans(
         anc_sets, anc_formulas = superseded_chain_index(paths.db_file, replace_video_id)
         existing_sets.extend(anc_sets)
         existing_formulas.update(anc_formulas)
+    prior_shot_sets = [sorted(s) for s in existing_sets[-_PROMPT_PRIOR_SETS_LIMIT:]]
 
     channel = channel_label(paths.db_file, eff_ws_id)
     planner_channel = channel_brief(paths.db_file, eff_ws_id)
@@ -223,6 +226,7 @@ def create_remix_plans(
 
     created_video_ids: list[int] = []
     batch_shot_sets: list[list[int]] = []
+    jaccard_rejected = 0
     max_words = round(word_budget * 1.15, 6)
     for draft in script_batch.scripts:
         if len(created_video_ids) >= count:
@@ -257,7 +261,7 @@ def create_remix_plans(
             channel=planner_channel,
             content_kind=eff_content_kind,
             voice_lang=voice_lang,
-            used_shot_sets=batch_shot_sets,
+            used_shot_sets=[*prior_shot_sets, *batch_shot_sets],
         )
         mapping = writer.generate_json(mapping_prompt, ShotMapping)
         if len(mapping.shots) != len(lines):
@@ -308,6 +312,7 @@ def create_remix_plans(
                 "Skipping duplicate plan candidate (Jaccard > 0.70) for source=%s",
                 source_footage_id or "library",
             )
+            jaccard_rejected += 1
             continue
 
         if normalized["formula"].lower() in existing_formulas:
@@ -363,6 +368,11 @@ def create_remix_plans(
         if len(shots) < 6 and existing_sets:
             raise ValueError(
                 f"Kho shot có ít hơn 6 shot ({len(shots)} shots) nên không thể tạo thêm kịch bản mới không trùng lặp (BR-DIV-03)."
+            )
+        if jaccard_rejected > 0:
+            raise ValueError(
+                "Các kịch bản hợp lệ đều trùng hơn 70% shot với video đã có (FR-PLN-03); "
+                "kho cảnh của kênh còn ít. Hãy thêm cảnh/footage hoặc từ chối video cũ không dùng rồi thử lại."
             )
         raise ValueError("Không có kịch bản hợp lệ nào được tạo từ phản hồi của AI.")
 

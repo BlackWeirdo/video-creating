@@ -349,7 +349,7 @@ def build_shot_mapping_prompt(
     if non_empty_sets:
         sets_str = "; ".join(str(s) for s in non_empty_sets)
         used_sets_block = (
-            f"\n\nCác kịch bản khác trong lô đã dùng những tập shot sau: {sets_str}; "
+            f"\n\nCác video đã có và các kịch bản khác trong lô đã dùng những tập shot sau: {sets_str}; "
             "tập shot của kịch bản này không được trùng quá 70% với bất kỳ tập nào ở trên "
             "(ưu tiên shot chưa dùng; được dùng lại shot nếu kho không đủ)."
         )

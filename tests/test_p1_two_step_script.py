@@ -390,12 +390,12 @@ def test_batch_shot_mapping_prompts_receive_prior_used_shot_sets(
     assert len(vids) == 2
     mapping_prompts = [p for s, p in writer.calls if s is ShotMapping]
     assert len(mapping_prompts) == 2
-    assert "Các kịch bản khác trong lô đã dùng những tập shot sau" not in mapping_prompts[0]
+    assert "Các video đã có và các kịch bản khác trong lô đã dùng những tập shot sau" not in mapping_prompts[0]
     second_prompt = mapping_prompts[1]
-    assert "Các kịch bản khác trong lô đã dùng những tập shot sau" in second_prompt
+    assert "Các video đã có và các kịch bản khác trong lô đã dùng những tập shot sau" in second_prompt
     assert str(sorted(shot_ids[:2])) in second_prompt
     assert "70%" in second_prompt
-    assert second_prompt.index("Các kịch bản khác trong lô đã dùng") < second_prompt.index(
+    assert second_prompt.index("Các video đã có và các kịch bản khác trong lô đã dùng") < second_prompt.index(
         "DANH SÁCH SHOT CÓ THẬT"
     )
 
@@ -456,4 +456,4 @@ def test_rejected_script_does_not_pollute_used_shot_sets_for_next_script(
     mapping_prompts = [p for s, p in writer.calls if s is ShotMapping]
     assert len(mapping_prompts) == 2
     assert "TIÊU ĐỀ KỊCH BẢN: Kịch bản hợp lệ" in mapping_prompts[1]
-    assert "Các kịch bản khác trong lô đã dùng" not in mapping_prompts[1]
+    assert "Các video đã có và các kịch bản khác trong lô đã dùng" not in mapping_prompts[1]

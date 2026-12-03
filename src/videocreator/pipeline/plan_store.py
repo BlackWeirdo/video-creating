@@ -195,7 +195,7 @@ def existing_plan_index(
     existing_formulas: set[str] = set()
     existing_videos = query_all(
         db_file,
-        "SELECT id, plan_json FROM videos WHERE status != 'rejected' AND status != 'superseded'",
+        "SELECT id, plan_json FROM videos WHERE status != 'rejected' AND status != 'superseded' ORDER BY id ASC",
     )
     for video in existing_videos:
         if exclude_video_id is not None and int(video["id"]) == int(exclude_video_id):
