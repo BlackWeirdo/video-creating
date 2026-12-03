@@ -7,6 +7,9 @@ from videocreator.pipeline.caption_limits import CAPTION_PLATFORMS, clean_captio
 from videocreator.pipeline.plan_schema import PlannedShot, PlatformCaption, PlatformCaptions, VideoPlanItem
 
 
+_ADJACENT_OVERLAP_TOLERANCE_S = 0.3
+
+
 def jaccard_similarity(set_a: set[int], set_b: set[int]) -> float:
     """Computes Jaccard similarity `|A ∩ B| / |A ∪ B|` between two shot ID sets."""
     if not set_a and not set_b:
@@ -116,6 +119,25 @@ def _check_products_not_mixed(formula: str, shot_product_sets: list[set[int]]) -
             )
 
 
+def _check_no_adjacent_repeat(normalized_shots: list[dict[str, Any]]) -> None:
+    """`FR-PLN-02`: rejects adjacent lines with the same `shot_id` when their windows overlap beyond `_ADJACENT_OVERLAP_TOLERANCE_S`."""
+    for idx in range(1, len(normalized_shots)):
+        prev = normalized_shots[idx - 1]
+        curr = normalized_shots[idx]
+        if int(prev["shot_id"]) != int(curr["shot_id"]):
+            continue
+        start_a = float(prev["start_s"])
+        end_a = start_a + float(prev["duration_s"])
+        start_b = float(curr["start_s"])
+        end_b = start_b + float(curr["duration_s"])
+        overlap = min(end_a, end_b) - max(start_a, start_b)
+        if overlap > _ADJACENT_OVERLAP_TOLERANCE_S:
+            raise ValueError(
+                f"FR-PLN-02 violation: shot #{curr['shot_id']} repeats back-to-back with "
+                f"overlapping windows (lines {idx - 1} and {idx})"
+            )
+
+
 def validate_and_normalize_plan(
     item: VideoPlanItem,
     *,
@@ -128,7 +150,7 @@ def validate_and_normalize_plan(
     allow_unlimited_broll: bool = False,
     reference_cut_pace_s: float | None = None,
 ) -> dict[str, Any]:
-    """Validates `shot_id` existence, clamps/checks time bounds, B-roll rules (`BR-PRD-07..08`), and product-shot consistency (`BR-PRD-05`)."""
+    """Validates `shot_id` existence, clamps/checks time bounds, B-roll rules (`BR-PRD-07..08`), product-shot consistency (`BR-PRD-05`), and adjacent repeats (`FR-PLN-02`)."""
     if not item.shots:
         raise ValueError("Plan contains no shots")
 
@@ -171,6 +193,7 @@ def validate_and_normalize_plan(
         )
 
     _check_products_not_mixed(item.formula, shot_product_sets)
+    _check_no_adjacent_repeat(normalized_shots)
 
     total_dur = round(sum(s["duration_s"] for s in normalized_shots), 2)
     if total_dur < 2.0 or total_dur > max(45.0, target_duration_s * 2.0):

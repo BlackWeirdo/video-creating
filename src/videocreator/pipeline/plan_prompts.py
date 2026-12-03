@@ -368,9 +368,10 @@ def build_shot_mapping_prompt(
         + "\n\nDANH SÁCH SHOT CÓ THẬT (CHỈ ĐƯỢC CHỌN shot_id TRONG DANH SÁCH NÀY):\n"
         + "\n".join(shot_lines)
         + facts_section
-        + "\n\nQUY TẮC BẮT BUỘC (BR-PRD-04..05, BR-CAP-01):\n"
+        + "\n\nQUY TẮC BẮT BUỘC (BR-PRD-04..05, BR-CAP-01, FR-PLN-02):\n"
         + "1. Chỉ dùng `shot_id` có trong danh sách trên; `start_s` và `duration_s` phải nằm trong phạm vi của shot đó (`duration_s >= 0.7`).\n"
         + f"2. {rule_2}\n"
         + "3. Trả về đủ 4 caption riêng biệt: `facebook` (3-5 hashtag), `instagram` (3-8 hashtag), `threads` (<=500 ký tự, tối đa 1 hashtag), `tiktok` (3-6 hashtag).\n"
-        + "4. Kịch bản chỉ dùng shot của MỘT sản phẩm (được thêm shot 'Không gắn sản phẩm'), trừ khi `formula` chứa `collection` hoặc `suu-tap`."
+        + "4. Kịch bản chỉ dùng shot của MỘT sản phẩm (được thêm shot 'Không gắn sản phẩm'), trừ khi `formula` chứa `collection` hoặc `suu-tap`.\n"
+        + "5. Không đặt cùng một `shot_id` ở hai dòng liền nhau, trừ khi đoạn sau bắt đầu từ chỗ đoạn trước kết thúc (không chiếu lại cùng một đoạn). Nếu phải dùng lại shot vì kho ít, hãy xen một shot khác vào giữa."
     )
