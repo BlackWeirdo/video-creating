@@ -755,11 +755,11 @@ def _enqueue_plan_for_suggestion(
     suggestion_id: int,
     ready_reqs: list[dict[str, Any]],
 ) -> int | None:
-    """Builds updated suggestion formula, saves plan request params, and enqueues `plan` once."""
+    """Builds updated suggestion formula, saves plan request params, and enqueues `plan` once unless the prior `plan` job failed."""
     ref_key = -int(suggestion_id)
     with get_write_conn(paths.db_file) as conn:
         already = conn.execute(
-            "SELECT id FROM jobs WHERE kind = 'plan' AND ref_id = ? ORDER BY id DESC LIMIT 1",
+            "SELECT id FROM jobs WHERE kind = 'plan' AND ref_id = ? AND status != 'failed' ORDER BY id DESC LIMIT 1",
             (ref_key,),
         ).fetchone()
         if already is not None:
@@ -883,7 +883,7 @@ def run_resolve_assets_job(
     *,
     writer_provider: AIProvider | None = None,
 ) -> str:
-    """Worker handler for `resolve_assets`: creates asset requests and kicks the Muse dispatcher."""
+    """Worker handler for `resolve_assets`: creates requests, kicks Muse dispatcher, and finalizes terminal requests into `plan`."""
     sid = abs(int(suggestion_id))
     opts = _load_pending_plan_options(paths, sid)
     cnt = request_assets(
@@ -907,6 +907,9 @@ def run_resolve_assets_job(
             plan_jid = _enqueue_plan_for_suggestion(paths, sid, [])
             return f"Kho shot đã đủ; đã xếp tác vụ lập kịch bản #{plan_jid}"
     tick = run_muse_dispatcher_tick(paths)
+    plan_jid = _finalize_suggestion_assets_into_plan(paths, sid)
+    if plan_jid is not None:
+        return f"Các cảnh đã xong; đã xếp tác vụ lập kịch bản #{plan_jid}"
     return f"Đã xếp {cnt} cảnh Muse (gửi ngay: {tick.get('submitted_now', 0)})"
 
 
