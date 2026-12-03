@@ -222,6 +222,7 @@ def create_remix_plans(
     script_batch = writer.generate_json(script_prompt, ScriptBatch)
 
     created_video_ids: list[int] = []
+    batch_shot_sets: list[list[int]] = []
     max_words = round(word_budget * 1.15, 6)
     for draft in script_batch.scripts:
         if len(created_video_ids) >= count:
@@ -256,6 +257,7 @@ def create_remix_plans(
             channel=planner_channel,
             content_kind=eff_content_kind,
             voice_lang=voice_lang,
+            used_shot_sets=batch_shot_sets,
         )
         mapping = writer.generate_json(mapping_prompt, ShotMapping)
         if len(mapping.shots) != len(lines):
@@ -342,6 +344,7 @@ def create_remix_plans(
                 workspace_id=eff_ws_id,
             )
             created_video_ids.append(video_id)
+            batch_shot_sets.append(sorted(candidate_set))
             existing_sets.append(candidate_set)
             existing_formulas.add(normalized["formula"].lower())
             record_audit(

@@ -324,6 +324,7 @@ def build_shot_mapping_prompt(
     channel: str = DEFAULT_CHANNEL_LABEL,
     content_kind: str = "promo",
     voice_lang: str = "vi",
+    used_shot_sets: list[list[int]] | None = None,
 ) -> str:
     """Step-2 prompt: maps each line of `script` to a real shot in order and writes 4 platform captions."""
     clean_kind = str(content_kind or "promo").strip().lower()
@@ -343,6 +344,16 @@ def build_shot_mapping_prompt(
         else:
             numbered_lines.append(f'- Dòng {idx} (0 từ — nhịp chỉ có hình): ""')
 
+    non_empty_sets = [sorted({int(sid) for sid in s}) for s in (used_shot_sets or []) if s]
+    used_sets_block = ""
+    if non_empty_sets:
+        sets_str = "; ".join(str(s) for s in non_empty_sets)
+        used_sets_block = (
+            f"\n\nCác kịch bản khác trong lô đã dùng những tập shot sau: {sets_str}; "
+            "tập shot của kịch bản này không được trùng quá 70% với bất kỳ tập nào ở trên "
+            "(ưu tiên shot chưa dùng; được dùng lại shot nếu kho không đủ)."
+        )
+
     return (
         f"Hãy chọn shot phù hợp cho kịch bản dưới đây của {channel} và viết 4 bộ caption.\n"
         f"TIÊU ĐỀ KỊCH BẢN: {script.title}\n"
@@ -353,6 +364,7 @@ def build_shot_mapping_prompt(
         f"- Thời lượng mỗi shot (`duration_s`) đủ để đọc dòng tương ứng (khoảng `số từ / {wps}` giây, tối thiểu 0.7s), tổng thời lượng khoảng {target_duration_s:.0f} giây.\n"
         "\nCÁC DÒNG LỜI CỦA KỊCH BẢN:\n"
         + "\n".join(numbered_lines)
+        + used_sets_block
         + "\n\nDANH SÁCH SHOT CÓ THẬT (CHỈ ĐƯỢC CHỌN shot_id TRONG DANH SÁCH NÀY):\n"
         + "\n".join(shot_lines)
         + facts_section

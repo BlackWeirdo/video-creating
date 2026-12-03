@@ -341,3 +341,119 @@ def test_word_budget_and_suggested_lines_calculations_in_step1_prompt(
     p_vi_default = _run_case("vi", {"hook": "h"}, shot_ids[2:4])
     assert "52 từ" in p_vi_default
     assert "khoảng 6 dòng" in p_vi_default
+
+
+def test_batch_shot_mapping_prompts_receive_prior_used_shot_sets(
+    tmp_path: Path,
+) -> None:
+    paths, ws_id, shot_ids = _seed_workspace_with_shots(tmp_path, "batch_shots")
+    writer = _RecordingTwoStepWriter(
+        scripts=[
+            {
+                "formula": "hook-first",
+                "title": "Kịch bản một",
+                "hook_options": ["Mở đầu một", "Hook 1b", "Hook 1c"],
+                "chosen_hook": 0,
+                "lines": ["Mở đầu một", "Thân một"],
+            },
+            {
+                "formula": "demo-result",
+                "title": "Kịch bản hai",
+                "hook_options": ["Mở đầu hai", "Hook 2b", "Hook 2c"],
+                "chosen_hook": 0,
+                "lines": ["Mở đầu hai", "Thân hai"],
+            },
+        ],
+        mappings_by_title={
+            "Kịch bản một": [
+                {"shot_id": shot_ids[0], "start_s": 0.0, "duration_s": 3.5},
+                {"shot_id": shot_ids[1], "start_s": 4.0, "duration_s": 3.5},
+            ],
+            "Kịch bản hai": [
+                {"shot_id": shot_ids[2], "start_s": 8.0, "duration_s": 3.5},
+                {"shot_id": shot_ids[3], "start_s": 12.0, "duration_s": 3.5},
+            ],
+        },
+    )
+
+    vids = create_remix_plans(
+        paths,
+        None,
+        count=2,
+        voice_lang="vi",
+        caption_lang="vi",
+        target_duration_s=15.0,
+        writer_provider=writer,  # type: ignore[arg-type]
+        checker_provider=writer,  # type: ignore[arg-type]
+        workspace_id=ws_id,
+    )
+    assert len(vids) == 2
+    mapping_prompts = [p for s, p in writer.calls if s is ShotMapping]
+    assert len(mapping_prompts) == 2
+    assert "Các kịch bản khác trong lô đã dùng những tập shot sau" not in mapping_prompts[0]
+    second_prompt = mapping_prompts[1]
+    assert "Các kịch bản khác trong lô đã dùng những tập shot sau" in second_prompt
+    assert str(sorted(shot_ids[:2])) in second_prompt
+    assert "70%" in second_prompt
+    assert second_prompt.index("Các kịch bản khác trong lô đã dùng") < second_prompt.index(
+        "DANH SÁCH SHOT CÓ THẬT"
+    )
+
+
+def test_rejected_script_does_not_pollute_used_shot_sets_for_next_script(
+    tmp_path: Path,
+) -> None:
+    paths, ws_id, shot_ids = _seed_workspace_with_shots(tmp_path, "batch_skip")
+    overweight = " ".join(["từ"] * 40)
+    writer = _RecordingTwoStepWriter(
+        scripts=[
+            {
+                "formula": "hook-first",
+                "title": "Bị loại vì quá dài",
+                "hook_options": ["Hook ngắn", "H2", "H3"],
+                "chosen_hook": 0,
+                "lines": ["Hook ngắn", overweight],
+            },
+            {
+                "formula": "problem-solution",
+                "title": "Bị loại vì lệch shot",
+                "hook_options": ["Hook nhì", "H2b", "H3b"],
+                "chosen_hook": 0,
+                "lines": ["Hook nhì", "Dòng 2", "Dòng 3"],
+            },
+            {
+                "formula": "demo-result",
+                "title": "Kịch bản hợp lệ",
+                "hook_options": ["Hook ba", "H2c", "H3c"],
+                "chosen_hook": 0,
+                "lines": ["Hook ba", "Kết bài ngắn gọn"],
+            },
+        ],
+        mappings_by_title={
+            "Bị loại vì lệch shot": [
+                {"shot_id": shot_ids[0], "start_s": 0.0, "duration_s": 3.5},
+                {"shot_id": shot_ids[1], "start_s": 4.0, "duration_s": 3.5},
+            ],
+            "Kịch bản hợp lệ": [
+                {"shot_id": shot_ids[2], "start_s": 8.0, "duration_s": 3.5},
+                {"shot_id": shot_ids[3], "start_s": 12.0, "duration_s": 3.5},
+            ],
+        },
+    )
+
+    vids = create_remix_plans(
+        paths,
+        None,
+        count=2,
+        voice_lang="none",
+        caption_lang="vi",
+        target_duration_s=15.0,
+        writer_provider=writer,  # type: ignore[arg-type]
+        checker_provider=writer,  # type: ignore[arg-type]
+        workspace_id=ws_id,
+    )
+    assert len(vids) == 1
+    mapping_prompts = [p for s, p in writer.calls if s is ShotMapping]
+    assert len(mapping_prompts) == 2
+    assert "TIÊU ĐỀ KỊCH BẢN: Kịch bản hợp lệ" in mapping_prompts[1]
+    assert "Các kịch bản khác trong lô đã dùng" not in mapping_prompts[1]
