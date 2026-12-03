@@ -35,13 +35,20 @@ VALID_PROMO_ANGLES: tuple[str, ...] = (
 class BeatShotMapping(BaseModel):
     beat_index: int = Field(default=0, ge=0, description="Chỉ số nhịp (beat) trong structure bắt đầu từ 0")
     shot_id: int = Field(description="ID của shot trong kho khớp với nhịp này")
-    role: str = Field(default="closeup", description="Vai trò của nhịp (hook, process, closeup, wearing, cta)")
+    role: str = Field(
+        default="closeup",
+        description="Vai trò của nhịp (hook, problem, setup, demo, closeup, reveal, proof, payoff, cta)",
+    )
 
 
 class BeatPlan(BaseModel):
     role: str = Field(
         default="closeup",
-        description="Vai trò của nhịp (hook, problem, process, closeup, wearing, payoff, cta)",
+        description=(
+            "Vai trò của nhịp (hook, problem, setup, demo, closeup, reveal, proof, payoff, cta): "
+            "demo=sản phẩm/cách làm đang được dùng hoặc thực hiện; reveal=khoảnh khắc lộ kết quả; "
+            "proof=bằng chứng, so sánh, đánh giá"
+        ),
     )
     duration_s: float = Field(default=3.0, ge=0.5, le=30.0, description="Thời lượng nhịp (giây)")
     visual_source: Literal["footage", "product_motion", "ai_broll", "presenter", "text_card"] = Field(

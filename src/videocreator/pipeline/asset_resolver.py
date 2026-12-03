@@ -355,7 +355,7 @@ def _fallback_english_beat_prompt(
     shot_scale = (
         "Extreme macro close-up shot"
         if role in ("hook", "closeup")
-        else ("Medium lifestyle shot" if role in ("wearing", "payoff") else "Clean commercial shot")
+        else ("Medium lifestyle shot" if role in ("wearing", "demo", "payoff") else "Clean commercial shot")
     )
     camera_move = (
         "smooth slow push-in camera movement"

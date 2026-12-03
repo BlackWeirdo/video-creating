@@ -55,6 +55,7 @@ def transcribe_media_segments(
     *,
     lang: str = "auto",
     whisper_size: str = "small",
+    initial_prompt: str | None = None,
 ) -> list[dict[str, Any]]:
     """Extracts timed speech segments (with word timestamps) using faster-whisper, SRT sidecars, or silencedetect."""
     preferred_ids = (
@@ -81,12 +82,15 @@ def transcribe_media_segments(
             w_model = WhisperModel(str(w_dir), device="cpu", compute_type="int8", cpu_threads=4)
             try:
                 lang_arg = None if lang == "auto" else lang
-                w_segs, _ = w_model.transcribe(
-                    str(input_media),
-                    language=lang_arg,
-                    word_timestamps=True,
-                    vad_filter=True,
-                )
+                prompt_arg = (initial_prompt or "").strip()
+                transcribe_kwargs: dict[str, Any] = {
+                    "language": lang_arg,
+                    "word_timestamps": True,
+                    "vad_filter": True,
+                }
+                if prompt_arg:
+                    transcribe_kwargs["initial_prompt"] = prompt_arg
+                w_segs, _ = w_model.transcribe(str(input_media), **transcribe_kwargs)
                 results: list[dict[str, Any]] = []
                 for seg in w_segs:
                     txt = str(getattr(seg, "text", "") or "").strip()

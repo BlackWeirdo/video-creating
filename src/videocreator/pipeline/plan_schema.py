@@ -5,8 +5,8 @@ from pydantic import BaseModel, Field
 
 DEFAULT_FORMULAS: tuple[str, ...] = (
     "hook-first",
-    "craft-process",
-    "detail-closeup",
+    "problem-solution",
+    "demo-result",
     "story-emotion",
     "collection",
 )
@@ -48,7 +48,9 @@ class PlannedShot(BaseModel):
 
 
 class VideoPlanItem(BaseModel):
-    formula: str = Field(description="Tên công thức dựng (VD: hook-first, craft-process, detail-closeup)")
+    formula: str = Field(
+        description="Tên công thức dựng (VD: hook-first, problem-solution, demo-result, story-emotion, collection)"
+    )
     title: str = Field(description="Tiêu đề ngắn gọn của kịch bản")
     shots: list[PlannedShot] = Field(description="Danh sách các shot theo thứ tự xuất hiện")
     captions: PlatformCaptions = Field(description="4 bộ caption riêng cho Facebook, Instagram, Threads, TikTok")
