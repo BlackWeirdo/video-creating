@@ -10,10 +10,13 @@ import pytest
 from videocreator.config import load_settings, save_settings
 from videocreator.db import get_conn, migrate, query_all
 from videocreator.paths import get_paths
+from videocreator.pipeline.ffmpeg import run_ffmpeg
 from videocreator.timeutil import UTC_ISO_FORMAT
+from videocreator.trends.analyse import TrendMetadataAnalysisSchema, analyse_trend_item
 from videocreator.trends.base import TrendItem
 from videocreator.trends.download import (
     _default_yt_dlp_download,
+    count_today_reference_downloads,
     fetch_reference_video_detailed,
     update_bundled_yt_dlp,
 )
@@ -147,3 +150,99 @@ def test_default_yt_dlp_download_public_tiktok_live(tmp_path: Path) -> None:
     )
     assert ok is True
     assert dest.is_file() and dest.stat().st_size > 10_000
+
+
+def _write_audio_only_mp4(dest: Path) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    run_ffmpeg(
+        [
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=2",
+            "-c:a",
+            "aac",
+            str(dest),
+        ]
+    )
+
+
+class _MetadataOnlyWriter:
+    name = "claude_api"
+    route_kind = "api"
+
+    def generate_json(
+        self, prompt: str, schema: type[TrendMetadataAnalysisSchema]
+    ) -> TrendMetadataAnalysisSchema:
+        return schema.model_validate(
+            {
+                "hook": "Ý tưởng mở đầu từ caption",
+                "why_it_works": "Khớp từ khóa xu hướng",
+            }
+        )
+
+
+def test_fetch_reference_video_rejects_audio_only_without_using_daily_slot(
+    tmp_path: Path,
+) -> None:
+    paths = get_paths(tmp_path)
+    migrate(paths.db_file)
+    tid = _seed_trend(
+        paths.db_file,
+        ext_id="audio_only_1",
+        url="https://www.tiktok.com/@creator/video/2001",
+    )
+
+    def _dl_audio(_url: str, dest: Path) -> bool:
+        _write_audio_only_mp4(dest)
+        return True
+
+    path_res, reason = fetch_reference_video_detailed(
+        paths, tid, downloader_fn=_dl_audio
+    )
+    assert path_res is None
+    assert reason == "no_video_stream"
+    assert not (paths.reference_dir / f"ref_{tid}.mp4").exists()
+    rows = query_all(
+        paths.db_file,
+        "SELECT id FROM reference_videos WHERE trend_item_id = ?",
+        (tid,),
+    )
+    assert rows == []
+    assert count_today_reference_downloads(paths.db_file) == 0
+
+
+def test_analyse_trend_item_falls_back_to_metadata_only_on_audio_only_download(
+    tmp_path: Path,
+) -> None:
+    paths = get_paths(tmp_path)
+    migrate(paths.db_file)
+    tid = _seed_trend(
+        paths.db_file,
+        ext_id="audio_only_analyse",
+        url="https://www.tiktok.com/@creator/video/2002",
+    )
+
+    decomp_calls = 0
+
+    def _dl_audio(_url: str, dest: Path) -> bool:
+        _write_audio_only_mp4(dest)
+        return True
+
+    def _unexpected_rea(_mp4: Path, _out: Path) -> dict:
+        nonlocal decomp_calls
+        decomp_calls += 1
+        return {}
+
+    writer = _MetadataOnlyWriter()
+    res = analyse_trend_item(
+        paths,
+        tid,
+        writer_provider=writer,  # type: ignore[arg-type]
+        downloader_fn=_dl_audio,
+        decompose_fn=_unexpected_rea,
+    )
+    assert decomp_calls == 0
+    assert res["analysis_mode"] == "metadata_only"
+    assert res["video_status"] == "no_video_stream"
+    assert count_today_reference_downloads(paths.db_file) == 0

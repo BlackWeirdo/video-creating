@@ -323,6 +323,9 @@ def analyse_trend_item(
         if dl_reason == "unsafe_url":
             ref_mp4 = None
             video_status = "unsafe_url"
+        elif dl_reason == "no_video_stream":
+            ref_mp4 = None
+            video_status = "no_video_stream"
         elif dl_reason != "ok" or ref_mp4 is None or not ref_mp4.exists():
             ref_mp4 = None
             video_status = "download_failed"

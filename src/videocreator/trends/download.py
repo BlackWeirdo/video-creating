@@ -13,6 +13,7 @@ from videocreator.config import load_settings
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.logging_setup import redact_text
 from videocreator.paths import AppPaths, REPO_ROOT, find_ffmpeg_binary, find_yt_dlp_command
+from videocreator.pipeline.probe import ProbeError, probe_video
 from videocreator.timeutil import UTC_ISO_FORMAT, local_day_start_utc_iso, utc_now
 
 logger = logging.getLogger("videocreator.trends.download")
@@ -168,7 +169,7 @@ def fetch_reference_video_detailed(
 ) -> tuple[Path | None, str]:
     """Downloads a top trend video into `media/reference/` and returns `(path, reason)`.
 
-    Reasons: `ok`, `missing`, `unsafe_url`, `daily_cap`, `download_failed`.
+    Reasons: `ok`, `missing`, `unsafe_url`, `daily_cap`, `download_failed`, `no_video_stream`.
     `ignore_daily_cap` is for videos the owner pasted by hand: they have their own daily cap
     (`trends/links.py`) and must not lose their file to the scan's top-N downloads.
     """
@@ -208,6 +209,17 @@ def fetch_reference_video_detailed(
     ok = dl(str(item_row["url"]), dest_file)
     if not ok or not dest_file.exists():
         return None, "download_failed"
+
+    try:
+        probe_video(dest_file)
+    except ProbeError as exc:
+        logger.warning(
+            "Rejected reference download for trend #%d without valid video stream (%s)",
+            trend_item_id,
+            redact_text(str(exc)),
+        )
+        dest_file.unlink(missing_ok=True)
+        return None, "no_video_stream"
 
     dl_iso = base_utc.strftime(UTC_ISO_FORMAT)
     with get_conn(paths.db_file) as conn:
