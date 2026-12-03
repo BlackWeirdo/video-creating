@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 from fastapi.testclient import TestClient
 
+from _trend_helpers import PlanBatchWriterAdapter
 from videocreator.ai.base import AIError, ProviderAuthError
 from videocreator.ai.retry import call_api_with_retry
 from videocreator.app import create_app
@@ -25,7 +26,6 @@ from videocreator.pipeline.plan_schema import (
     PlannedShot,
     PlatformCaption,
     PlatformCaptions,
-    RemixPlansBatch,
     VideoPlanItem,
 )
 from videocreator.pipeline.render_batch import enqueue_batch_render
@@ -99,10 +99,10 @@ def test_localhost_passwordless_csrf_protection_and_settings_validation(tmp_path
 class _IdenticalPlanWriter:
     """Writer stand-in that always proposes the exact same shot set [1, 2] as the parent video."""
 
-    def generate_json(self, prompt: str, schema: type[RemixPlansBatch]) -> RemixPlansBatch:
+    def __init__(self) -> None:
         cap = PlatformCaption(text="Nhẫn bạc S925", hashtags=["#bac925"])
-        return RemixPlansBatch(
-            plans=[
+        self._adapter = PlanBatchWriterAdapter(
+            [
                 VideoPlanItem(
                     formula="hook-first",
                     title="Kịch bản trùng lặp",
@@ -114,6 +114,9 @@ class _IdenticalPlanWriter:
                 )
             ]
         )
+
+    def generate_json(self, prompt: str, schema: type) -> object:
+        return self._adapter.generate_json(prompt, schema)
 
 
 class _CleanChecker:

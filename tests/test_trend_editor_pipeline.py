@@ -387,25 +387,26 @@ def test_audio_beats_mood_matching_ass_presets_and_smart_focus_reframe(tmp_path:
 
 
 class _FastTrendWriter:
-    def generate_json(self, prompt: str, schema: Any) -> Any:
-        if schema is FactCheckResult:
-            return schema.model_validate({"unverified_claims": []})
+    def __init__(self) -> None:
+        from _trend_helpers import PlanBatchWriterAdapter
+
         cap = {"text": "Chế tác nhẫn bạc thủ công", "hashtags": ["trangsucbac", "handmade", "bac925"]}
-        return schema.model_validate(
-            {
-                "plans": [
-                    {
-                        "formula": "asmr-craft",
-                        "title": "Âm thanh chế tác",
-                        "shots": [
-                            {"shot_id": 10, "start_s": 0.0, "duration_s": 1.62, "text": "Chạm từng đường nét trên phôi bạc"},
-                            {"shot_id": 11, "start_s": 0.0, "duration_s": 1.91, "text": "Ánh bạc mộc hoàn thiện thủ công"},
-                        ],
-                        "captions": {p: cap for p in ("facebook", "instagram", "threads", "tiktok")},
-                    }
-                ]
-            }
+        self._adapter = PlanBatchWriterAdapter(
+            [
+                {
+                    "formula": "asmr-craft",
+                    "title": "Âm thanh chế tác",
+                    "shots": [
+                        (10, 0.0, 1.62, "Chạm nét phôi bạc"),
+                        (11, 0.0, 1.91, "Ánh bạc thủ công"),
+                    ],
+                    "captions": {p: cap for p in ("facebook", "instagram", "threads", "tiktok")},
+                }
+            ]
         )
+
+    def generate_json(self, prompt: str, schema: Any) -> Any:
+        return self._adapter.generate_json(prompt, schema)
 
 
 @pytest.mark.local

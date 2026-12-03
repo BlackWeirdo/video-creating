@@ -227,10 +227,11 @@ def test_describe_planner_and_video_routes_end_to_end(tmp_path: Path) -> None:
     from fastapi.testclient import TestClient
 
     from videocreator.products import create_product
+    from _trend_helpers import PlanBatchWriterAdapter
     from videocreator.app import create_app
     from videocreator.db import get_conn
     from videocreator.pipeline.describe import ShotDescriptionItem, ShotDescriptionsResponse, run_describe_footage
-    from videocreator.pipeline.plan_schema import FactCheckResult, RemixPlansBatch
+    from videocreator.pipeline.plan_schema import FactCheckResult
     from videocreator.pipeline.planner import create_remix_plans
 
     app = create_app(data_dir=tmp_path, start_worker=False)
@@ -263,6 +264,36 @@ def test_describe_planner_and_video_routes_end_to_end(tmp_path: Path) -> None:
         name = "claude_cli"
         route_kind: RouteKind = "subscription"
 
+        def __init__(self) -> None:
+            caps = PlatformCaptions(
+                facebook=PlatformCaption(text="Nhẫn Xúc Xắc bạc S925 thủ công", hashtags=["bac925", "thucong", "nhanbac"]),
+                instagram=PlatformCaption(text="Chi tiết chạm khắc thủ công", hashtags=["bac925", "jewelry", "silver"]),
+                threads=PlatformCaption(text="Một chiếc nhẫn xúc xắc bạc S925 vừa hoàn thiện tại xưởng.", hashtags=["bac925"]),
+                tiktok=PlatformCaption(text="Quy trình hoàn thiện nhẫn bạc thủ công", hashtags=["bac925", "xuhuong", "handmade"]),
+            )
+            self._adapter = PlanBatchWriterAdapter(
+                [
+                    VideoPlanItem(
+                        formula="hook-first",
+                        title="Nhẫn Xúc Xắc Cận Cảnh",
+                        shots=[
+                            PlannedShot(shot_id=2, start_s=4.0, duration_s=3.5, text="Cận cảnh Nhẫn Xúc Xắc bạc S925"),
+                            PlannedShot(shot_id=1, start_s=0.0, duration_s=3.5, text="Chạm khắc thủ công từng đường nét"),
+                        ],
+                        captions=caps,
+                    ),
+                    VideoPlanItem(
+                        formula="craft-process",
+                        title="Từ Xưởng Tới Tay",
+                        shots=[
+                            PlannedShot(shot_id=1, start_s=0.0, duration_s=3.5, text="Bắt đầu từ phôi bạc S925"),
+                            PlannedShot(shot_id=3, start_s=8.0, duration_s=3.5, text="Đính kim cương tự nhiên 1 carat"),
+                        ],
+                        captions=caps,
+                    ),
+                ]
+            )
+
         def describe_video(self, video: Path, prompt: str, schema: type[T], *, thumbnails=None) -> T:
             return schema.model_validate(
                 ShotDescriptionsResponse(
@@ -277,36 +308,7 @@ def test_describe_planner_and_video_routes_end_to_end(tmp_path: Path) -> None:
         def generate_json(self, prompt: str, schema: type[T]) -> T:
             if schema is FactCheckResult:
                 return schema.model_validate({"unverified_claims": ["Đính kim cương tự nhiên 1 carat"]})
-            caps = PlatformCaptions(
-                facebook=PlatformCaption(text="Nhẫn Xúc Xắc bạc S925 thủ công", hashtags=["bac925", "thucong", "nhanbac"]),
-                instagram=PlatformCaption(text="Chi tiết chạm khắc thủ công", hashtags=["bac925", "jewelry", "silver"]),
-                threads=PlatformCaption(text="Một chiếc nhẫn xúc xắc bạc S925 vừa hoàn thiện tại xưởng.", hashtags=["bac925"]),
-                tiktok=PlatformCaption(text="Quy trình hoàn thiện nhẫn bạc thủ công", hashtags=["bac925", "xuhuong", "handmade"]),
-            )
-            return schema.model_validate(
-                RemixPlansBatch(
-                    plans=[
-                        VideoPlanItem(
-                            formula="hook-first",
-                            title="Nhẫn Xúc Xắc Cận Cảnh",
-                            shots=[
-                                PlannedShot(shot_id=2, start_s=4.0, duration_s=3.5, text="Cận cảnh Nhẫn Xúc Xắc bạc S925"),
-                                PlannedShot(shot_id=1, start_s=0.0, duration_s=3.5, text="Chạm khắc thủ công từng đường nét"),
-                            ],
-                            captions=caps,
-                        ),
-                        VideoPlanItem(
-                            formula="craft-process",
-                            title="Từ Xưởng Tới Tay",
-                            shots=[
-                                PlannedShot(shot_id=1, start_s=0.0, duration_s=3.5, text="Bắt đầu từ phôi bạc S925"),
-                                PlannedShot(shot_id=3, start_s=8.0, duration_s=3.5, text="Đính kim cương tự nhiên 1 carat"),
-                            ],
-                            captions=caps,
-                        ),
-                    ]
-                ).model_dump()
-            )
+            return self._adapter.generate_json(prompt, schema)
 
     prov = EndToEndProvider()
     desc_out = run_describe_footage(paths, 1, provider=prov)

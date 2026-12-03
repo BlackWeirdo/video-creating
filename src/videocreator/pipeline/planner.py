@@ -11,8 +11,18 @@ from videocreator.db import get_conn, query_one, record_audit
 from videocreator.jsonutil import loads_or
 from videocreator.offers import get_offer
 from videocreator.paths import AppPaths
-from videocreator.pipeline.plan_prompts import build_planner_prompt, check_plan_facts
-from videocreator.pipeline.plan_schema import RemixPlansBatch
+from videocreator.pipeline.plan_prompts import (
+    build_script_prompt,
+    build_shot_mapping_prompt,
+    check_plan_facts,
+)
+from videocreator.pipeline.plan_schema import (
+    WORDS_PER_SECOND,
+    PlannedShot,
+    ScriptBatch,
+    ShotMapping,
+    VideoPlanItem,
+)
 from videocreator.pipeline.plan_store import (
     existing_plan_index,
     load_source_shots,
@@ -29,6 +39,24 @@ from videocreator.products import list_products
 from videocreator.workspaces import channel_label
 
 logger = logging.getLogger("videocreator.pipeline.planner")
+
+
+def _unique_shot_descriptions(shots: list[dict[str, Any]], limit: int = 40) -> list[str]:
+    """Deduplicated non-empty shot descriptions (no IDs, capped at `limit`) for step-1 scripting."""
+    seen: set[str] = set()
+    descriptions: list[str] = []
+    for shot in shots:
+        desc = str(shot.get("description") or "").strip()
+        if not desc:
+            continue
+        key = desc.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        descriptions.append(desc)
+        if len(descriptions) >= limit:
+            break
+    return descriptions
 
 
 def create_remix_plans(
@@ -157,23 +185,6 @@ def create_remix_plans(
     feedback_hint = recent_feedback_hint(paths.db_file, eff_ws_id)
     clean_fix_hint = fix_hint.strip() if fix_hint and fix_hint.strip() else None
 
-    writer = writer_provider or get_provider(paths, "writer")
-    prompt = build_planner_prompt(
-        shots=shots,
-        products=linked_products,
-        count=max(1, count),
-        voice_lang=voice_lang,
-        caption_lang=caption_lang,
-        target_duration_s=target_duration_s,
-        formula=formula_dict or formula,
-        preset_body=preset_body,
-        fix_hint=clean_fix_hint,
-        feedback_hint=feedback_hint,
-        channel=planner_channel,
-        content_kind=eff_content_kind,
-    )
-    batch = writer.generate_json(prompt, RemixPlansBatch)
-
     trend_analysis = (
         formula_dict.get("trend_analysis")
         if isinstance(formula_dict.get("trend_analysis"), dict) and formula_dict.get("trend_analysis")
@@ -186,10 +197,90 @@ def create_remix_plans(
         except (TypeError, ValueError):
             ref_cut_pace = None
 
+    wps = WORDS_PER_SECOND.get(voice_lang, WORDS_PER_SECOND["vi"])
+    word_budget = max(1, round(target_duration_s * wps))
+    cut_pace = ref_cut_pace if (ref_cut_pace is not None and ref_cut_pace > 0) else 2.5
+    suggested_lines = max(3, min(12, round(target_duration_s / cut_pace)))
+
+    writer = writer_provider or get_provider(paths, "writer")
+    script_prompt = build_script_prompt(
+        shot_descriptions=_unique_shot_descriptions(shots),
+        products=linked_products,
+        count=max(1, count),
+        voice_lang=voice_lang,
+        caption_lang=caption_lang,
+        target_duration_s=target_duration_s,
+        word_budget=word_budget,
+        suggested_lines=suggested_lines,
+        formula=formula_dict or formula,
+        preset_body=preset_body,
+        fix_hint=clean_fix_hint,
+        feedback_hint=feedback_hint,
+        channel=planner_channel,
+        content_kind=eff_content_kind,
+    )
+    script_batch = writer.generate_json(script_prompt, ScriptBatch)
+
     created_video_ids: list[int] = []
-    for raw_plan in batch.plans:
+    max_words = round(word_budget * 1.15, 6)
+    for draft in script_batch.scripts:
         if len(created_video_ids) >= count:
             break
+        hook_options = [h.strip() for h in draft.hook_options]
+        chosen_hook = int(draft.chosen_hook)
+        lines = [ln.strip() for ln in draft.lines]
+        lines[0] = hook_options[chosen_hook]
+        if not lines[0]:
+            logger.warning("Skipping script '%s': empty hook line", draft.title)
+            continue
+        total_words = sum(len(ln.split()) for ln in lines)
+        if total_words > max_words:
+            logger.warning(
+                "Skipping script '%s': %d words exceeds budget %d (max %.1f)",
+                draft.title,
+                total_words,
+                word_budget,
+                word_budget * 1.15,
+            )
+            continue
+
+        normalized_draft = draft.model_copy(
+            update={"hook_options": hook_options, "chosen_hook": chosen_hook, "lines": lines}
+        )
+        mapping_prompt = build_shot_mapping_prompt(
+            script=normalized_draft,
+            shots=shots,
+            products=linked_products,
+            caption_lang=caption_lang,
+            target_duration_s=target_duration_s,
+            channel=planner_channel,
+            content_kind=eff_content_kind,
+            voice_lang=voice_lang,
+        )
+        mapping = writer.generate_json(mapping_prompt, ShotMapping)
+        if len(mapping.shots) != len(lines):
+            logger.warning(
+                "Skipping script '%s': shot count %d != line count %d",
+                draft.title,
+                len(mapping.shots),
+                len(lines),
+            )
+            continue
+
+        raw_plan = VideoPlanItem(
+            formula=draft.formula,
+            title=draft.title,
+            shots=[
+                PlannedShot(
+                    shot_id=mapped.shot_id,
+                    start_s=mapped.start_s,
+                    duration_s=mapped.duration_s,
+                    text=lines[idx],
+                )
+                for idx, mapped in enumerate(mapping.shots)
+            ],
+            captions=mapping.captions,
+        )
         try:
             normalized = validate_and_normalize_plan(
                 raw_plan,
@@ -237,6 +328,8 @@ def create_remix_plans(
         normalized["source"] = "library" if use_library else "footage"
         if trend_analysis:
             normalized["trend_analysis"] = trend_analysis
+        normalized["hook_options"] = hook_options
+        normalized["chosen_hook"] = chosen_hook
 
         with get_conn(paths.db_file) as conn:
             video_id = save_plan(

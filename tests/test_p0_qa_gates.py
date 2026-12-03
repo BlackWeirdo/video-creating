@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from _trend_helpers import PlanBatchWriterAdapter
 from videocreator.ai.base import RouteKind, T
 from videocreator.app import create_app
 from videocreator.approvals import (
@@ -22,11 +23,9 @@ from videocreator.db import get_conn, query_one
 from videocreator.jsonutil import loads_or
 from videocreator.paths import AppPaths
 from videocreator.pipeline.plan_schema import (
-    FactCheckResult,
     PlannedShot,
     PlatformCaption,
     PlatformCaptions,
-    RemixPlansBatch,
     VideoPlanItem,
 )
 from videocreator.pipeline.planner import create_remix_plans
@@ -282,36 +281,32 @@ class _CapturingPlannerProvider:
 
     def __init__(self, shot_ids: list[int]) -> None:
         self.shot_ids = shot_ids
-        self.planner_prompts: list[str] = []
-
-    def describe_video(self, video: Path, prompt: str, schema: type[T], *, thumbnails=None) -> T:
-        return self.generate_json(prompt, schema)
-
-    def generate_json(self, prompt: str, schema: type[T]) -> T:
-        if schema is FactCheckResult:
-            return schema.model_validate({"unverified_claims": []})
-        self.planner_prompts.append(prompt)
         caps = PlatformCaptions(
             facebook=PlatformCaption(text="Nhẫn bạc thủ công", hashtags=["bac", "s925", "nhan"]),
             instagram=PlatformCaption(text="Nhẫn bạc thủ công", hashtags=["bac", "s925", "nhan"]),
             threads=PlatformCaption(text="Nhẫn bạc thủ công", hashtags=["bac"]),
             tiktok=PlatformCaption(text="Nhẫn bạc thủ công", hashtags=["bac", "s925", "nhan"]),
         )
-        return schema.model_validate(
-            RemixPlansBatch(
-                plans=[
-                    VideoPlanItem(
-                        formula="hook-first",
-                        title="Mở Đầu Cận Cảnh Mới",
-                        shots=[
-                            PlannedShot(shot_id=self.shot_ids[0], start_s=0.0, duration_s=3.5, text="Cận cảnh mặt nhẫn bạc"),
-                            PlannedShot(shot_id=self.shot_ids[1], start_s=4.0, duration_s=3.5, text="Ánh bạc hoàn thiện tỉ mỉ"),
-                        ],
-                        captions=caps,
-                    )
-                ]
-            ).model_dump()
+        self._adapter = PlanBatchWriterAdapter(
+            [
+                VideoPlanItem(
+                    formula="hook-first",
+                    title="Mở Đầu Cận Cảnh Mới",
+                    shots=[
+                        PlannedShot(shot_id=self.shot_ids[0], start_s=0.0, duration_s=3.5, text="Cận cảnh mặt nhẫn bạc"),
+                        PlannedShot(shot_id=self.shot_ids[1], start_s=4.0, duration_s=3.5, text="Ánh bạc hoàn thiện tỉ mỉ"),
+                    ],
+                    captions=caps,
+                )
+            ]
         )
+        self.planner_prompts = self._adapter.script_prompts
+
+    def describe_video(self, video: Path, prompt: str, schema: type[T], *, thumbnails=None) -> T:
+        return self.generate_json(prompt, schema)
+
+    def generate_json(self, prompt: str, schema: type[T]) -> T:
+        return self._adapter.generate_json(prompt, schema)
 
 
 def test_structured_reject_via_api_and_telegram_feeds_into_planner_and_scorer(

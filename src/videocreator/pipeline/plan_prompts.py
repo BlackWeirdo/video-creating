@@ -7,7 +7,12 @@ from typing import Any
 
 from videocreator.ai import AIProvider, get_provider
 from videocreator.paths import AppPaths
-from videocreator.pipeline.plan_schema import DEFAULT_FORMULAS, FactCheckResult
+from videocreator.pipeline.plan_schema import (
+    DEFAULT_FORMULAS,
+    WORDS_PER_SECOND,
+    FactCheckResult,
+    ScriptDraft,
+)
 from videocreator.workspaces import DEFAULT_CHANNEL_LABEL
 
 logger = logging.getLogger("videocreator.pipeline.planner")
@@ -141,14 +146,44 @@ def _grouped_shot_lines(shots: list[dict[str, Any]], products: list[dict[str, An
     return lines
 
 
-def build_planner_prompt(
+def _facts_section_and_rule(
+    products: list[dict[str, Any]], *, is_growth: bool
+) -> tuple[str, str]:
+    if is_growth:
+        return (
+            "",
+            "Tuyệt đối KHÔNG tự bịa chất liệu, thành phần, kích thước, trọng lượng, giá tiền hay công dụng cụ thể không kiểm chứng được.",
+        )
+    prod_lines = [
+        f"- Sản phẩm #{p['id']} '{p['name']}': chất liệu='{p['material']}', "
+        f"thông số={json.dumps(p['facts'], ensure_ascii=False)}"
+        for p in products
+    ]
+    facts_section = (
+        "\n\nNGUỒN SỰ THẬT SẢN PHẨM (facts_json):\n"
+        + (
+            "\n".join(prod_lines)
+            if prod_lines
+            else "- Không có thông số sản phẩm. Cấm tự bịa chất liệu/đá/kích thước/giá."
+        )
+    )
+    rule_2 = (
+        "Tuyệt đối KHÔNG tự bịa chất liệu, thành phần, kích thước, trọng lượng, giá tiền hay công dụng "
+        "nếu không có trong NGUỒN SỰ THẬT SẢN PHẨM."
+    )
+    return facts_section, rule_2
+
+
+def build_script_prompt(
     *,
-    shots: list[dict[str, Any]],
+    shot_descriptions: list[str],
     products: list[dict[str, Any]],
     count: int,
     voice_lang: str,
     caption_lang: str,
     target_duration_s: float,
+    word_budget: int,
+    suggested_lines: int,
     formula: dict[str, Any] | str | None = None,
     preset_body: str | None = None,
     fix_hint: str | None = None,
@@ -156,21 +191,9 @@ def build_planner_prompt(
     channel: str = DEFAULT_CHANNEL_LABEL,
     content_kind: str = "promo",
 ) -> str:
+    """Step-1 prompt: writes `count` voice/subtitle scripts with 3 hook options and a strict word budget."""
     clean_kind = str(content_kind or "promo").strip().lower()
     is_growth = clean_kind == "growth"
-
-    if is_growth:
-        shot_lines = [_shot_line(s) for s in shots]
-    else:
-        shot_lines = _grouped_shot_lines(shots, products)
-
-    prod_lines = []
-    if not is_growth:
-        for p in products:
-            prod_lines.append(
-                f"- Sản phẩm #{p['id']} '{p['name']}': chất liệu='{p['material']}', "
-                f"thông số={json.dumps(p['facts'], ensure_ascii=False)}"
-            )
 
     formulas_str = ", ".join(DEFAULT_FORMULAS[: max(1, count)])
     lang_label = "Tiếng Việt" if caption_lang == "vi" else "Tiếng Anh (English)"
@@ -211,39 +234,107 @@ def build_planner_prompt(
             "Tránh lặp lại các lỗi trên trong kịch bản mới.\n"
         )
 
-    facts_section = (
-        ""
-        if is_growth
-        else (
-            "\n\nNGUỒN SỰ THẬT SẢN PHẨM (facts_json):\n"
-            + (
-                "\n".join(prod_lines)
-                if prod_lines
-                else "- Không có thông số sản phẩm. Cấm tự bịa chất liệu/đá/kích thước/giá."
-            )
-        )
-    )
-    rule_2 = (
-        "2. Tuyệt đối KHÔNG tự bịa chất liệu, thành phần, kích thước, trọng lượng, giá tiền hay công dụng cụ thể không kiểm chứng được.\n"
-        if is_growth
-        else "2. Tuyệt đối KHÔNG tự bịa chất liệu, thành phần, kích thước, trọng lượng, giá tiền hay công dụng nếu không có trong NGUỒN SỰ THẬT SẢN PHẨM.\n"
+    clean_descs: list[str] = []
+    seen_descs: set[str] = set()
+    for desc in shot_descriptions:
+        txt = str(desc or "").strip()
+        if not txt:
+            continue
+        key = txt.lower()
+        if key in seen_descs:
+            continue
+        seen_descs.add(key)
+        clean_descs.append(txt)
+        if len(clean_descs) >= 40:
+            break
+    shots_desc_block = (
+        "\nMÔ TẢ KHO HÌNH ĐANG CÓ (chỉ viết những gì kho hình minh họa được):\n"
+        + "\n".join(f"- {d}" for d in clean_descs)
+        if clean_descs
+        else "\nMÔ TẢ KHO HÌNH ĐANG CÓ (chỉ viết những gì kho hình minh họa được):\n- (Chưa có mô tả chi tiết; giữ lời ngắn gọn, dễ minh họa.)"
     )
 
+    facts_section, rule_2 = _facts_section_and_rule(products, is_growth=is_growth)
+    ending_rule = (
+        "- Nội dung growth: tuyệt đối KHÔNG bán hàng hay kêu gọi mua hàng ở bất kỳ dòng nào.\n"
+        if is_growth
+        else "- Nội dung promo: dòng cuối của `lines` là lời kêu gọi hành động (CTA) ngắn gọn.\n"
+    )
+    voice_rule = (
+        "- Vì `voice_lang='none'` (chỉ hiển thị chữ trên màn hình, không đọc lời), mỗi dòng tối đa 8 từ.\n"
+        if voice_lang == "none"
+        else ""
+    )
+
+    safe_word_target = max(6, int(word_budget * 0.8))
     return (
-        f"Hãy lập {count} kịch bản video ngắn 9:16 khác nhau cho {channel}.\n"
+        f"Hãy viết {count} kịch bản lời thoại/phụ đề video ngắn 9:16 khác nhau cho {channel} (chưa cần chọn shot).\n"
         f"- Thời lượng mục tiêu mỗi kịch bản: khoảng {target_duration_s:.0f} giây.\n"
-        f"- Ngôn ngữ phụ đề/lời thoại: {voice_label}.\n"
-        f"- Ngôn ngữ 4 bộ caption (Facebook, Instagram, Threads, TikTok): {lang_label}.\n"
-        f"- Mỗi kịch bản phải dùng một `formula` khác nhau (gợi ý: {formulas_str}) và chọn tập shot khác nhau "
-        "(độ trùng lặp tập shot_id Jaccard <= 70%).\n"
+        f"- Ngôn ngữ phụ đề/lời thoại: {voice_label} (ngôn ngữ caption sau này: {lang_label}).\n"
+        f"- Số dòng gợi ý trong `lines`: khoảng {suggested_lines} dòng.\n"
+        f"- NGÂN SÁCH TỪ NGHIÊM NGẶT (đếm từng token/âm tiết tách bằng dấu cách, ví dụ 'bông tai bạc 925' = 4 từ): "
+        f"tổng số từ của toàn bộ các dòng trong `lines` KHÔNG quá {word_budget} từ "
+        f"(hãy viết súc tích khoảng {safe_word_target} từ và tự đếm lại trước khi trả về; vượt quá ngân sách sẽ bị loại bỏ).\n"
+        f"- Mỗi kịch bản phải dùng một `formula` khác nhau (gợi ý: {formulas_str}) và câu hook mở đầu khác hẳn nhau.\n"
+        "- Mỗi kịch bản phải tạo đúng 3 `hook_options` (mỗi câu <= 14 từ tách bằng dấu cách, theo 3 kiểu khác nhau: "
+        "câu hỏi / khẳng định gây tò mò / nêu vấn đề hoặc kết quả trước) và chọn `chosen_hook` (0, 1 hoặc 2).\n"
+        "- `lines[0]` phải trùng với phương án hook đã chọn và KHÔNG được rỗng; các dòng sau có thể để rỗng `\"\"` cho nhịp chỉ có hình.\n"
+        + ending_rule
+        + voice_rule
         + extra_blocks
-        + "\nDANH SÁCH SHOT CÓ THẬT (CHỈ ĐƯỢC CHỌN shot_id TRONG DANH SÁCH NÀY):\n"
+        + shots_desc_block
+        + facts_section
+        + "\n\nQUY TẮC BẮT BUỘC:\n"
+        + f"1. {rule_2}\n"
+        + "2. Có PHÂN TÍCH VIDEO MẪU thì bám theo cấu trúc và nhịp điệu của nó; có thể mô phỏng cấu trúc câu hook của video mẫu nhưng không chép nguyên văn."
+    )
+
+
+def build_shot_mapping_prompt(
+    *,
+    script: ScriptDraft,
+    shots: list[dict[str, Any]],
+    products: list[dict[str, Any]],
+    caption_lang: str,
+    target_duration_s: float,
+    channel: str = DEFAULT_CHANNEL_LABEL,
+    content_kind: str = "promo",
+    voice_lang: str = "vi",
+) -> str:
+    """Step-2 prompt: maps each line of `script` to a real shot in order and writes 4 platform captions."""
+    clean_kind = str(content_kind or "promo").strip().lower()
+    is_growth = clean_kind == "growth"
+
+    shot_lines = [_shot_line(s) for s in shots] if is_growth else _grouped_shot_lines(shots, products)
+    facts_section, rule_2 = _facts_section_and_rule(products, is_growth=is_growth)
+    lang_label = "Tiếng Việt" if caption_lang == "vi" else "Tiếng Anh (English)"
+    wps = WORDS_PER_SECOND.get(voice_lang, WORDS_PER_SECOND["vi"])
+
+    numbered_lines: list[str] = []
+    for idx, raw_line in enumerate(script.lines):
+        clean_line = raw_line.strip()
+        wc = len(clean_line.split())
+        if clean_line:
+            numbered_lines.append(f"- Dòng {idx} ({wc} từ): {clean_line}")
+        else:
+            numbered_lines.append(f'- Dòng {idx} (0 từ — nhịp chỉ có hình): ""')
+
+    return (
+        f"Hãy chọn shot phù hợp cho kịch bản dưới đây của {channel} và viết 4 bộ caption.\n"
+        f"TIÊU ĐỀ KỊCH BẢN: {script.title}\n"
+        f"CÔNG THỨC DỰNG: {script.formula}\n"
+        f"- Thời lượng mục tiêu: khoảng {target_duration_s:.0f} giây.\n"
+        f"- Ngôn ngữ 4 bộ caption (Facebook, Instagram, Threads, TikTok): {lang_label}.\n"
+        f"- Phải trả đúng {len(script.lines)} shot trong `shots` theo đúng thứ tự các dòng lời bên dưới.\n"
+        f"- Thời lượng mỗi shot (`duration_s`) đủ để đọc dòng tương ứng (khoảng `số từ / {wps}` giây, tối thiểu 0.7s), tổng thời lượng khoảng {target_duration_s:.0f} giây.\n"
+        "\nCÁC DÒNG LỜI CỦA KỊCH BẢN:\n"
+        + "\n".join(numbered_lines)
+        + "\n\nDANH SÁCH SHOT CÓ THẬT (CHỈ ĐƯỢC CHỌN shot_id TRONG DANH SÁCH NÀY):\n"
         + "\n".join(shot_lines)
         + facts_section
         + "\n\nQUY TẮC BẮT BUỘC (BR-PRD-04..05, BR-CAP-01):\n"
-        "1. Chỉ dùng `shot_id` có trong danh sách trên; `start_s` và `duration_s` phải nằm trong phạm vi của shot đó (`duration_s >= 0.7`).\n"
-        + rule_2
-        + "3. Mỗi kịch bản trả về đủ 4 caption riêng biệt: `facebook` (3-5 hashtag), `instagram` (3-8 hashtag), `threads` (<=500 ký tự, tối đa 1 hashtag), `tiktok` (3-6 hashtag).\n"
-        "4. Mỗi kịch bản chỉ dùng shot của MỘT sản phẩm (được thêm shot 'Không gắn sản phẩm'), trừ khi `formula` chứa `collection` hoặc `suu-tap`.\n"
-        "5. Có PHÂN TÍCH VIDEO MẪU thì bám theo mở đầu, cấu trúc và nhịp cắt của nó; không chép nguyên lời hay caption của video mẫu."
+        + "1. Chỉ dùng `shot_id` có trong danh sách trên; `start_s` và `duration_s` phải nằm trong phạm vi của shot đó (`duration_s >= 0.7`).\n"
+        + f"2. {rule_2}\n"
+        + "3. Trả về đủ 4 caption riêng biệt: `facebook` (3-5 hashtag), `instagram` (3-8 hashtag), `threads` (<=500 ký tự, tối đa 1 hashtag), `tiktok` (3-6 hashtag).\n"
+        + "4. Kịch bản chỉ dùng shot của MỘT sản phẩm (được thêm shot 'Không gắn sản phẩm'), trừ khi `formula` chứa `collection` hoặc `suu-tap`."
     )

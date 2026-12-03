@@ -167,13 +167,15 @@ def test_best_attempt_of_the_chain_goes_to_approval(tmp_path: Path) -> None:
 
 class _HintWriter:
     def __init__(self) -> None:
-        self.prompts: list[str] = []
+        from _trend_helpers import PlanBatchWriterAdapter
+
+        self._adapter = PlanBatchWriterAdapter([])
+        self.prompts = self._adapter.prompts
 
     def generate_json(self, prompt, schema):  # type: ignore[no-untyped-def]
         if schema is FactCheckResult:
             return schema.model_validate({"unverified_claims": []})
-        self.prompts.append(prompt)
-        return schema.model_validate({"plans": []})
+        return self._adapter.generate_json(prompt, schema)
 
 
 @pytest.mark.local

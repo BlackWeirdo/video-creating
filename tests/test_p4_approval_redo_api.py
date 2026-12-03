@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from _trend_helpers import PlanBatchWriterAdapter
 from videocreator.app import create_app
 from videocreator.campaigns.conductor import run_conductor_tick
 from videocreator.campaigns.crud import create_campaign
@@ -18,7 +19,6 @@ from videocreator.pipeline.plan_schema import (
     PlannedShot,
     PlatformCaption,
     PlatformCaptions,
-    RemixPlansBatch,
     VideoPlanItem,
 )
 from videocreator.pipeline.replan import replan_video
@@ -250,21 +250,23 @@ class _IdenticalPlanWriter:
 
     def __init__(self, shot_id: int) -> None:
         self._shot_id = shot_id
-
-    def generate_json(self, prompt: str, schema: type[RemixPlansBatch]) -> RemixPlansBatch:
         cap = PlatformCaption(text="Bình giữ nhiệt", hashtags=["#giadung"])
-        return RemixPlansBatch(
-            plans=[
+        self._adapter = PlanBatchWriterAdapter(
+            [
                 VideoPlanItem(
                     formula="hook-demo",
                     title="Kịch bản trùng lặp",
                     shots=[
-                        PlannedShot(shot_id=self._shot_id, start_s=0.0, duration_s=3.0, text="Mở đầu"),
+                        PlannedShot(shot_id=self._shot_id, start_s=0.0, duration_s=1.5, text="Mở đầu"),
+                        PlannedShot(shot_id=self._shot_id, start_s=1.5, duration_s=1.5, text="Cận cảnh"),
                     ],
                     captions=PlatformCaptions(facebook=cap, instagram=cap, threads=cap, tiktok=cap),
                 )
             ]
         )
+
+    def generate_json(self, prompt: str, schema: type) -> object:
+        return self._adapter.generate_json(prompt, schema)
 
 
 class _CleanChecker:

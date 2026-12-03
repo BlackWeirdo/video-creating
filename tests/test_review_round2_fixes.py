@@ -14,7 +14,7 @@ from videocreator.config import load_settings, save_settings
 from videocreator.db import get_conn, migrate, query_one
 from videocreator.muse_gateway.dispatcher import run_muse_dispatcher_tick
 from videocreator.paths import AppPaths
-from videocreator.pipeline.plan_prompts import build_planner_prompt
+from videocreator.pipeline.plan_prompts import build_script_prompt
 from videocreator.secrets_store import SecretsStore
 from videocreator.studio.brief import build_brief
 from videocreator.studio.plan import build_fallback_captions
@@ -163,13 +163,15 @@ def test_prompts_name_the_channel_instead_of_a_fixed_industry(tmp_path: Path) ->
     assert label == "Gỗ Mộc (ngành hàng: Đồ gỗ)"
     assert channel_label(db_file, 1) == "Workspace Mặc định"
 
-    prompt = build_planner_prompt(
-        shots=[{"id": 1, "start_s": 0.0, "end_s": 3.0, "product_ids": [], "description": "", "tags": []}],
+    prompt = build_script_prompt(
+        shot_descriptions=[],
         products=[],
         count=1,
         voice_lang="vi",
         caption_lang="vi",
         target_duration_s=15,
+        word_budget=52,
+        suggested_lines=6,
         channel=label,
     )
     assert "Gỗ Mộc (ngành hàng: Đồ gỗ)" in prompt

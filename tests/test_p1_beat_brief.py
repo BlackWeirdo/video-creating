@@ -668,34 +668,30 @@ class _BrollOpeningPlanWriter(AIProvider):
     name = "broll_opening_plan_writer"
 
     def __init__(self, *, broll_shot_id: int, real_shot_id: int) -> None:
+        from _trend_helpers import PlanBatchWriterAdapter
+
         self._broll = broll_shot_id
         self._real = real_shot_id
+        cap = {"text": "Trà xanh Uji", "hashtags": ["#matcha"]}
+        self._adapter = PlanBatchWriterAdapter(
+            [
+                {
+                    "formula": "broll-hook-test",
+                    "title": "Mở đầu B-roll",
+                    "shots": [
+                        (self._broll, 0.0, 3.0, "Cảnh chuyển"),
+                        (self._real, 0.0, 3.0, "Cảnh thật"),
+                    ],
+                    "captions": {p: cap for p in ("facebook", "instagram", "threads", "tiktok")},
+                }
+            ]
+        )
 
     def is_available(self) -> tuple[bool, str | None]:
         return True, None
 
     def generate_json(self, prompt: str, schema: Type[T], *, max_tokens: int = 4096) -> T:
-        from videocreator.pipeline.plan_schema import FactCheckResult, RemixPlansBatch
-
-        if schema is FactCheckResult:
-            return schema.model_validate({"unverified_claims": []})
-        assert schema is RemixPlansBatch
-        cap = {"text": "Trà xanh Uji", "hashtags": ["#matcha"]}
-        return schema.model_validate(
-            {
-                "plans": [
-                    {
-                        "formula": "broll-hook-test",
-                        "title": "Mở đầu B-roll",
-                        "shots": [
-                            {"shot_id": self._broll, "start_s": 0.0, "duration_s": 3.0, "text": "Cảnh chuyển"},
-                            {"shot_id": self._real, "start_s": 0.0, "duration_s": 3.0, "text": "Cảnh thật"},
-                        ],
-                        "captions": {p: cap for p in ("facebook", "instagram", "threads", "tiktok")},
-                    }
-                ]
-            }
-        )
+        return self._adapter.generate_json(prompt, schema)
 
     def describe_video(
         self, video_path: Path, prompt: str, schema: Type[T], *, max_tokens: int = 4096

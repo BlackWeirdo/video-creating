@@ -11,11 +11,11 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from _trend_helpers import PlanBatchWriterAdapter
 from videocreator.app import create_app
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.pipeline.batch_studio import create_batch_run, run_batch_run
 from videocreator.pipeline.plan_request import run_plan_footage, save_plan_request_params
-from videocreator.pipeline.plan_schema import FactCheckResult
 from videocreator.pipeline.planner import create_remix_plans
 from videocreator.pipeline.qc import run_video_qc
 from videocreator.pipeline.render import render_video
@@ -30,41 +30,26 @@ class _RealSuggestionPlanWriter:
 
     def __init__(self, shot_id: int) -> None:
         self.shot_id = shot_id
-
-    def generate_json(self, prompt: str, schema: Any) -> Any:
-        if schema is FactCheckResult:
-            return schema.model_validate({"unverified_claims": []})
         cap = {
             "text": "Khám phá vòng bạc chế tác tinh xảo",
             "hashtags": ["trangsucbac", "bac925", "xuongbac"],
         }
-        return schema.model_validate(
-            {
-                "plans": [
-                    {
-                        "formula": "hook-price-reveal",
-                        "title": "Bí quyết chọn vòng bạc sáng bền",
-                        "shots": [
-                            {
-                                "shot_id": self.shot_id,
-                                "start_s": 0.0,
-                                "duration_s": 2.4,
-                                "text": "Vì sao vòng bạc chuẩn S925 luôn giữ độ sáng?",
-                            },
-                            {
-                                "shot_id": self.shot_id,
-                                "start_s": 2.4,
-                                "duration_s": 2.4,
-                                "text": "Xem chi tiết bề mặt đánh bóng thủ công ngay",
-                            },
-                        ],
-                        "captions": {
-                            p: cap for p in ("facebook", "instagram", "threads", "tiktok")
-                        },
-                    }
-                ]
-            }
+        self._adapter = PlanBatchWriterAdapter(
+            [
+                {
+                    "formula": "hook-price-reveal",
+                    "title": "Bí quyết chọn vòng bạc sáng bền",
+                    "shots": [
+                        (self.shot_id, 0.0, 2.4, "Vòng bạc S925 giữ sáng?"),
+                        (self.shot_id, 2.4, 2.4, "Xem đánh bóng thủ công"),
+                    ],
+                    "captions": {p: cap for p in ("facebook", "instagram", "threads", "tiktok")},
+                }
+            ]
         )
+
+    def generate_json(self, prompt: str, schema: Any) -> Any:
+        return self._adapter.generate_json(prompt, schema)
 
 
 @pytest.mark.local

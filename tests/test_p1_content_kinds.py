@@ -9,6 +9,7 @@ from typing import Type, TypeVar
 import pytest
 from pydantic import BaseModel
 
+from _trend_helpers import PlanBatchWriterAdapter
 from videocreator.ai.base import AIProvider
 from videocreator.app import create_app
 from videocreator.db import get_conn, query_all, query_one
@@ -19,13 +20,14 @@ from videocreator.pipeline.asset_resolver import (
     request_assets,
 )
 from videocreator.pipeline.ffmpeg import run_ffmpeg
-from videocreator.pipeline.plan_prompts import build_planner_prompt
+from videocreator.pipeline.plan_prompts import build_script_prompt
 from videocreator.pipeline.plan_schema import (
     FactCheckResult,
     PlannedShot,
     PlatformCaption,
     PlatformCaptions,
-    RemixPlansBatch,
+    ScriptBatch,
+    ShotMapping,
     VideoPlanItem,
 )
 from videocreator.pipeline.planner import create_remix_plans
@@ -118,6 +120,35 @@ class RecordingSuggestAndPlanWriter(AIProvider):
         self.prompts: list[str] = []
         self._shot_id = shot_id
         self._angle = angle
+        caps = PlatformCaptions(
+            facebook=PlatformCaption(text="Mẹo pha trà ngon", hashtags=["tra", "meovat", "tea"]),
+            instagram=PlatformCaption(text="Mẹo pha trà ngon", hashtags=["tra", "meovat", "tea"]),
+            threads=PlatformCaption(text="Mẹo pha trà ngon mỗi sáng", hashtags=["tra"]),
+            tiktok=PlatformCaption(text="Mẹo pha trà ngon", hashtags=["tra", "meovat", "tea"]),
+        )
+        self._plan_adapter = PlanBatchWriterAdapter(
+            [
+                VideoPlanItem(
+                    formula="hook-first",
+                    title="Bí quyết pha trà không đắng",
+                    shots=[
+                        PlannedShot(
+                            shot_id=self._shot_id,
+                            start_s=0.0,
+                            duration_s=2.0,
+                            text="Nhiệt độ nước 85 độ giúp giữ trọn hương cốm non",
+                        ),
+                        PlannedShot(
+                            shot_id=self._shot_id,
+                            start_s=2.0,
+                            duration_s=2.5,
+                            text="Ủ đúng chuẩn trà không chát",
+                        ),
+                    ],
+                    captions=caps,
+                )
+            ]
+        )
 
     def is_available(self) -> tuple[bool, str | None]:
         return True, None
@@ -143,31 +174,8 @@ class RecordingSuggestAndPlanWriter(AIProvider):
                 ]
             )
             return schema.model_validate(out_sug.model_dump())
-        if schema is RemixPlansBatch:
-            caps = PlatformCaptions(
-                facebook=PlatformCaption(text="Mẹo pha trà ngon", hashtags=["tra", "meovat", "tea"]),
-                instagram=PlatformCaption(text="Mẹo pha trà ngon", hashtags=["tra", "meovat", "tea"]),
-                threads=PlatformCaption(text="Mẹo pha trà ngon mỗi sáng", hashtags=["tra"]),
-                tiktok=PlatformCaption(text="Mẹo pha trà ngon", hashtags=["tra", "meovat", "tea"]),
-            )
-            out_plan = RemixPlansBatch(
-                plans=[
-                    VideoPlanItem(
-                        formula="hook-first",
-                        title="Bí quyết pha trà không đắng",
-                        shots=[
-                            PlannedShot(
-                                shot_id=self._shot_id,
-                                start_s=0.0,
-                                duration_s=3.5,
-                                text="Nhiệt độ nước 85 độ giúp giữ trọn hương cốm non",
-                            )
-                        ],
-                        captions=caps,
-                    )
-                ]
-            )
-            return schema.model_validate(out_plan.model_dump())
+        if schema in (ScriptBatch, ShotMapping):
+            return self._plan_adapter.generate_json(prompt, schema)
         if schema is BeatPromptBatch:
             out_beats = BeatPromptBatch(
                 prompts=[
@@ -291,22 +299,15 @@ def test_growth_and_promo_prompts_and_planner_offer_product_linking(tmp_path: Pa
     assert "<untrusted_offer>" not in growth_sug_prompt
     assert "Trà Shan Tuyết Hà Giang 200g" not in growth_sug_prompt
 
-    direct_growth_plan_prompt = build_planner_prompt(
-        shots=[
-            {
-                "id": shot_id,
-                "start_s": 0.0,
-                "end_s": 4.5,
-                "product_ids": [offer["product_id"]],
-                "description": "Cảnh rót trà",
-                "tags": [],
-            }
-        ],
+    direct_growth_plan_prompt = build_script_prompt(
+        shot_descriptions=["Cảnh rót trà"],
         products=[offer["product"]],
         count=1,
         voice_lang="none",
         caption_lang="vi",
         target_duration_s=12.0,
+        word_budget=22,
+        suggested_lines=5,
         content_kind="growth",
     )
     assert "NGUỒN SỰ THẬT SẢN PHẨM" not in direct_growth_plan_prompt
