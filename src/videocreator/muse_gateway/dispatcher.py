@@ -39,6 +39,17 @@ from videocreator.timeutil import UTC_ISO_FORMAT, parse_iso_utc, utc_now, utc_no
 
 logger = logging.getLogger("videocreator.muse_gateway.dispatcher")
 
+_NO_MEDIA_PREFIX = "Muse returned no media:"
+_REGION_BLOCK_MARKERS: tuple[str, ...] = (
+    "quốc gia/khu vực",
+    "quốc gia hoặc khu vực",
+    "quốc gia của bạn",
+    "country/region",
+    "country or region",
+    "your country",
+    "your region",
+)
+
 DownstreamHook = Callable[[AppPaths, dict[str, Any]], None]
 _DOWNSTREAM_HOOKS: list[DownstreamHook] = []
 _DISPATCH_LOCKS: dict[Path, threading.Lock] = {}
@@ -89,17 +100,124 @@ def _fetch_local_pool_state(base_url: str) -> dict[str, Any] | None:
     return None
 
 
+def is_video_region_block(error_text: str) -> bool:
+    """Returns True when a Muse no-media reply states video generation is unavailable in the account's region."""
+    stripped = (error_text or "").strip()
+    if not stripped.startswith(_NO_MEDIA_PREFIX):
+        return False
+    lower = stripped.lower()
+    return any(marker in lower for marker in _REGION_BLOCK_MARKERS)
+
+
+def _disable_region_blocked_account(
+    paths: AppPaths, *, task_id: int, account_id: str
+) -> None:
+    from videocreator.db import get_conn, record_audit
+    from videocreator.muse_gateway.admin import get_muse_pool, patch_muse_account
+    from videocreator.tg.sender import send_text
+
+    try:
+        pool = get_muse_pool(paths)
+        accounts = pool.get("accounts") if isinstance(pool, dict) else []
+        acc = next(
+            (
+                a
+                for a in (accounts or [])
+                if isinstance(a, dict) and str(a.get("id") or "") == account_id
+            ),
+            None,
+        )
+        if acc is None or not bool(acc.get("enabled")):
+            return
+        patch_muse_account(paths, account_id, enabled=False)
+    except (MuseGatewayError, LookupError, PermissionError) as exc:
+        logger.warning(
+            "Failed to disable region-blocked Muse account %s for task #%d: %s",
+            account_id,
+            task_id,
+            exc,
+        )
+        return
+
+    try:
+        with get_conn(paths.db_file) as conn:
+            record_audit(
+                conn,
+                actor="muse_dispatcher",
+                action="muse.account_video_blocked",
+                object_type="muse_task",
+                object_id=task_id,
+                detail=f"account={account_id}",
+            )
+    except Exception as exc:
+        logger.warning(
+            "Failed to record audit for region-blocked Muse account %s (task #%d): %s",
+            account_id,
+            task_id,
+            exc,
+        )
+
+    display_name = str(acc.get("name") or "").strip() or account_id
+    alert_text = (
+        f"⚠️ Muse: tài khoản «{display_name}» không còn được tạo video ở quốc gia/khu vực hiện tại. "
+        "App đã tạm tắt tài khoản này và chuyển cảnh sang tài khoản khác. "
+        "Khi Muse mở lại, hãy bật lại ở Cài đặt → Muse Gateway → Tài khoản."
+    )
+    try:
+        send_text(paths, alert_text, topic="alerts")
+    except Exception as exc:
+        logger.warning(
+            "Failed to send Telegram alert for region-blocked Muse account %s (task #%d): %s",
+            account_id,
+            task_id,
+            exc,
+        )
+
+
 def handle_remote_task_failure(
     paths: AppPaths,
     task_row: dict[str, Any],
     error_msg: str,
     *,
     cooldown_s: int = 1800,
+    account_id: str | None = None,
 ) -> dict[str, Any]:
-    """Applies retry-with-new-idempotency-key on transient/restart errors, or parks on quota."""
+    """Applies region-block failover, retry-with-new-idempotency-key on transient/restart errors, or parks on quota."""
     cfg = load_settings(paths.config_file).muse_gateway
     tid = int(task_row["id"])
     attempt = int(task_row.get("attempt") or 0)
+
+    if str(task_row.get("kind") or "") == "video" and is_video_region_block(error_msg):
+        clean_acc = (account_id or "").strip()
+        if clean_acc and cfg.mode == "local_sidecar":
+            _disable_region_blocked_account(paths, task_id=tid, account_id=clean_acc)
+        if (attempt + 1) < int(cfg.max_attempts):
+            res = update_muse_task(
+                paths.db_file,
+                tid,
+                status="pending",
+                attempt=attempt + 1,
+                gateway_task_id=None,
+                idempotency_key=None,
+                thread_url=None,
+                account_id=None,
+                error=(
+                    "Tài khoản Muse bị chặn tạo video ở khu vực này; "
+                    f"thử lại bằng tài khoản khác (lần {attempt + 1})."
+                ),
+            )
+            assert res is not None
+            return res
+        res = update_muse_task(
+            paths.db_file,
+            tid,
+            status="failed",
+            error=error_msg[:500],
+            finished_at=utc_now_iso(),
+        )
+        assert res is not None
+        return res
+
     lower = (error_msg or "").lower()
 
     if any(k in lower for k in ("quota", "rate limit", "429", "cooldown", "limit reached")):
@@ -234,6 +352,7 @@ def run_muse_dispatcher_tick(
 
         # 1. Batch poll currently submitted tasks
         completed_now = 0
+        pool_changed_in_tick = False
         submitted_rows = list_tasks_by_status(paths.db_file, "submitted")
         if submitted_rows:
             remote_list = client.list_tasks(limit=100)
@@ -280,13 +399,21 @@ def run_muse_dispatcher_tick(
                         run_downstream_hooks_for_task(paths, failed)
                 elif rem_status in ("failed", "cancelled"):
                     err_txt = str(rem.get("error") or f"Gateway marked task {rem_status}")
+                    rem_acc = str(rem.get("account_id") or "").strip() or None
                     updated = handle_remote_task_failure(
                         paths,
                         row,
                         err_txt,
                         cooldown_s=int(cap_info["earliest_cooldown_s"]),
+                        account_id=rem_acc,
                     )
+                    if str(row.get("kind") or "") == "video" and is_video_region_block(err_txt):
+                        pool_changed_in_tick = True
                     run_downstream_hooks_for_task(paths, updated)
+
+        if pool_changed_in_tick and cfg.mode == "local_sidecar":
+            pool_state = _fetch_local_pool_state(client.base_url)
+            cap_info = compute_gateway_capacity(pool_state, cfg, discover_info=disc_info)
 
         # 2. Submit pending tasks up to available capacity slots
         still_submitted = len(list_tasks_by_status(paths.db_file, "submitted"))
@@ -382,6 +509,7 @@ def run_muse_dispatcher_tick(
 
 __all__ = [
     "handle_remote_task_failure",
+    "is_video_region_block",
     "register_muse_downstream_hook",
     "run_downstream_hooks_for_task",
     "run_muse_dispatcher_tick",

@@ -15,7 +15,10 @@ from videocreator.app import create_app
 from videocreator.config import load_settings, save_settings
 from videocreator.db import get_conn, migrate, query_all, query_one
 from videocreator.muse_gateway.client import MuseGatewayClient
-from videocreator.muse_gateway.dispatcher import run_muse_dispatcher_tick
+from videocreator.muse_gateway.dispatcher import (
+    is_video_region_block,
+    run_muse_dispatcher_tick,
+)
 from videocreator.muse_gateway.errors import MuseGatewayError, MuseNotFound
 from videocreator.muse_gateway.store import (
     claim_muse_task_for_import,
@@ -447,3 +450,217 @@ def test_app_lifespan_recovers_importing_muse_task_on_startup(tmp_path: Path) ->
     recovered = get_muse_task(paths.db_file, tid)
     assert recovered is not None
     assert recovered["status"] == "submitted"
+
+
+def test_is_video_region_block_distinguishes_region_from_content_and_quota() -> None:
+    err_41 = (
+        "Muse returned no media: Mình chưa tạo được video này — tính năng tạo video "
+        "hiện không khả dụng cho tài khoản của bạn ở quốc gia/khu vực này, "
+        "và thử lại cũng sẽ không được."
+    )
+    err_40 = (
+        "Muse returned no media: ... But I can't make a photorealistic video of a "
+        "real person, or preserve an exact real face from a reference photo."
+    )
+    assert is_video_region_block(err_41) is True
+    assert is_video_region_block(err_40) is False
+    assert is_video_region_block("Muse returned no media: rate limit / quota reached") is False
+    assert (
+        is_video_region_block(
+            "Muse returned no media: Video generation is not available in your country or region."
+        )
+        is True
+    )
+    assert is_video_region_block("Gateway restarted while this task was running.") is False
+
+
+def test_region_blocked_account_disabled_and_video_retried_on_next_account(
+    tmp_path: Path,
+) -> None:
+    with FakeMuseGatewayServer(tmp_path) as gw:
+        gw.state.region_blocked_accounts = {"acc-1"}
+        paths = _init_paths_for_fake(tmp_path, gw.base_url)
+
+        task = create_muse_task(
+            paths.db_file,
+            workspace_id=1,
+            kind="video",
+            prompt="Cảnh đóng gói bạc FAIL_REGION",
+        )
+        tid = int(task["id"])
+
+        # Tick 1: submit attempt 0 -> acc-1
+        tick1 = run_muse_dispatcher_tick(paths)
+        assert tick1["submitted_now"] == 1
+        sub1 = get_muse_task(paths.db_file, tid)
+        assert sub1 is not None and sub1["status"] == "submitted"
+        assert gw.state.tasks[str(sub1["gateway_task_id"])]["account_id"] == "acc-1"
+
+        # Tick 2: acc-1 fails with region block -> disabled, audited, and resubmitted to acc-2 in same tick
+        tick2 = run_muse_dispatcher_tick(paths)
+        assert tick2["submitted_now"] == 1
+        after_fail = get_muse_task(paths.db_file, tid)
+        assert after_fail is not None
+        assert int(after_fail["attempt"]) == 1
+        assert after_fail["status"] == "submitted"
+        acc1 = next(a for a in gw.state.accounts if a["id"] == "acc-1")
+        acc2 = next(a for a in gw.state.accounts if a["id"] == "acc-2")
+        assert acc1["enabled"] is False
+        assert acc2["enabled"] is True
+        audits = query_all(
+            paths.db_file,
+            "SELECT actor, action, object_type, object_id, detail FROM audit_log WHERE action = 'muse.account_video_blocked'",
+        )
+        assert len(audits) == 1
+        assert audits[0]["actor"] == "muse_dispatcher"
+        assert audits[0]["object_type"] == "muse_task"
+        assert int(audits[0]["object_id"]) == tid
+        assert "acc-1" in str(audits[0]["detail"])
+        second_gw_id = str(after_fail["gateway_task_id"])
+        assert gw.state.tasks[second_gw_id]["account_id"] == "acc-2"
+
+        # Tick 3: acc-2 succeeds and imports real video shot
+        tick3 = run_muse_dispatcher_tick(paths)
+        assert tick3["completed_now"] == 1
+        done = get_muse_task(paths.db_file, tid)
+        assert done is not None
+        assert done["status"] == "succeeded"
+        assert done["shot_id"] is not None
+        assert done["account_id"] == "acc-2"
+
+        assert len(gw.state.submitted_payloads) == 2
+        keys = [str(p["idempotency_key"]) for p in gw.state.submitted_payloads]
+        assert len(set(keys)) == 2
+
+
+def test_two_region_blocked_tasks_on_same_account_patch_and_audit_only_once(
+    tmp_path: Path,
+) -> None:
+    with FakeMuseGatewayServer(tmp_path) as gw:
+        gw.state.region_blocked_accounts = {"acc-1"}
+        paths = _init_paths_for_fake(tmp_path, gw.base_url)
+
+        t1 = create_muse_task(
+            paths.db_file, workspace_id=1, kind="video", prompt="Cảnh 1 FAIL_REGION"
+        )
+        t2 = create_muse_task(
+            paths.db_file, workspace_id=1, kind="video", prompt="Cảnh 2 FAIL_REGION"
+        )
+        tid1, tid2 = int(t1["id"]), int(t2["id"])
+
+        # Tick 1: both submitted on acc-1
+        tick1 = run_muse_dispatcher_tick(paths)
+        assert tick1["submitted_now"] == 2
+
+        # Tick 2: both fail in the same tick on acc-1
+        run_muse_dispatcher_tick(paths)
+        r1 = get_muse_task(paths.db_file, tid1)
+        r2 = get_muse_task(paths.db_file, tid2)
+        assert r1 is not None and int(r1["attempt"]) == 1
+        assert r2 is not None and int(r2["attempt"]) == 1
+        assert gw.state.pool_patch_calls == 1
+        audits = query_all(
+            paths.db_file,
+            "SELECT * FROM audit_log WHERE action = 'muse.account_video_blocked'",
+        )
+        assert len(audits) == 1
+
+
+def test_content_refusal_does_not_disable_account_or_retry(tmp_path: Path) -> None:
+    with FakeMuseGatewayServer(tmp_path) as gw:
+        paths = _init_paths_for_fake(tmp_path, gw.base_url)
+
+        task = create_muse_task(
+            paths.db_file,
+            workspace_id=1,
+            kind="video",
+            prompt="Người dẫn nói về sản phẩm FAIL_REFUSE_PERSON",
+        )
+        tid = int(task["id"])
+
+        run_muse_dispatcher_tick(paths)
+        run_muse_dispatcher_tick(paths)
+
+        row = get_muse_task(paths.db_file, tid)
+        assert row is not None
+        assert row["status"] == "failed"
+        assert int(row["attempt"]) == 0
+        acc1 = next(a for a in gw.state.accounts if a["id"] == "acc-1")
+        assert acc1["enabled"] is True
+        assert gw.state.pool_patch_calls == 0
+        assert (
+            query_all(
+                paths.db_file,
+                "SELECT * FROM audit_log WHERE action = 'muse.account_video_blocked'",
+            )
+            == []
+        )
+
+
+def test_region_block_exhausts_max_attempts_and_disables_all_blocked_accounts(
+    tmp_path: Path,
+) -> None:
+    with FakeMuseGatewayServer(tmp_path) as gw:
+        gw.state.region_blocked_accounts = {"acc-1", "acc-2"}
+        paths = _init_paths_for_fake(tmp_path, gw.base_url, max_attempts=2)
+
+        task = create_muse_task(
+            paths.db_file,
+            workspace_id=1,
+            kind="video",
+            prompt="Cảnh thử hết tài khoản FAIL_REGION",
+        )
+        tid = int(task["id"])
+
+        run_muse_dispatcher_tick(paths)  # submit attempt 0 -> acc-1
+        run_muse_dispatcher_tick(paths)  # acc-1 fails & disabled -> submit attempt 1 -> acc-2
+        run_muse_dispatcher_tick(paths)  # acc-2 fails & disabled -> attempts exhausted -> failed
+
+        row = get_muse_task(paths.db_file, tid)
+        assert row is not None
+        assert row["status"] == "failed"
+        assert int(row["attempt"]) == 1
+        assert "quốc gia/khu vực" in str(row["error"])
+        assert all(a["enabled"] is False for a in gw.state.accounts)
+
+
+def test_remote_mode_retries_without_disabling_account(tmp_path: Path) -> None:
+    with FakeMuseGatewayServer(tmp_path) as gw:
+        gw.state.region_blocked_accounts = {"acc-1"}
+        paths = _init_paths_for_fake(tmp_path, gw.base_url, max_attempts=2)
+        cfg = load_settings(paths.config_file)
+        cfg.muse_gateway.mode = "remote"
+        cfg.muse_gateway.remote_hardened_confirmed = True
+        save_settings(paths.config_file, cfg)
+
+        task = create_muse_task(
+            paths.db_file,
+            workspace_id=1,
+            kind="video",
+            prompt="Cảnh remote FAIL_REGION",
+        )
+        tid = int(task["id"])
+
+        run_muse_dispatcher_tick(paths)  # submit attempt 0 -> acc-1
+        run_muse_dispatcher_tick(paths)  # fail -> retry attempt 1 without PATCH /api/pool
+
+        mid = get_muse_task(paths.db_file, tid)
+        assert mid is not None
+        assert int(mid["attempt"]) == 1
+        assert gw.state.pool_patch_calls == 0
+        acc1 = next(a for a in gw.state.accounts if a["id"] == "acc-1")
+        assert acc1["enabled"] is True
+
+        run_muse_dispatcher_tick(paths)  # fail again -> attempts exhausted -> failed
+        end = get_muse_task(paths.db_file, tid)
+        assert end is not None
+        assert end["status"] == "failed"
+        assert gw.state.pool_patch_calls == 0
+        assert acc1["enabled"] is True
+        assert (
+            query_all(
+                paths.db_file,
+                "SELECT * FROM audit_log WHERE action = 'muse.account_video_blocked'",
+            )
+            == []
+        )

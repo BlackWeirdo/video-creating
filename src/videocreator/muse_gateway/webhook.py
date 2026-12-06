@@ -73,7 +73,8 @@ def process_muse_webhook_event(
             return {"handled": True, "status": failed["status"], "task_id": failed["id"]}
 
     err_msg = str(remote_task.get("error") or event or "Muse task failed")
-    failed = handle_remote_task_failure(paths, local_task, err_msg)
+    rem_acc = str(remote_task.get("account_id") or "").strip() or None
+    failed = handle_remote_task_failure(paths, local_task, err_msg, account_id=rem_acc)
     run_downstream_hooks_for_task(paths, failed)
     return {"handled": True, "status": failed["status"], "task_id": failed["id"]}
 

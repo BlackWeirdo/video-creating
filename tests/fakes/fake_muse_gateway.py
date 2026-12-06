@@ -151,6 +151,8 @@ class FakeMuseGatewayState:
     backup_restores: list[dict[str, Any]] = field(default_factory=list)
     max_running_observed: int = 0
     task_seq: int = 0
+    region_blocked_accounts: set[str] = field(default_factory=set)
+    pool_patch_calls: int = 0
 
 
 def build_fake_muse_app(state: FakeMuseGatewayState) -> FastAPI:
@@ -179,6 +181,24 @@ def build_fake_muse_app(state: FakeMuseGatewayState) -> FastAPI:
         if "FAIL_QUOTA" in prompt:
             t["status"] = "failed"
             t["error"] = "Muse returned no media: rate limit / quota reached"
+            return t
+        if (
+            "FAIL_REGION" in prompt
+            and str(t.get("account_id") or "") in state.region_blocked_accounts
+        ):
+            t["status"] = "failed"
+            t["error"] = (
+                "Muse returned no media: Mình chưa tạo được video này — tính năng tạo video "
+                "hiện không khả dụng cho tài khoản của bạn ở quốc gia/khu vực này, "
+                "và thử lại cũng sẽ không được."
+            )
+            return t
+        if "FAIL_REFUSE_PERSON" in prompt:
+            t["status"] = "failed"
+            t["error"] = (
+                "Muse returned no media: ... But I can't make a photorealistic video of a "
+                "real person, or preserve an exact real face from a reference photo."
+            )
             return t
 
         t["status"] = "succeeded"
@@ -277,6 +297,7 @@ def build_fake_muse_app(state: FakeMuseGatewayState) -> FastAPI:
     @app.patch("/api/pool")
     async def api_pool_patch(req: Request) -> JSONResponse:
         body = await req.json()
+        state.pool_patch_calls += 1
         if body.get("strategy"):
             state.pool_strategy = str(body["strategy"])
         aid = body.get("accountId")
@@ -500,6 +521,10 @@ def build_fake_muse_app(state: FakeMuseGatewayState) -> FastAPI:
         )
         state.task_seq += 1
         tid = f"gw-task-{state.task_seq}"
+        first_enabled = next(
+            (str(a["id"]) for a in state.accounts if a.get("enabled", True) and a.get("id")),
+            "acc-1",
+        )
         t_obj = {
             "id": tid,
             "status": "running",
@@ -509,7 +534,7 @@ def build_fake_muse_app(state: FakeMuseGatewayState) -> FastAPI:
             "count": body.get("count"),
             "partial": False,
             "thread_url": body.get("thread") or f"https://muse.ai/t/thread-{state.task_seq}",
-            "account_id": body.get("account") or "acc-1",
+            "account_id": body.get("account") or first_enabled,
             "webhook_url": body.get("webhook_url"),
             "webhook_secret": body.get("webhook_secret"),
             "_polls": 0,
