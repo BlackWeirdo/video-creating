@@ -22,7 +22,7 @@ from videocreator.muse_gateway.dispatcher import (
 )
 from videocreator.muse_gateway.errors import MuseGatewayError
 from videocreator.muse_gateway.refs import validate_muse_refs_policy
-from videocreator.muse_gateway.store import create_muse_task
+from videocreator.muse_gateway.store import create_muse_task, get_muse_task
 from videocreator.paths import AppPaths
 from videocreator.pipeline.assembly import ensure_full_ai_canvas_shot, render_text_card_shot
 from videocreator.pipeline.fidelity import check_product_fidelity
@@ -1157,6 +1157,57 @@ def on_muse_task_finished(
 register_muse_downstream_hook(on_muse_task_finished)
 
 
+def list_stale_asset_request_task_ids(db_file: Path) -> list[int]:
+    """Returns terminal `asset_resolver` Muse task IDs still referenced by `generating` asset requests."""
+    rows = query_all(
+        db_file,
+        """
+        SELECT DISTINCT mt.id
+        FROM asset_requests ar
+        JOIN muse_tasks mt ON mt.id = ar.muse_task_id
+        WHERE ar.status = 'generating'
+          AND mt.purpose = ?
+          AND mt.status IN ('succeeded', 'failed', 'cancelled')
+        ORDER BY mt.id ASC
+        """,
+        (ASSET_RESOLVER_PURPOSE,),
+    )
+    return [int(r["id"]) for r in rows]
+
+
+def reconcile_stale_asset_requests(paths: AppPaths, task_ids: list[int]) -> int:
+    """Re-runs `on_muse_task_finished` for stale terminal tasks that still have `generating` requests."""
+    processed = 0
+    for raw_tid in task_ids:
+        tid = int(raw_tid)
+        task_row = get_muse_task(paths.db_file, tid)
+        if task_row is None:
+            continue
+        still_generating = query_one(
+            paths.db_file,
+            """
+            SELECT 1 AS c
+            FROM asset_requests
+            WHERE muse_task_id = ? AND status = 'generating'
+            LIMIT 1
+            """,
+            (tid,),
+        )
+        if still_generating is None:
+            continue
+        try:
+            on_muse_task_finished(paths, task_row)
+            processed += 1
+        except Exception as exc:
+            logger.error(
+                "Failed to reconcile stale asset request for Muse task #%d: %s",
+                tid,
+                exc,
+                exc_info=True,
+            )
+    return processed
+
+
 def list_suggestion_asset_requests(db_file: Path, suggestion_id: int) -> list[dict[str, Any]]:
     """Lists `asset_requests` for `suggestion_id` enriched with each shot's `media_url`."""
     rows = query_all(
@@ -1244,9 +1295,11 @@ __all__ = [
     "RESOLVE_ASSETS_JOB_KIND",
     "build_beat_prompts",
     "is_muse_gateway_online",
+    "list_stale_asset_request_task_ids",
     "list_suggestion_asset_requests",
     "on_muse_task_finished",
     "plan_missing_beats",
+    "reconcile_stale_asset_requests",
     "request_assets",
     "run_resolve_assets_job",
     "save_pending_plan_options",

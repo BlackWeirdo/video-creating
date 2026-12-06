@@ -259,6 +259,20 @@ def wake_expired_muse_quota_tasks(db_file: Path, now_iso: str) -> int:
         return int(cur.rowcount or 0)
 
 
+def recover_interrupted_muse_imports(db_file: Path) -> int:
+    """Resets tasks left in `importing` after an unclean shutdown back to `submitted` for re-import."""
+    with get_write_conn(db_file) as conn:
+        cur = conn.execute(
+            """
+            UPDATE muse_tasks
+            SET status = 'submitted',
+                updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+            WHERE status = 'importing'
+            """
+        )
+        return int(cur.rowcount or 0)
+
+
 def count_active_muse_tasks(
     db_file: Path, *, workspace_id: int | None = None
 ) -> dict[str, int]:
@@ -293,6 +307,7 @@ __all__ = [
     "get_muse_task_by_gateway_id",
     "list_muse_tasks",
     "list_tasks_by_status",
+    "recover_interrupted_muse_imports",
     "select_fair_pending_tasks",
     "update_muse_task",
     "update_muse_task_if_status",

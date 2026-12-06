@@ -25,7 +25,12 @@ from videocreator.job_handlers import register_job_handlers
 from videocreator.job_store import recover_interrupted_jobs
 from videocreator.jobs import JobRegistry, JobWorker, default_registry
 from videocreator.logging_setup import setup_logging
+from videocreator.muse_gateway.store import recover_interrupted_muse_imports
 from videocreator.paths import AppPaths, get_paths
+from videocreator.pipeline.asset_resolver import (
+    list_stale_asset_request_task_ids,
+    reconcile_stale_asset_requests,
+)
 from videocreator.scheduler import AppScheduler
 from videocreator.secrets_store import SecretsStore
 from videocreator.studio.session import recover_stuck_studio_sessions
@@ -63,6 +68,12 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         recover_interrupted_jobs(paths.db_file)
         recover_stuck_studio_sessions(paths.db_file)
+        recovered_muse_imports = recover_interrupted_muse_imports(paths.db_file)
+        if recovered_muse_imports:
+            logger.warning(
+                "Recovered %d interrupted Muse import task(s) back to submitted",
+                recovered_muse_imports,
+            )
         current_settings = load_settings(paths.config_file)
         logger.info(
             "Starting Video Creator v%s (role=%s, data_dir=%s)",
@@ -73,9 +84,11 @@ def create_app(
         tg_task = None
         sidecar_task = None
         trend_catchup_task = None
+        reconcile_task = None
         if current_settings.role == "server" and start_worker:
             import asyncio
 
+            stale_ids = list_stale_asset_request_task_ids(paths.db_file)
             if (
                 current_settings.muse_gateway.enabled
                 and current_settings.muse_gateway.mode == "local_sidecar"
@@ -94,6 +107,20 @@ def create_app(
 
             worker.start()
             scheduler.start()
+            if stale_ids:
+                async def _reconcile_stale_assets_bg() -> None:
+                    done = await asyncio.to_thread(
+                        reconcile_stale_asset_requests, paths, stale_ids
+                    )
+                    logger.info(
+                        "Reconciled %d stale Muse asset request task(s) on startup",
+                        done,
+                    )
+
+                reconcile_task = asyncio.create_task(
+                    _reconcile_stale_assets_bg(),
+                    name="muse-asset-reconcile",
+                )
             trend_catchup_task = asyncio.create_task(
                 scheduler.run_startup_trend_catchup(), name="trend-startup-catchup"
             )
@@ -101,6 +128,12 @@ def create_app(
         try:
             yield
         finally:
+            if reconcile_task is not None and not reconcile_task.done():
+                reconcile_task.cancel()
+                try:
+                    await reconcile_task
+                except BaseException:
+                    pass
             if trend_catchup_task is not None and not trend_catchup_task.done():
                 trend_catchup_task.cancel()
                 try:
