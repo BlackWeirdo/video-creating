@@ -20,6 +20,7 @@ from videocreator.muse_gateway.client import MuseGatewayClient
 from videocreator.muse_gateway.errors import (
     MuseGatewayError,
     MuseInputError,
+    MuseNotFound,
     MuseQuotaWait,
 )
 from videocreator.muse_gateway.media_import import import_completed_muse_task
@@ -244,7 +245,7 @@ def run_muse_dispatcher_tick(
                 if rem is None and gw_id:
                     try:
                         rem = client.get_task(gw_id)
-                    except MuseInputError:
+                    except (MuseNotFound, MuseInputError):
                         updated = handle_remote_task_failure(paths, row, "Gateway restarted or task evicted (404)")
                         run_downstream_hooks_for_task(paths, updated)
                         continue

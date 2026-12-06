@@ -22,6 +22,10 @@ class MuseInputError(MuseGatewayError):
     """Raised on HTTP 400 invalid task/media request from Muse Gateway."""
 
 
+class MuseNotFound(MuseGatewayError):
+    """Raised on HTTP 404 when a task or resource no longer exists on Muse Gateway."""
+
+
 class MuseQuotaWait(MuseGatewayError):
     """Raised when all Muse accounts are in cooldown or daily safety cap is reached."""
 
@@ -34,6 +38,7 @@ __all__ = [
     "MuseAuthError",
     "MuseGatewayError",
     "MuseInputError",
+    "MuseNotFound",
     "MuseQuotaWait",
     "MuseUnavailable",
     "MuseUnsafeGatewayError",

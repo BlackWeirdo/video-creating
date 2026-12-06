@@ -15,6 +15,7 @@ from videocreator.muse_gateway.errors import (
     MuseAuthError,
     MuseGatewayError,
     MuseInputError,
+    MuseNotFound,
     MuseQuotaWait,
     MuseUnavailable,
     MuseUnsafeGatewayError,
@@ -139,6 +140,10 @@ class MuseGatewayClient:
             )
         if resp.status_code == 400:
             raise MuseInputError(_extract_error_message(resp))
+        if resp.status_code == 404:
+            raise MuseNotFound(
+                f"Muse Gateway không tìm thấy (404): {_extract_error_message(resp)}"
+            )
         if resp.status_code >= 500:
             raise MuseUnavailable(
                 f"Muse Gateway lỗi máy chủ ({resp.status_code}): {_extract_error_message(resp)}"
