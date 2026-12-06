@@ -124,6 +124,7 @@ sub_id_param = "sub_id"       # thay bằng tên tham số thật của network
 | Ngày giờ | Bước | Mô tả (kết quả thực tế ↔ mong đợi) | Ảnh/log |
 |---|---|---|---|
 | 2026-12-01 06:37 | Toàn bộ P2 (§0–§7) | Chưa kiểm được (tạm hoãn theo yêu cầu người dùng chuyển sang Nhóm C–D): phụ thuộc tài khoản MXH (`accounts=0`), Cloudflare R2 (`r2.bucket=""`), bot Telegram (`TELEGRAM_BOT_TOKEN` chưa đặt) và link affiliate thật (`offer_id=3` mới tạo từ Offer Scout vẫn chưa có bài đăng thật). | — |
+| 2026-12-03 16:28 | Hiện trạng điều kiện P2 (§0) | R2 đã cấu hình (`bucket="video-creating"`), còn lại vẫn chưa kiểm được: thiếu `TELEGRAM_BOT_TOKEN`, thiếu tài khoản Facebook/Threads & TikTok/IG/YT cho các kênh đăng bài (mới có 1 Threads ở kênh #4 chưa nối lại), và Offer #3 (`https://s.shopee.vn/aff_bongtai925?sub_id={sub_id}`) vẫn là dữ liệu mẫu từ Offer Scout chưa thay bằng link affiliate thật. | `/offers`, `/network`, `config.toml` |
 
 ## 9. Kết luận
 
