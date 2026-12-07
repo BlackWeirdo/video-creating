@@ -169,7 +169,7 @@ def test_build_capture_command(tmp_path: Path) -> None:
 
     cmd_rise = build_capture_command(site, out_dir, preset="rise", mood="day", duration_s=8)
     assert cmd_rise[0] == find_python_runtime()
-    assert "-I" in cmd_rise
+    assert cmd_rise[1:4] == ["-I", "-X", "utf8"]
     assert "clip:video=8,30" in cmd_rise
     assert cmd_rise[cmd_rise.index("--page") + 1] == "world/index.html"
     assert cmd_rise[cmd_rise.index("--size") + 1] == "reel"
@@ -177,7 +177,7 @@ def test_build_capture_command(tmp_path: Path) -> None:
 
     cmd_idle = build_capture_command(site, out_dir, preset="idle", mood="dusk", duration_s=12)
     assert cmd_idle[0] == find_python_runtime()
-    assert "-I" in cmd_idle
+    assert cmd_idle[1:4] == ["-I", "-X", "utf8"]
     assert "clip:video=12,30,-,3.2" in cmd_idle
     assert cmd_idle[cmd_idle.index("--page") + 1] == "world/index.html?mood=dusk"
     assert cmd_idle[cmd_idle.index("--size") + 1] == "reel"

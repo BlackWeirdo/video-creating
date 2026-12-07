@@ -49,7 +49,7 @@ def test_papercraft_real_gpu_render_4s(tmp_path: Path) -> None:
     if not gpu.get("available"):
         pytest.skip(str(gpu.get("reason") or "GPU unavailable for papercraft"))
 
-    paths = get_paths(tmp_path / "data")
+    paths = get_paths(tmp_path / "Dữ liệu Đặng")
     migrate(paths.db_file)
     ws_id = create_workspace(paths.db_file, name="Paper Slow Test", content_policy="full_ai")
 

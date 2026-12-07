@@ -104,7 +104,7 @@ def probe_papercraft_gpu(*, refresh: bool = False) -> dict[str, Any]:
             if _GPU_PROBE_CACHE is not None:
                 return dict(_GPU_PROBE_CACHE)
 
-    cmd = [find_python_runtime(), "-I", str(GPU_PROBE_SCRIPT)]
+    cmd = [find_python_runtime(), "-I", "-X", "utf8", str(GPU_PROBE_SCRIPT)]
     try:
         proc = subprocess.run(
             cmd,
@@ -208,6 +208,8 @@ def build_capture_command(
     return [
         find_python_runtime(),
         "-I",
+        "-X",
+        "utf8",
         str(VENDOR_DIR / "scripts" / "capture.py"),
         str(site),
         shot,
