@@ -2,7 +2,7 @@
 
 > Luật làm việc chung: xem [../261126-traffic-engine/HANDOFF_FOR_GEMINI.md](../261126-traffic-engine/HANDOFF_FOR_GEMINI.md) (mục 1–8).
 > Nguồn: review của Claude (2026-12-07) cho 3 commit `7ee63fc`, `8b39335`, `7b24a6e` theo [HANDOFF_P1_PAPERCRAFT_FOR_GEMINI.md](HANDOFF_P1_PAPERCRAFT_FOR_GEMINI.md).
-> Làm xong 1 commit thì dừng, báo cáo bằng tiếng Việt và chờ review.
+> Làm xong 1 commit thì dừng, **ghi báo cáo ra file theo mục 6**, báo cho người dùng bằng tiếng Việt và chờ review.
 
 ---
 
@@ -49,17 +49,30 @@
 
 - `uv run pytest -q tests/test_p1_papercraft.py`
 - `uv run pytest -q -m slow tests/test_p1_papercraft_render_slow.py -rs` (không được bị skip trên máy này)
-- 4 test kiến trúc, và full suite `uv run pytest -q`.
+- 4 test kiến trúc, và full suite `uv run pytest -q`, chạy **sau** khi đã commit, để dòng tổng kết ứng với đúng hash commit (mục 6).
 
 ## 5. Báo cáo kiểm máy thật còn thiếu từ P1
 
-Ghi vào báo cáo của vòng này (không phải chạy lại cả 4 lượt):
+Ghi vào file báo cáo ở mục 6 (không phải chạy lại cả 4 lượt):
 
 1. Bước 4 của handoff P1: tắt app khi một lượt đang `running`, mở lại, rồi ghi `id` lượt, trạng thái cuối và `jobs.started_at` trước và sau.
 2. Bước 6: RAM cao nhất của các tiến trình Chrome trong một lượt 8 s.
 3. Vì sao job `#258` (lượt `#1`) tạo lúc 15:19:01 nhưng 15:31:48 mới chạy: lúc đó app đang tắt, hay có job `compute` khác đang chạy?
 
-## 6. Ghi nhận, không sửa trong vòng này
+## 6. Báo cáo — bắt buộc ghi ra file
+
+Ghi báo cáo vào `plans/261207-papercraft-engine/HANDOFF_REVIEW_P1_FIXES_REAL_MACHINE.md`, bằng tiếng Việt. **Không** gộp file này vào commit sửa lỗi; để nguyên trong working tree. Claude review dựa trên file này và **không chạy lại full suite**. Vì vậy dòng tổng kết phải là bản chép nguyên văn từ lần chạy thật, không viết lại hay tóm tắt.
+
+File gồm đúng các mục sau:
+
+1. **Commit:** hash ngắn và tiêu đề của commit sửa lỗi (`git log --oneline -1`).
+2. **Test F1, trước và sau khi sửa:** dòng tổng kết của `uv run pytest -q -m slow tests/test_p1_papercraft_render_slow.py -rs` khi đã đổi thư mục sang `Dữ liệu Đặng` nhưng **chưa** sửa `engine.py` (phải đỏ, chép kèm dòng lỗi cuối), và sau khi sửa (phải xanh, không skip).
+3. **Test mục tiêu:** dòng tổng kết của `tests/test_p1_papercraft.py` và của 4 test kiến trúc.
+4. **Full suite:** dòng tổng kết cuối của `uv run pytest -q` (dạng `N passed, M skipped, K deselected in …`), kèm hash commit lúc chạy (`git rev-parse --short HEAD`). Hash này phải trùng với hash ở mục 1. Có test đỏ thì chép tên từng test và dòng lỗi.
+5. **Máy thật:** 3 điểm của mục 5 ở trên, mỗi điểm kèm số liệu hoặc bằng chứng (id lượt, mốc thời gian, số MB).
+6. **Chưa làm hoặc chưa kiểm được:** liệt kê thẳng, hoặc ghi "Không có".
+
+## 7. Ghi nhận, không sửa trong vòng này
 
 - Probe quá 90 s cũng báo "Không mở được Google Chrome". Câu này chưa sát, nhưng người dùng vẫn có nút "Kiểm tra lại".
 - `POST /papercraft/renders` trả 201 qua `JSONResponse`, nhưng decorator không khai `status_code=201`, nên OpenAPI ghi 200.
