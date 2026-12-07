@@ -35,3 +35,11 @@ Video Creator V2 bundles or integrates the following open-source projects and ex
    - **Rembg U2Net** (`danielgatis/rembg`): MIT / Apache-2.0 License.
    - **NLLB-200 Distilled 600M (`JustFrederik/nllb-200-distilled-600M-ct2-int8` / Meta AI)**: **CC-BY-NC-4.0 (Non-Commercial)** — optional on-demand offline fallback model only; commercial channels should configure primary AI translator routes (Gemini/Claude).
 
+9. **papercraft** (`xikhar/papercraft`, commit `30e9aaf`)
+   - License: MIT License (`vendor/papercraft/LICENSE`)
+   - Usage: Vendored pop-up paper 3D scene libraries, template harness/scene, and headless capture script (`vendor/papercraft/`).
+
+10. **three.js r187** (`mrdoob/three.js`, `three@0.187.0`, three.js authors)
+    - License: MIT License (`vendor/papercraft/three/LICENSE`)
+    - Usage: Offline bundled WebGL 3D engine used by vendored papercraft worlds (`vendor/papercraft/three/`).
+
