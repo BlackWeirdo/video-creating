@@ -8,6 +8,7 @@ from videocreator.muse_gateway.storyboard import (
     STORYBOARD_ASSEMBLE_JOB_KIND,
     run_storyboard_assemble_job,
 )
+from videocreator.papercraft.job import PAPERCRAFT_JOB_KIND, run_papercraft_render_job
 from videocreator.paths import AppPaths
 from videocreator.pipeline.asset_resolver import (
     RESOLVE_ASSETS_JOB_KIND,
@@ -132,6 +133,10 @@ def register_job_handlers(job_registry: JobRegistry, paths: AppPaths) -> None:
     job_registry.register(
         "batch_run",
         lambda ref_id: run_batch_run_job(paths, int(ref_id or 0)),
+    )
+    job_registry.register(
+        PAPERCRAFT_JOB_KIND,
+        lambda ref_id: run_papercraft_render_job(paths, int(ref_id or 0)),
     )
     job_registry.register(
         "autopilot_tick",

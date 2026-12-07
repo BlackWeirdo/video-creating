@@ -87,6 +87,7 @@ COMPUTE_JOB_KINDS: frozenset[str] = frozenset(
         "audio_separate",
         "whisper_asr",
         "inpaint_subtitles",
+        "papercraft_render",
     }
 )
 
@@ -162,6 +163,7 @@ USER_FACING_KINDS = frozenset(
         "muse_storyboard_assemble",
         "batch_run",
         "resolve_assets",
+        "papercraft_render",
     }
 )
 

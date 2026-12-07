@@ -26,6 +26,7 @@ from videocreator.api.v1.routes_news_v1 import router as news_v1_router
 from videocreator.api.v1.routes_offer_scout_v1 import router as offer_scout_v1_router
 from videocreator.api.v1.routes_offers_v1 import router as offers_v1_router
 from videocreator.api.v1.routes_onboarding_v1 import router as onboarding_v1_router
+from videocreator.api.v1.routes_papercraft_v1 import router as papercraft_v1_router
 from videocreator.api.v1.routes_production import router as production_router
 from videocreator.api.v1.routes_promotions_v1 import router as promotions_v1_router
 from videocreator.api.v1.routes_publishing import router as publishing_router
@@ -73,3 +74,4 @@ v1_router.include_router(promotions_v1_router)
 v1_router.include_router(cross_promo_v1_router)
 v1_router.include_router(offer_scout_v1_router)
 v1_router.include_router(comments_v1_router)
+v1_router.include_router(papercraft_v1_router)
