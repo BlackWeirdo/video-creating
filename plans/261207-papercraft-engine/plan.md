@@ -49,7 +49,7 @@ Vì sao chạy `capture.py` bằng subprocess: Playwright sync API không chạy
 
 | Phase | Nội dung | Phụ thuộc | Trạng thái |
 |---|---|---|---|
-| **P1** | Đưa papercraft vào `vendor/`, kiểm GPU, job render, nhập kho shot, API, panel UI. Dùng thế giới mẫu `countryside`, 2 kiểu quay (`rise`, `idle`), 4 bầu không khí, 4–15 s, chỉ khung 9:16. | — | Chưa làm, có handoff |
+| **P1** | Đưa papercraft vào `vendor/`, kiểm GPU, job render, nhập kho shot, API, panel UI. Dùng thế giới mẫu `countryside`, 2 kiểu quay (`rise`, `idle`), 4 bầu không khí, 4–15 s, chỉ khung 9:16. | — | Đã làm (`7ee63fc`, `8b39335`, `7b24a6e`). Review 2026-12-07: đạt, chờ sửa F1 ([HANDOFF_P1_FIXES_FOR_GEMINI.md](HANDOFF_P1_FIXES_FOR_GEMINI.md)) |
 | P2 | Thế giới riêng của kênh: 2–3 thế giới theo ngách người dùng chọn, dựng bằng skill papercraft (có vòng chấm khung bằng `measure.py`). Thêm kiểu quay có camera di chuyển (`timeline=` + `setCameraController`). | P1, **người dùng chọn chủ đề kênh** | Chưa lập |
 | P3 | Tự dùng trong luồng `full_ai`: `asset_resolver` lấy cảnh giấy cho nhịp `broll` / `ambient` / `environment` trước khi gọi Muse, nếu workspace bật phong cách giấy. | P2 | Chưa lập |
 | P4 | Khung 16:9 và 1:1, kiểm bộ cài offline (`vendor/` + Playwright trong `.venv`, cần Chrome trên máy đích). | P1 | Chưa lập |
