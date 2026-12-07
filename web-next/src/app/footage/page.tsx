@@ -11,35 +11,11 @@ import { Card, SectionHeading } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FieldLabel, SwitchToggle, TextInput } from "@/components/ui/form-controls";
-
-interface FootageItem {
-  id: number;
-  media_url: string | null;
-  duration_s: number;
-  width: number;
-  height: number;
-  orientation: string;
-  product_names: string[];
-  status: string;
-}
-
-interface ShotItem {
-  id: number;
-  footage_id: number | null;
-  start_s: number;
-  end_s: number;
-  duration_s: number;
-  description: string;
-  tags: string[];
-  has_product: boolean;
-  product_names: string[];
-  quality: number;
-  focus_x: number | null;
-  media_url: string | null;
-}
+import { PapercraftPanel } from "./_components/PapercraftPanel";
+import type { FootageItem, ShotItem } from "./types";
 
 export default function FootagePage() {
-  const { activeWorkspaceId } = useWorkspace();
+  const { activeWorkspace, activeWorkspaceId } = useWorkspace();
   const [localPath, setLocalPath] = useState("");
   const [noProduct, setNoProduct] = useState(true);
   const [uploadFile, setUploadFile] = useState<File | null>(null);
@@ -224,6 +200,13 @@ export default function FootagePage() {
           </form>
         </Card>
       </div>
+
+      {activeWorkspace?.content_policy === "full_ai" && (
+        <PapercraftPanel
+          workspaceId={activeWorkspaceId}
+          onRenderSucceeded={() => void load()}
+        />
+      )}
 
       <Card className="space-y-3.5">
         <SectionHeading className="tabular-nums">
