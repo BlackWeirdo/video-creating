@@ -49,7 +49,7 @@ Vì sao chạy `capture.py` bằng subprocess: Playwright sync API không chạy
 
 | Phase | Nội dung | Phụ thuộc | Trạng thái |
 |---|---|---|---|
-| **P1** | Đưa papercraft vào `vendor/`, kiểm GPU, job render, nhập kho shot, API, panel UI. Dùng thế giới mẫu `countryside`, 2 kiểu quay (`rise`, `idle`), 4 bầu không khí, 4–15 s, chỉ khung 9:16. | — | Đã làm (`7ee63fc`, `8b39335`, `7b24a6e`). Review 2026-12-07: đạt, chờ sửa F1 ([HANDOFF_P1_FIXES_FOR_GEMINI.md](HANDOFF_P1_FIXES_FOR_GEMINI.md)) |
+| **P1** | Đưa papercraft vào `vendor/`, kiểm GPU, job render, nhập kho shot, API, panel UI. Dùng thế giới mẫu `countryside`, 2 kiểu quay (`rise`, `idle`), 4 bầu không khí, 4–15 s, chỉ khung 9:16. | — | **Xong.** `7ee63fc`, `8b39335`, `7b24a6e`; F1 sửa ở `46d2bdf` ([HANDOFF_P1_FIXES_FOR_GEMINI.md](HANDOFF_P1_FIXES_FOR_GEMINI.md)). Review 2026-12-08: đạt ([báo cáo của Gemini](HANDOFF_REVIEW_P1_FIXES_REAL_MACHINE.md)) |
 | P2 | Thế giới riêng của kênh: 2–3 thế giới theo ngách người dùng chọn, dựng bằng skill papercraft (có vòng chấm khung bằng `measure.py`). Thêm kiểu quay có camera di chuyển (`timeline=` + `setCameraController`). | P1, **người dùng chọn chủ đề kênh** | Chưa lập |
 | P3 | Tự dùng trong luồng `full_ai`: `asset_resolver` lấy cảnh giấy cho nhịp `broll` / `ambient` / `environment` trước khi gọi Muse, nếu workspace bật phong cách giấy. | P2 | Chưa lập |
 | P4 | Khung 16:9 và 1:1, kiểm bộ cài offline (`vendor/` + Playwright trong `.venv`, cần Chrome trên máy đích). | P1 | Chưa lập |
@@ -69,4 +69,5 @@ Vì sao chạy `capture.py` bằng subprocess: Playwright sync API không chạy
 | Máy không có Google Chrome | Probe báo "cần Google Chrome". Hỗ trợ Edge để sau (P4) nếu thực tế cần. |
 | Repo papercraft còn mới (v0.7.0, 2 tuần tuổi) | Cố định commit, ghi `vendor/papercraft/SOURCE.md`. Nâng phiên bản là một việc riêng. |
 | Thế giới tự viết (P2) nặng hơn mẫu | Đo `render_s` mỗi lượt (lưu trong DB), dựa vào số đo đặt trần mảnh cho P2. |
-| RAM 8 GB, chạy song song với job compute khác | Job ở lane `compute` (1–2 slot). Kiểm máy thật khi đang có job render khác. |
+| RAM 8 GB, chạy song song với job compute khác | Đo ngày 2026-12-07: lượt 8 s có cây tiến trình Chrome đạt đỉnh khoảng 2,0 GB working set (2,6 GB private), riêng tiến trình GPU 1,37 GB. Giữ `compute_concurrency = 1`; P2 đo lại với thế giới lớn hơn. |
+| Lượt render (ưu tiên cao) vẫn phải chờ job `compute` nền đang chạy | Lượt #1 đã chờ 12 phút sau `analyse_trend #202`, vì worker không ngắt job đang chạy. Chấp nhận trong P1. |
