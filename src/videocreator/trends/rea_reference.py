@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -134,10 +135,18 @@ def measured_facts(breakdown: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _prepare_rea_dir(out_dir: Path) -> bool:
+    """Returns True when `out_dir` has a complete rea cache; otherwise removes partial files and creates an empty dir."""
+    if _has_full_rea_cache(out_dir):
+        return True
+    shutil.rmtree(out_dir, ignore_errors=True)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    return False
+
+
 def run_rea_decompose_reference(video_path: Path, out_dir: Path) -> dict[str, Any]:
     """Runs mandatory `rea-video decompose` (without `--vlm`, `--lang en`) on a reference video."""
-    out_dir.mkdir(parents=True, exist_ok=True)
-    if _has_full_rea_cache(out_dir):
+    if _prepare_rea_dir(out_dir):
         return _read_rea_outputs(out_dir)
 
     try:

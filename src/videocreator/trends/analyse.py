@@ -16,8 +16,9 @@ from videocreator.ai.budget import app_timezone
 from videocreator.db import get_conn, query_one
 from videocreator.jobs import QuotaWaitRequested
 from videocreator.jsonutil import loads_or
-from videocreator.paths import AppPaths
+from videocreator.paths import AppPaths, find_ffmpeg_binary
 from videocreator.pipeline.asr import transcribe_media_segments
+from videocreator.pipeline.ffmpeg import run_subprocess_hidden
 from videocreator.pipeline.probe import probe_video
 from videocreator.pipeline.thumbs import extract_thumbnail
 from videocreator.timeutil import utc_now, zone_or_default
@@ -28,6 +29,7 @@ from videocreator.workspaces import channel_label
 logger = logging.getLogger("videocreator.trends.analyse")
 
 NO_VIDEO_SOURCES: tuple[str, ...] = ("ad_library",)
+REFERENCE_MAX_S = 90.0
 _FAKE_SEGMENT_RE = re.compile(r"^Segment \d+ \(")
 _URL_RE = re.compile(r"https?://\S+|www\.\S+", re.IGNORECASE)
 VISION_IMAGE_BUDGET_B64 = 700_000
@@ -157,6 +159,34 @@ def _format_transcript(segments: list[dict[str, Any]]) -> str:
 def _b64_size(path: Path) -> int:
     raw = path.stat().st_size
     return ((raw + 2) // 3) * 4
+
+
+def _trim_reference_head(ref_mp4: Path, tmp_dir: Path) -> Path:
+    """Stream-copies the first `REFERENCE_MAX_S` seconds of `ref_mp4` into `tmp_dir/reference_head.mp4`."""
+    out_mp4 = tmp_dir / "reference_head.mp4"
+    proc = run_subprocess_hidden(
+        [
+            find_ffmpeg_binary("ffmpeg"),
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-i",
+            str(ref_mp4),
+            "-t",
+            f"{REFERENCE_MAX_S:g}",
+            "-c",
+            "copy",
+            str(out_mp4),
+        ],
+        timeout=120,
+    )
+    if proc.returncode != 0 or not out_mp4.is_file() or out_mp4.stat().st_size <= 0:
+        stderr = (proc.stderr or "").strip()
+        raise RuntimeError(
+            f"Không cắt được {REFERENCE_MAX_S:g} giây đầu của video mẫu: {stderr[-300:]}"
+        )
+    return out_mp4
 
 
 def _extract_vision_images(
@@ -342,38 +372,45 @@ def analyse_trend_item(
             raw_duration_s = None
             probed_duration_s = None
 
-        rea_rel = f"reference/rea_{trend_item_id}"
-        rea_dir = paths.media_dir / rea_rel
-        # ReaVideoError must propagate so failed rea-video does not fall back or spend AI tokens.
-        decomp = (decompose_fn or run_rea_decompose_reference)(ref_mp4, rea_dir)
-        with get_conn(paths.db_file) as conn:
-            conn.execute(
-                "UPDATE reference_videos SET rea_dir = ? WHERE trend_item_id = ?",
-                (rea_rel, trend_item_id),
-            )
-
-        vocals_path = decomp.get("vocals")
-        asr_input = (
-            Path(vocals_path)
-            if vocals_path and Path(vocals_path).is_file()
-            else ref_mp4
-        )
-        asr_runner = transcribe_fn or default_transcribe_fn(
-            paths, str(row.get("caption") or "")
-        )
-        try:
-            segments = real_transcript_segments(asr_runner(asr_input))
-        except Exception as exc:
-            logger.warning("Transcript extraction failed for trend #%d: %s", trend_item_id, exc)
-            segments = []
-        transcript_full = _format_transcript(segments)
-        transcript_prompt = transcript_full[:3000] if transcript_full else "Không có lời thoại"
-
-        stamps = frame_timestamps(raw_duration_s if raw_duration_s and raw_duration_s > 0 else 15.0)
-        with tempfile.TemporaryDirectory(prefix=f"vc_frames_{trend_item_id}_") as tmp_dir_str:
+        with tempfile.TemporaryDirectory(prefix=f"vc_trend_{trend_item_id}_") as tmp_dir_str:
             tmp_dir = Path(tmp_dir_str)
+            trimmed = raw_duration_s is not None and raw_duration_s > REFERENCE_MAX_S
+            src_mp4 = _trim_reference_head(ref_mp4, tmp_dir) if trimmed else ref_mp4
+
+            rea_rel = f"reference/rea_{trend_item_id}"
+            rea_dir = paths.media_dir / rea_rel
+            # ReaVideoError must propagate so failed rea-video does not fall back or spend AI tokens.
+            decomp = (decompose_fn or run_rea_decompose_reference)(src_mp4, rea_dir)
+            with get_conn(paths.db_file) as conn:
+                conn.execute(
+                    "UPDATE reference_videos SET rea_dir = ? WHERE trend_item_id = ?",
+                    (rea_rel, trend_item_id),
+                )
+
+            vocals_path = decomp.get("vocals")
+            asr_input = (
+                Path(vocals_path)
+                if vocals_path and Path(vocals_path).is_file()
+                else src_mp4
+            )
+            asr_runner = transcribe_fn or default_transcribe_fn(
+                paths, str(row.get("caption") or "")
+            )
+            try:
+                segments = real_transcript_segments(asr_runner(asr_input))
+            except Exception as exc:
+                logger.warning("Transcript extraction failed for trend #%d: %s", trend_item_id, exc)
+                segments = []
+            transcript_full = _format_transcript(segments)
+            transcript_prompt = transcript_full[:3000] if transcript_full else "Không có lời thoại"
+
+            stamps = frame_timestamps(
+                min(raw_duration_s, REFERENCE_MAX_S)
+                if raw_duration_s and raw_duration_s > 0
+                else 15.0
+            )
             thumbnails = _extract_vision_images(
-                ref_mp4,
+                src_mp4,
                 stamps,
                 decomp.get("storyboard"),
                 tmp_dir,
@@ -394,11 +431,17 @@ def analyse_trend_item(
                 )
             else:
                 rea_report = str(decomp.get("report") or "").strip()
-                duration_hint = (
-                    f"- Thời lượng thực tế của video mẫu: {probed_duration_s:.1f}s\n"
-                    if probed_duration_s
-                    else ""
-                )
+                if trimmed and raw_duration_s is not None:
+                    duration_hint = (
+                        f"- Video mẫu gốc dài {raw_duration_s:.0f}s; chỉ phân tích {REFERENCE_MAX_S:.0f} giây đầu "
+                        "(ảnh, báo cáo mổ xẻ và lời thoại đều lấy từ đoạn này).\n"
+                    )
+                else:
+                    duration_hint = (
+                        f"- Thời lượng thực tế của video mẫu: {probed_duration_s:.1f}s\n"
+                        if probed_duration_s
+                        else ""
+                    )
                 prompt = (
                     f"Bạn là đạo diễn & chuyên gia phân tích cấu trúc video ngắn cho {channel_label(paths.db_file, workspace_id)}.\n"
                     "Hãy phân tích chi tiết bản thiết kế dựng phim dựa trên khung hình, báo cáo mổ xẻ video và lời thoại:\n"
@@ -417,7 +460,7 @@ def analyse_trend_item(
                 )
                 vp = vision_provider or get_provider(paths, "vision")
                 result = vp.describe_video(
-                    ref_mp4,
+                    src_mp4,
                     prompt,
                     TrendAnalysisSchema,
                     thumbnails=thumbnails,
