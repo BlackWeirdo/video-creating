@@ -1,6 +1,8 @@
 """Real SQLite + FFmpeg + real vendored files (no mocks) tests for P2 papercraft channel worlds."""
 from __future__ import annotations
 
+import json
+import re
 import sqlite3
 from pathlib import Path
 
@@ -8,17 +10,24 @@ import pytest
 from fastapi.testclient import TestClient
 
 from videocreator.app import create_app
-from videocreator.db import get_conn, migrate, query_all
+from videocreator.db import get_conn, migrate, query_all, query_one
 from videocreator.papercraft.engine import (
     PRESETS,
     VENDOR_DIR,
+    WORLDS_DIR,
     build_capture_command,
+    probe_papercraft_gpu,
     world_moods,
     world_presets,
 )
-from videocreator.papercraft.job import PAPERCRAFT_JOB_KIND
-from videocreator.papercraft.store import create_papercraft_render
-from videocreator.paths import find_python_runtime
+from videocreator.papercraft.job import PAPERCRAFT_JOB_KIND, run_papercraft_render_job
+from videocreator.papercraft.store import (
+    create_papercraft_render,
+    get_papercraft_render,
+)
+from videocreator.paths import find_ffmpeg_binary, find_python_runtime, get_paths
+from videocreator.pipeline.ffmpeg import run_subprocess_hidden
+from videocreator.pipeline.probe import probe_video
 from videocreator.workspaces import create_workspace
 
 pytestmark = pytest.mark.local
@@ -184,3 +193,175 @@ def test_migration_050_allows_glide_preset_in_sqlite(tmp_path: Path) -> None:
                 "INSERT INTO papercraft_renders (workspace_id, world, preset, mood, duration_s) "
                 "VALUES (1, 'countryside', 'orbit', 'day', 8)"
             )
+
+
+def test_silver_night_garden_metadata_and_glide_capture_command(tmp_path: Path) -> None:
+    assert world_presets("silver_night_garden") == ("rise", "idle", "glide")
+    assert world_moods("silver_night_garden") == {
+        "day": "Trăng sáng",
+        "dusk": "Chạng vạng",
+        "night": "Đêm khuya, đom đóm",
+    }
+
+    site = tmp_path / "site"
+    out_dir = tmp_path / "out"
+
+    expected_glide_night = [
+        find_python_runtime(),
+        "-I",
+        "-X",
+        "utf8",
+        str(VENDOR_DIR / "scripts" / "capture.py"),
+        str(site),
+        "clip:timeline=8,30,3.2",
+        "--page",
+        "world/index.html?cam=glide&dur=8&mood=night",
+        "--size",
+        "reel",
+        "--out",
+        str(out_dir),
+    ]
+    assert (
+        build_capture_command(
+            site,
+            out_dir,
+            world="silver_night_garden",
+            preset="glide",
+            mood="night",
+            duration_s=8,
+        )
+        == expected_glide_night
+    )
+
+    cmd_glide_day = build_capture_command(
+        site,
+        out_dir,
+        world="silver_night_garden",
+        preset="glide",
+        mood="day",
+        duration_s=8,
+    )
+    assert cmd_glide_day[6] == "clip:timeline=8,30,3.2"
+    assert cmd_glide_day[8] == "world/index.html?cam=glide&dur=8"
+
+    with pytest.raises(ValueError, match="Bầu không khí không hợp lệ: 'golden'"):
+        build_capture_command(
+            site,
+            out_dir,
+            world="silver_night_garden",
+            preset="glide",
+            mood="golden",
+            duration_s=8,
+        )
+
+
+def test_custom_world_js_files_have_no_forbidden_imports() -> None:
+    countryside_js = list((WORLDS_DIR / "countryside").rglob("*.js"))
+    assert countryside_js == []
+
+    world_dirs = sorted(
+        d for d in WORLDS_DIR.iterdir() if d.is_dir() and d.name != "countryside"
+    )
+    assert [d.name for d in world_dirs] == ["silver_night_garden"]
+
+    js_files = sorted(p for d in world_dirs for p in d.rglob("*.js"))
+    rel_names = [p.relative_to(WORLDS_DIR).as_posix() for p in js_files]
+    assert "silver_night_garden/scene.js" in rel_names
+    assert "silver_night_garden/pieces.js" in rel_names
+
+    forbidden_patterns = (
+        re.compile(r"papercraft/examples/"),
+        re.compile(r"templates/popup-3d/scene\.js"),
+        re.compile(r"https?://", re.IGNORECASE),
+    )
+
+    for js_path in js_files:
+        text = js_path.read_text(encoding="utf-8")
+        assert "\ufffd" not in text, f"Corrupted UTF-8 in {js_path}"
+        first_line = text.splitlines()[0] if text.splitlines() else ""
+        assert first_line.startswith("//"), f"Missing JS header comment in {js_path}"
+        assert "Video Creator V2" in first_line and "30e9aaf" in first_line, (
+            f"Missing MIT commit attribution header in {js_path}"
+        )
+        for pat in forbidden_patterns:
+            assert pat.search(text) is None, (
+                f"Forbidden reference matching {pat.pattern!r} found in {js_path}"
+            )
+
+
+def _ffprobe_nb_frames(mp4: Path) -> int:
+    proc = run_subprocess_hidden(
+        [
+            find_ffmpeg_binary("ffprobe"),
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-count_frames",
+            "-show_entries",
+            "stream=nb_frames,nb_read_frames",
+            "-of",
+            "json",
+            str(mp4),
+        ],
+        timeout=30,
+    )
+    assert proc.returncode == 0, proc.stderr
+    data = json.loads(proc.stdout or "{}")
+    stream = (data.get("streams") or [{}])[0]
+    raw = stream.get("nb_frames") or stream.get("nb_read_frames") or 0
+    return int(raw)
+
+
+@pytest.mark.slow
+def test_silver_night_garden_real_gpu_glide_render_4s(tmp_path: Path) -> None:
+    gpu = probe_papercraft_gpu(refresh=True)
+    if not gpu.get("available"):
+        pytest.skip(str(gpu.get("reason") or "GPU unavailable for papercraft"))
+
+    paths = get_paths(tmp_path / "Vườn Đêm Ánh Bạc")
+    migrate(paths.db_file)
+    ws_id = create_workspace(
+        paths.db_file, name="Silver Night Garden Slow", content_policy="full_ai"
+    )
+
+    render = create_papercraft_render(
+        paths.db_file,
+        workspace_id=ws_id,
+        world="silver_night_garden",
+        preset="glide",
+        mood="night",
+        duration_s=4,
+    )
+    summary = run_papercraft_render_job(paths, int(render["id"]))
+    assert "shot #" in summary
+
+    updated = get_papercraft_render(paths.db_file, int(render["id"]))
+    assert updated is not None
+    assert updated["status"] == "succeeded"
+    assert float(updated["render_s"] or 0.0) > 0.0
+    assert updated["gpu_renderer"] == gpu["renderer"]
+    assert updated["asset_id"] is not None
+    assert updated["shot_id"] is not None
+
+    asset = query_one(
+        paths.db_file, "SELECT path FROM assets WHERE id = ?", (updated["asset_id"],)
+    )
+    assert asset is not None
+    mp4 = paths.media_dir / str(asset["path"])
+    assert mp4.is_file()
+
+    info = probe_video(mp4)
+    assert info.width == 1080 and info.height == 1920
+    nb_frames = _ffprobe_nb_frames(mp4)
+    assert nb_frames == 120, f"Expected 120 frames, got {nb_frames}"
+
+    shot = query_one(
+        paths.db_file,
+        "SELECT has_product, description FROM shots WHERE id = ?",
+        (updated["shot_id"],),
+    )
+    assert shot is not None
+    assert int(shot["has_product"]) == 0
+    assert "đêm khuya, đom đóm" in str(shot["description"]).lower()
+    assert not (paths.work_dir / "papercraft" / str(render["id"])).exists()

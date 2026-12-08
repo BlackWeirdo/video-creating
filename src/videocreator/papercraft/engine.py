@@ -32,6 +32,19 @@ WORLDS: dict[str, dict[str, Any]] = {
             "night": "Ban đêm",
         },
     },
+    "silver_night_garden": {
+        "label": "Vườn đêm ánh bạc",
+        "description": (
+            "Vườn đêm dưới vầng trăng bạc lớn: vòm cổng dây leo, hoa giấy trắng, "
+            "bụi lá tròn, lối đá nhỏ, hồ nước in bóng trăng, đom đóm bay và cánh hoa rơi"
+        ),
+        "presets": ("rise", "idle", "glide"),
+        "moods": {
+            "day": "Trăng sáng",
+            "dusk": "Chạng vạng",
+            "night": "Đêm khuya, đom đóm",
+        },
+    },
 }
 
 PRESETS: dict[str, str] = {
