@@ -269,7 +269,9 @@ def claim_next_queued_job(
                 started_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
                 finished_at = NULL,
                 wake_after = NULL,
-                error = NULL
+                error = NULL,
+                progress = 0.0,
+                step = ''
             WHERE id = ? AND status = 'queued'
             """,
             (next_attempts, job_id),
@@ -279,6 +281,8 @@ def claim_next_queued_job(
         claimed = dict(row)
         claimed["status"] = "running"
         claimed["attempts"] = next_attempts
+        claimed["progress"] = 0.0
+        claimed["step"] = ""
         return claimed
 
 

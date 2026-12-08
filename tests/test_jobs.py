@@ -15,6 +15,7 @@ from videocreator.job_store import (
     recover_interrupted_jobs,
     requeue_waiting_quota_jobs,
     retry_failed_job,
+    update_job_progress,
     wake_expired_quota_jobs,
 )
 from videocreator.jobs import JobRegistry, JobWorker, QuotaWaitRequested, enqueue_job, run_one_job
@@ -387,3 +388,32 @@ def test_migration_049_resets_inflated_attempts_for_non_terminal_jobs(tmp_path: 
         assert row is not None
         got_attempts.append(int(row["attempts"]))
     assert got_attempts == [0, 1, 0, 20, 20]
+
+
+def test_claim_clears_previous_run_progress_and_step(tmp_path: Path) -> None:
+    db_file = tmp_path / "app.db"
+    migrate(db_file)
+
+    job_id = enqueue_job(db_file, "analyse_trend", ref_id=451, lane="compute")
+    first = claim_next_queued_job(db_file, lane="compute")
+    assert first is not None and int(first["id"]) == job_id
+
+    update_job_progress(db_file, job_id, progress=0.4, step="x")
+    complete_job(
+        db_file,
+        job_id,
+        status="waiting_quota",
+        error="Đã hết lượt tải video xu hướng trong ngày.",
+        wake_after_s=0,
+    )
+    assert wake_expired_quota_jobs(db_file) == 1
+
+    second = claim_next_queued_job(db_file, lane="compute")
+    assert second is not None and int(second["id"]) == job_id
+    assert float(second["progress"]) == 0.0
+    assert second["step"] == ""
+
+    db_row = query_one(db_file, "SELECT progress, step FROM jobs WHERE id = ?", (job_id,))
+    assert db_row is not None
+    assert float(db_row["progress"]) == 0.0
+    assert db_row["step"] == ""
