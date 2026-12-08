@@ -20,24 +20,41 @@ VENDOR_DIR = REPO_ROOT / "vendor" / "papercraft"
 WORLDS_DIR = Path(__file__).resolve().parent / "worlds"
 GPU_PROBE_SCRIPT = Path(__file__).resolve().parent / "gpu_probe.py"
 
-WORLDS: dict[str, dict[str, str]] = {
+WORLDS: dict[str, dict[str, Any]] = {
     "countryside": {
         "label": "Làng quê mùa thu (mẫu của papercraft)",
         "description": "Làng quê mùa thu bằng giấy: nhà mái ngói, cây thu, hàng rào, cánh đồng, con đường đất",
+        "presets": ("rise", "idle"),
+        "moods": {
+            "day": "Ban ngày",
+            "golden": "Nắng chiều",
+            "dusk": "Hoàng hôn",
+            "night": "Ban đêm",
+        },
     },
 }
 
 PRESETS: dict[str, str] = {
     "rise": "Dựng lên từ mặt giấy",
     "idle": "Thế giới đã dựng, chuyển động nhẹ",
+    "glide": "Camera lướt chậm qua cảnh",
 }
 
-MOODS: dict[str, str] = {
-    "day": "Ban ngày",
-    "golden": "Nắng chiều",
-    "dusk": "Hoàng hôn",
-    "night": "Ban đêm",
-}
+
+def world_presets(world: str) -> tuple[str, ...]:
+    """Returns the allowed camera preset IDs declared by `world`."""
+    meta = WORLDS.get(world)
+    if meta is None:
+        raise ValueError(f"Không có thế giới giấy '{world}'.")
+    return tuple(meta["presets"])
+
+
+def world_moods(world: str) -> dict[str, str]:
+    """Returns the `{mood_id: label}` mapping declared by `world`."""
+    meta = WORLDS.get(world)
+    if meta is None:
+        raise ValueError(f"Không có thế giới giấy '{world}'.")
+    return dict(meta["moods"])
 
 MIN_DURATION_S = 4
 MAX_DURATION_S = 15
@@ -187,23 +204,34 @@ def build_capture_command(
     site: Path,
     out_dir: Path,
     *,
+    world: str,
     preset: str,
     mood: str,
     duration_s: float,
 ) -> list[str]:
     """Builds the isolated `python -I capture.py` command for a 9:16 silent papercraft clip."""
-    if preset not in PRESETS:
+    allowed_presets = world_presets(world)
+    allowed_moods = world_moods(world)
+    if preset not in allowed_presets:
         raise ValueError(f"Kiểu quay không hợp lệ: '{preset}'.")
-    if mood not in MOODS:
+    if mood not in allowed_moods:
         raise ValueError(f"Bầu không khí không hợp lệ: '{mood}'.")
 
     d = float(duration_s)
     if preset == "rise":
         shot = f"clip:video={d:g},{FPS}"
-    else:
+    elif preset == "idle":
         shot = f"clip:video={d:g},{FPS},-,3.2"
+    else:
+        shot = f"clip:timeline={d:g},{FPS},3.2"
 
-    page = "world/index.html" if mood == "day" else f"world/index.html?mood={mood}"
+    query_parts: list[str] = []
+    if preset == "glide":
+        query_parts.append("cam=glide")
+        query_parts.append(f"dur={d:g}")
+    if mood != "day":
+        query_parts.append(f"mood={mood}")
+    page = f"world/index.html?{'&'.join(query_parts)}" if query_parts else "world/index.html"
 
     return [
         find_python_runtime(),

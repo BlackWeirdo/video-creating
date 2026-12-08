@@ -13,10 +13,11 @@ from videocreator.papercraft.engine import (
     DEFAULT_DURATION_S,
     MAX_DURATION_S,
     MIN_DURATION_S,
-    MOODS,
     PRESETS,
     WORLDS,
     probe_papercraft_gpu,
+    world_moods,
+    world_presets,
 )
 from videocreator.papercraft.job import PAPERCRAFT_JOB_KIND
 from videocreator.papercraft.store import create_papercraft_render, list_papercraft_renders
@@ -47,16 +48,16 @@ def api_v1_papercraft_status(refresh: bool = Query(default=False)) -> JSONRespon
                     "id": world_id,
                     "label": meta["label"],
                     "description": meta["description"],
+                    "presets": [
+                        {"id": preset_id, "label": PRESETS[preset_id]}
+                        for preset_id in world_presets(world_id)
+                    ],
+                    "moods": [
+                        {"id": mood_id, "label": label}
+                        for mood_id, label in world_moods(world_id).items()
+                    ],
                 }
                 for world_id, meta in WORLDS.items()
-            ],
-            "presets": [
-                {"id": preset_id, "label": label}
-                for preset_id, label in PRESETS.items()
-            ],
-            "moods": [
-                {"id": mood_id, "label": label}
-                for mood_id, label in MOODS.items()
             ],
             "duration": {
                 "min": MIN_DURATION_S,
@@ -91,15 +92,17 @@ def api_v1_create_papercraft_render(
             status_code=400,
             detail=f"Thế giới giấy không hợp lệ: '{body.world}'. Giá trị hợp lệ: {', '.join(WORLDS)}.",
         )
-    if body.preset not in PRESETS:
+    allowed_presets = world_presets(body.world)
+    if body.preset not in allowed_presets:
         raise HTTPException(
             status_code=400,
-            detail=f"Kiểu quay không hợp lệ: '{body.preset}'. Giá trị hợp lệ: {', '.join(PRESETS)}.",
+            detail=f"Kiểu quay không hợp lệ: '{body.preset}'. Giá trị hợp lệ: {', '.join(allowed_presets)}.",
         )
-    if body.mood not in MOODS:
+    allowed_moods = world_moods(body.world)
+    if body.mood not in allowed_moods:
         raise HTTPException(
             status_code=400,
-            detail=f"Bầu không khí không hợp lệ: '{body.mood}'. Giá trị hợp lệ: {', '.join(MOODS)}.",
+            detail=f"Bầu không khí không hợp lệ: '{body.mood}'. Giá trị hợp lệ: {', '.join(allowed_moods)}.",
         )
     duration_s = float(body.duration_s)
     if not math.isfinite(duration_s) or duration_s < MIN_DURATION_S or duration_s > MAX_DURATION_S:

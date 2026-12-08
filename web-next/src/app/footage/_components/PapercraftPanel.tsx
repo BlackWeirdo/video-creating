@@ -13,7 +13,26 @@ import type {
   PapercraftRenderItem,
   PapercraftRenderStatus,
   PapercraftStatus,
+  PapercraftWorldOption,
 } from "../types";
+
+const FALLBACK_WORLDS: PapercraftWorldOption[] = [
+  {
+    id: "countryside",
+    label: "Làng quê mùa thu (mẫu của papercraft)",
+    description: "",
+    presets: [
+      { id: "rise", label: "Dựng lên từ mặt giấy" },
+      { id: "idle", label: "Thế giới đã dựng, chuyển động nhẹ" },
+    ],
+    moods: [
+      { id: "day", label: "Ban ngày" },
+      { id: "golden", label: "Nắng chiều" },
+      { id: "dusk", label: "Hoàng hôn" },
+      { id: "night", label: "Ban đêm" },
+    ],
+  },
+];
 
 const STATUS_META: Record<
   PapercraftRenderStatus,
@@ -105,30 +124,56 @@ export function PapercraftPanel({
 
   const minDuration = status?.duration.min ?? 4;
   const maxDuration = status?.duration.max ?? 15;
-  const worlds = status?.worlds ?? [
-    {
-      id: "countryside",
-      label: "Làng quê mùa thu (mẫu của papercraft)",
-      description: "",
-    },
-  ];
-  const presets = status?.presets ?? [
-    { id: "rise", label: "Dựng lên từ mặt giấy" },
-    { id: "idle", label: "Thế giới đã dựng, chuyển động nhẹ" },
-  ];
-  const moods = status?.moods ?? [
-    { id: "day", label: "Ban ngày" },
-    { id: "golden", label: "Nắng chiều" },
-    { id: "dusk", label: "Hoàng hôn" },
-    { id: "night", label: "Ban đêm" },
-  ];
+  const worlds = status?.worlds?.length ? status.worlds : FALLBACK_WORLDS;
+  const selectedWorld = worlds.find((w) => w.id === world) ?? worlds[0];
+  const presets = selectedWorld?.presets ?? [];
+  const moods = selectedWorld?.moods ?? [];
 
-  const worldLabel = (id: string) =>
-    worlds.find((w) => w.id === id)?.label ?? id;
-  const presetLabel = (id: string) =>
-    presets.find((p) => p.id === id)?.label ?? id;
-  const moodLabel = (id: string) =>
-    moods.find((m) => m.id === id)?.label ?? id;
+  useEffect(() => {
+    if (!selectedWorld) return;
+    if (selectedWorld.id !== world) {
+      setWorld(selectedWorld.id);
+    }
+    if (
+      selectedWorld.presets.length > 0 &&
+      !selectedWorld.presets.some((p) => p.id === preset)
+    ) {
+      setPreset(selectedWorld.presets[0].id);
+    }
+    if (
+      selectedWorld.moods.length > 0 &&
+      !selectedWorld.moods.some((m) => m.id === mood)
+    ) {
+      setMood(selectedWorld.moods[0].id);
+    }
+  }, [selectedWorld, world, preset, mood]);
+
+  const handleWorldChange = (nextWorldId: string) => {
+    setWorld(nextWorldId);
+    const nextWorld = worlds.find((w) => w.id === nextWorldId);
+    if (!nextWorld) return;
+    if (
+      nextWorld.presets.length > 0 &&
+      !nextWorld.presets.some((p) => p.id === preset)
+    ) {
+      setPreset(nextWorld.presets[0].id);
+    }
+    if (
+      nextWorld.moods.length > 0 &&
+      !nextWorld.moods.some((m) => m.id === mood)
+    ) {
+      setMood(nextWorld.moods[0].id);
+    }
+  };
+
+  const worldById = (id: string) => worlds.find((w) => w.id === id);
+  const worldLabel = (id: string) => worldById(id)?.label ?? id;
+  const presetLabel = (worldId: string, presetId: string) =>
+    worldById(worldId)?.presets.find((p) => p.id === presetId)?.label ??
+    worlds.flatMap((w) => w.presets).find((p) => p.id === presetId)?.label ??
+    presetId;
+  const moodLabel = (worldId: string, moodId: string) =>
+    worldById(worldId)?.moods.find((m) => m.id === moodId)?.label ?? moodId;
 
   const handleRefreshGpu = async () => {
     setRefreshingGpu(true);
@@ -236,7 +281,7 @@ export function PapercraftPanel({
             <SelectBox
               id="pc-world"
               value={world}
-              onChange={(e) => setWorld(e.target.value)}
+              onChange={(e) => handleWorldChange(e.target.value)}
             >
               {worlds.map((w) => (
                 <option key={w.id} value={w.id}>
@@ -348,8 +393,8 @@ export function PapercraftPanel({
                   <div className="text-[12px] text-[var(--text-secondary)] space-y-0.5">
                     <div>{worldLabel(item.world)}</div>
                     <div className="text-[var(--text-muted)] tabular-nums">
-                      {presetLabel(item.preset)} • {moodLabel(item.mood)} •{" "}
-                      {item.duration_s}s
+                      {presetLabel(item.world, item.preset)} •{" "}
+                      {moodLabel(item.world, item.mood)} • {item.duration_s}s
                     </div>
                     <div className="text-[var(--text-muted)] tabular-nums">
                       {item.render_s != null

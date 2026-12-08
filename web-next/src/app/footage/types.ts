@@ -24,15 +24,17 @@ export interface ShotItem {
   media_url: string | null;
 }
 
-export interface PapercraftWorldOption {
-  id: string;
-  label: string;
-  description: string;
-}
-
 export interface PapercraftOption {
   id: string;
   label: string;
+}
+
+export interface PapercraftWorldOption {
+  id: string;
+  label: string;
+  description?: string;
+  presets: PapercraftOption[];
+  moods: PapercraftOption[];
 }
 
 export interface PapercraftStatus {
@@ -40,8 +42,6 @@ export interface PapercraftStatus {
   renderer: string | null;
   reason: string | null;
   worlds: PapercraftWorldOption[];
-  presets: PapercraftOption[];
-  moods: PapercraftOption[];
   duration: {
     min: number;
     max: number;

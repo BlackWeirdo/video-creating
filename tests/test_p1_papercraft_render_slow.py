@@ -96,7 +96,10 @@ def test_papercraft_status_endpoint_with_gpu(tmp_path: Path) -> None:
         data = resp.json()
         assert data["available"] is True
         assert data["renderer"] == gpu["renderer"]
-        assert len(data["worlds"]) == 1
-        assert len(data["presets"]) == 2
-        assert len(data["moods"]) == 4
+        assert "presets" not in data
+        assert "moods" not in data
+        assert len(data["worlds"]) >= 1
+        countryside = next(w for w in data["worlds"] if w["id"] == "countryside")
+        assert len(countryside["presets"]) == 2
+        assert len(countryside["moods"]) == 4
         assert data["duration"] == {"min": 4, "max": 15, "default": 8}

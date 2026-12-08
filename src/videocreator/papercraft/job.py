@@ -51,6 +51,7 @@ def run_papercraft_render_job(paths: AppPaths, render_id: int) -> str:
         cmd = build_capture_command(
             site,
             out_dir,
+            world=str(render["world"]),
             preset=str(render["preset"]),
             mood=str(render["mood"]),
             duration_s=float(render["duration_s"]),

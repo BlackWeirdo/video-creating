@@ -8,7 +8,7 @@ from typing import Any
 
 from videocreator.db import get_conn, query_all, query_one, record_audit
 from videocreator.db_rows import file_media_url
-from videocreator.papercraft.engine import MOODS, PRESETS, VENDOR_COMMIT, WORLDS
+from videocreator.papercraft.engine import PRESETS, VENDOR_COMMIT, WORLDS, world_moods
 from videocreator.paths import AppPaths
 from videocreator.pipeline.broll import normalize_broll_clip
 from videocreator.pipeline.probe import probe_video
@@ -139,7 +139,8 @@ def import_papercraft_clip(
         dur_s = normalize_broll_clip(mp4, abs_dest)
 
     world_desc = WORLDS[world]["description"]
-    description = f"Cảnh giấy pop-up: {world_desc} — {PRESETS[preset]}, {MOODS[mood].lower()}"
+    mood_label = world_moods(world)[mood]
+    description = f"Cảnh giấy pop-up: {world_desc} — {PRESETS[preset]}, {mood_label.lower()}"
     tags = ["papercraft", f"papercraft_world:{world}"]
     meta = {
         "source": "papercraft",
