@@ -2,14 +2,16 @@
 from __future__ import annotations
 
 import asyncio
+import shutil
 from pathlib import Path
 
 import pytest
 
 from videocreator.ai.quota import mark_provider_resting
-from videocreator.db import execute, migrate, query_one
+from videocreator.db import DEFAULT_MIGRATIONS_DIR, execute, get_conn, get_user_version, migrate, query_one
 from videocreator.job_store import (
     claim_next_queued_job,
+    complete_job,
     recover_interrupted_jobs,
     requeue_waiting_quota_jobs,
     retry_failed_job,
@@ -298,3 +300,90 @@ def test_retry_failed_job_clears_wake_after(tmp_path: Path) -> None:
     assert retried["wake_after"] is None
     row = query_one(db_file, "SELECT status, wake_after FROM jobs WHERE id = ?", (job_id,))
     assert row is not None and row["status"] == "queued" and row["wake_after"] is None
+
+
+def test_quota_waits_do_not_spend_crash_loop_attempts(tmp_path: Path) -> None:
+    db_file = tmp_path / "app.db"
+    migrate(db_file)
+
+    job_id = enqueue_job(db_file, "analyse_trend", ref_id=451, lane="compute")
+    parked_attempts: list[int] = []
+
+    for _ in range(5):
+        claimed = claim_next_queued_job(db_file, lane="compute")
+        assert claimed is not None and int(claimed["id"]) == job_id
+        complete_job(
+            db_file,
+            job_id,
+            status="waiting_quota",
+            error="Đã hết lượt tải video xu hướng trong ngày.",
+            wake_after_s=0,
+        )
+        parked = query_one(db_file, "SELECT status, attempts FROM jobs WHERE id = ?", (job_id,))
+        assert parked is not None and parked["status"] == "waiting_quota"
+        parked_attempts.append(int(parked["attempts"]))
+        assert wake_expired_quota_jobs(db_file) == 1
+
+    claimed_sixth = claim_next_queued_job(db_file, lane="compute")
+    assert claimed_sixth is not None and int(claimed_sixth["id"]) == job_id
+    sixth_attempts = int(claimed_sixth["attempts"])
+
+    recover_interrupted_jobs(db_file)
+    after_recover = query_one(db_file, "SELECT status, attempts, error FROM jobs WHERE id = ?", (job_id,))
+    assert after_recover is not None
+    assert (
+        parked_attempts == [0, 0, 0, 0, 0]
+        and sixth_attempts == 1
+        and after_recover["status"] == "queued"
+    ), (
+        f"status={after_recover['status']!r}, attempts={after_recover['attempts']}, "
+        f"sixth_attempts={sixth_attempts}, parked_attempts={parked_attempts}"
+    )
+
+    # Also verify the wake_after_s=None branch returns the claimed attempt cleanly
+    claimed_seventh = claim_next_queued_job(db_file, lane="compute")
+    assert claimed_seventh is not None and int(claimed_seventh["attempts"]) == 2
+    complete_job(
+        db_file,
+        job_id,
+        status="waiting_quota",
+        error="claude_cli resting",
+        wake_after_s=None,
+    )
+    after_null_wake = query_one(db_file, "SELECT status, attempts FROM jobs WHERE id = ?", (job_id,))
+    assert after_null_wake is not None
+    assert after_null_wake["status"] == "waiting_quota" and int(after_null_wake["attempts"]) == 1
+
+
+def test_migration_049_resets_inflated_attempts_for_non_terminal_jobs(tmp_path: Path) -> None:
+    migs_upto_48 = tmp_path / "migs_48"
+    migs_upto_48.mkdir(parents=True, exist_ok=True)
+    for sql_file in sorted(DEFAULT_MIGRATIONS_DIR.glob("*.sql")):
+        num = int(sql_file.name.split("_", 1)[0])
+        if num <= 48:
+            shutil.copy2(sql_file, migs_upto_48 / sql_file.name)
+
+    db_file = tmp_path / "app.db"
+    assert migrate(db_file, migrations_dir=migs_upto_48) == 48
+
+    statuses = ("queued", "running", "waiting_quota", "failed", "done")
+    job_ids: list[int] = []
+    for idx, st in enumerate(statuses, start=1):
+        jid = execute(
+            db_file,
+            "INSERT INTO jobs (kind, ref_id, status, lane, attempts) VALUES ('analyse_trend', ?, ?, 'compute', 20)",
+            (idx, st),
+        )
+        job_ids.append(jid)
+
+    ver = migrate(db_file)
+    assert ver == 49
+    with get_conn(db_file) as conn:
+        assert get_user_version(conn) == 49
+
+    got_attempts = []
+    for jid in job_ids:
+        row = query_one(db_file, "SELECT attempts FROM jobs WHERE id = ?", (jid,))
+        assert row is not None
+        got_attempts.append(int(row["attempts"]))
+    assert got_attempts == [0, 1, 0, 20, 20]

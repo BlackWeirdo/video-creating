@@ -387,6 +387,7 @@ def complete_job(
                         error = ?,
                         log_tail = COALESCE(?, log_tail),
                         step = ?,
+                        attempts = CASE WHEN COALESCE(attempts, 0) > 0 THEN attempts - 1 ELSE 0 END,
                         wake_after = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?),
                         finished_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
                     WHERE id = ?
@@ -401,6 +402,7 @@ def complete_job(
                         error = ?,
                         log_tail = COALESCE(?, log_tail),
                         step = ?,
+                        attempts = CASE WHEN COALESCE(attempts, 0) > 0 THEN attempts - 1 ELSE 0 END,
                         wake_after = NULL,
                         finished_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
                     WHERE id = ?
