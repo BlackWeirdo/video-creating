@@ -1,6 +1,9 @@
-"""Real SQLite, JobWorker, and Uvicorn server tests for clean desktop window close (no mocks)."""
+"""Real SQLite, JobWorker, Uvicorn server, and Windows Job Object process tests for clean desktop window close (no mocks)."""
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 import threading
 import time
 from collections.abc import AsyncIterator
@@ -16,7 +19,7 @@ from videocreator.__main__ import _stop_backend, wait_for_health
 from videocreator.app import create_app
 from videocreator.db import migrate, query_one
 from videocreator.jobs import JobRegistry, JobWorker, enqueue_job
-from videocreator.paths import pick_available_port
+from videocreator.paths import REPO_ROOT, pick_available_port
 
 pytestmark = pytest.mark.local
 
@@ -102,3 +105,57 @@ def test_stop_backend_waits_for_lifespan_to_requeue_running_job(tmp_path: Path) 
     finally:
         server.should_exit = True
         thread.join(timeout=12.0)
+
+
+def _run_child_spawning_grandchild(
+    marker: Path, *, enable_job_object: bool
+) -> subprocess.CompletedProcess[bytes]:
+    src_dir = str(REPO_ROOT / "src")
+    env = os.environ.copy()
+    existing_py_path = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = (
+        f"{src_dir}{os.pathsep}{existing_py_path}" if existing_py_path else src_dir
+    )
+    child_code = (
+        "import os, subprocess, sys\n"
+        "import videocreator.__main__ as m\n"
+        "if sys.argv[2] == '1':\n"
+        "    m._kill_children_with_this_process()\n"
+        "    if m._WINDOWS_JOB_HANDLE is None:\n"
+        "        sys.exit(2)\n"
+        "subprocess.Popen([\n"
+        "    sys.executable,\n"
+        "    '-c',\n"
+        "    \"import sys,time; time.sleep(4); open(sys.argv[1],'w').write('x')\",\n"
+        "    sys.argv[1],\n"
+        "])\n"
+        "os._exit(0)\n"
+    )
+    return subprocess.run(
+        [sys.executable, "-c", child_code, str(marker), "1" if enable_job_object else "0"],
+        env=env,
+        timeout=15.0,
+        check=False,
+    )
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows Job Object only")
+def test_kill_children_with_this_process_terminates_grandchild_on_os_exit(
+    tmp_path: Path,
+) -> None:
+    marker = tmp_path / "grandchild_marker.txt"
+    proc = _run_child_spawning_grandchild(marker, enable_job_object=True)
+    assert proc.returncode == 0
+    time.sleep(6.0)
+    assert not marker.exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows Job Object only")
+def test_grandchild_survives_os_exit_without_windows_job_object_control(
+    tmp_path: Path,
+) -> None:
+    marker = tmp_path / "orphan_control_marker.txt"
+    proc = _run_child_spawning_grandchild(marker, enable_job_object=False)
+    assert proc.returncode == 0
+    time.sleep(6.0)
+    assert marker.exists()
