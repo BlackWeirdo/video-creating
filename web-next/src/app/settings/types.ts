@@ -48,3 +48,20 @@ export interface VoiceOption {
   voice: string;
   label: string;
 }
+
+export interface AiProviderStateRow {
+  name: string;
+  resting_until: string | number | null;
+  last_error: string | null;
+}
+
+export interface AiRoutesResponse {
+  provider_states: AiProviderStateRow[];
+}
+
+export interface WakeProviderResponse {
+  woken: boolean;
+  provider: string;
+  requeued_jobs: number;
+}
+
