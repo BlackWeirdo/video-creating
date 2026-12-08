@@ -641,7 +641,6 @@ def main(argv: list[str] | None = None) -> int:
     if sys.stderr is None:
         sys.stderr = open(os.devnull, "w", encoding="utf-8")
     args = parse_args(argv)
-    _kill_children_with_this_process()
     paths = get_paths(args.data_dir)
     boot_log_path = paths.logs_dir / "desktop_boot.log"
     if windowless:
@@ -713,6 +712,7 @@ def main(argv: list[str] | None = None) -> int:
             and host.lower() in ("127.0.0.1", "localhost", "::1")
         ):
             per_launch_token = _secrets.token_urlsafe(32)
+        _kill_children_with_this_process()
         app = create_app(paths.data_dir, bind_host=host, api_token=per_launch_token)
         if args.headless:
             uvicorn.run(app, host=host, port=port, log_level="info")
