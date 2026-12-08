@@ -1,9 +1,12 @@
-"""Real localhost HTTP server + real SQLite tests for HTTP 402 paid-provider cooldown (no mocks)."""
+"""Real localhost HTTP server + real SQLite tests for HTTP 402 paid-provider cooldown and vision precheck (no mocks)."""
 from __future__ import annotations
 
+import asyncio
 import json
+import shutil
 import threading
 import time
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -13,15 +16,25 @@ from pydantic import BaseModel
 
 from videocreator.ai.base import AIError, ProviderQuotaExhausted
 from videocreator.ai.claude import CLAUDE_THIRD_PARTY_KEY_NAME, ClaudeAPIProvider
-from videocreator.ai.quota import is_provider_resting
+from videocreator.ai.quota import clear_provider_rest, is_provider_resting, mark_provider_resting
 from videocreator.ai.retry import PAYMENT_REST_S
 from videocreator.ai.router import RoutedProvider
 from videocreator.config import load_settings, save_settings
 from videocreator.db import migrate, query_one
+from videocreator.jobs import JobRegistry, QuotaWaitRequested, enqueue_job, run_one_job
 from videocreator.paths import AppPaths, get_paths
 from videocreator.secrets_store import SecretsStore
+from videocreator.trends.analyse import analyse_trend_item
+from videocreator.trends.base import TrendItem
+from videocreator.trends.links import run_analyse_trend_job
+from videocreator.trends.rea_reference import _read_rea_outputs
+from videocreator.trends.scan import upsert_trend_item
 
 pytestmark = pytest.mark.local
+
+SAMPLES_DIR = Path(__file__).resolve().parent / "samples"
+CLIP_SHORT_6S = SAMPLES_DIR / "clip1_6s.mp4"
+REA_CLIP1_DIR = SAMPLES_DIR / "rea_clip1"
 
 
 class _SampleSchema(BaseModel):
@@ -163,3 +176,141 @@ def test_http_413_with_402_inside_request_id_does_not_rest_provider(tmp_path: Pa
         assert resting is False
         assert until_ts is None
         assert len(srv.seen_posts) == 1
+
+
+def _copy_rea_clip1(_mp4_path: Path, out_dir: Path) -> dict[str, Any]:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(REA_CLIP1_DIR / "VIDEO.md", out_dir / "VIDEO.md")
+    shutil.copy2(REA_CLIP1_DIR / "breakdown.json", out_dir / "breakdown.json")
+    shutil.copy2(REA_CLIP1_DIR / "storyboard.jpg", out_dir / "storyboard.jpg")
+    (out_dir / "video").mkdir(parents=True, exist_ok=True)
+    for md_file in (REA_CLIP1_DIR / "video").glob("*.md"):
+        shutil.copy2(md_file, out_dir / "video" / md_file.name)
+    return _read_rea_outputs(out_dir)
+
+
+def _seed_trend_item(db_file: Path, *, ext_id: str) -> int:
+    return upsert_trend_item(
+        db_file,
+        TrendItem(
+            source="tiktok",
+            external_id=ext_id,
+            url=f"https://www.tiktok.com/@creator/video/{ext_id}",
+            author="@creator",
+            caption="Mẹo dựng video ngắn giữ chân 3 giây đầu",
+            published_at=datetime(2026, 12, 8, 3, 0, tzinfo=timezone.utc),
+            metrics={"views": 220000, "likes": 8100},
+        ),
+    )
+
+
+def test_routed_provider_rest_seconds_only_when_every_provider_is_resting(tmp_path: Path) -> None:
+    paths = get_paths(tmp_path)
+    migrate(paths.db_file)
+
+    cfg = load_settings(paths.config_file)
+    cfg.ai.routes.vision = ["claude_api"]
+    save_settings(paths.config_file, cfg)
+
+    # 1. Single provider resting 2h -> returns ~7200s
+    mark_provider_resting(
+        paths.db_file,
+        "claude_api",
+        duration_s=PAYMENT_REST_S,
+        error_msg="Claude API payment required: 402 insufficient balance",
+    )
+    wait_single = RoutedProvider(paths, "vision").rest_seconds()
+    assert wait_single is not None
+    assert abs(wait_single - PAYMENT_REST_S) <= 60
+
+    # 2. Second provider in route is free -> None
+    cfg.ai.routes.vision = ["claude_api", "claude_cli"]
+    save_settings(paths.config_file, cfg)
+    assert RoutedProvider(paths, "vision").rest_seconds() is None
+
+    # 3. No provider resting -> None
+    clear_provider_rest(paths.db_file, "claude_api")
+    cfg.ai.routes.vision = ["claude_api"]
+    save_settings(paths.config_file, cfg)
+    assert RoutedProvider(paths, "vision").rest_seconds() is None
+
+
+def test_analyse_trend_item_waits_for_vision_provider_before_downloading(tmp_path: Path) -> None:
+    paths, _secrets = _configure_third_party_claude(tmp_path, "https://proxy.example.com/v1")
+    mark_provider_resting(
+        paths.db_file,
+        "claude_api",
+        duration_s=PAYMENT_REST_S,
+        error_msg="Claude API payment required: 402 insufficient balance",
+    )
+    tid = _seed_trend_item(paths.db_file, ext_id="vision_rest_1")
+
+    download_calls: list[tuple[str, Path]] = []
+
+    def _recording_downloader(url: str, dest: Path) -> bool:
+        download_calls.append((url, dest))
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(CLIP_SHORT_6S, dest)
+        return True
+
+    with pytest.raises(QuotaWaitRequested) as exc_info:
+        analyse_trend_item(
+            paths,
+            tid,
+            downloader_fn=_recording_downloader,
+            decompose_fn=_copy_rea_clip1,
+            transcribe_fn=lambda _p: [],
+        )
+
+    assert "AI nhìn ảnh (vision) đang tạm nghỉ" in str(exc_info.value)
+    assert abs(int(exc_info.value.retry_after_s) - PAYMENT_REST_S) <= 60
+    assert download_calls == []
+
+    ref_count_row = query_one(paths.db_file, "SELECT COUNT(*) AS c FROM reference_videos")
+    assert ref_count_row is not None and int(ref_count_row["c"]) == 0
+    assert not (paths.media_dir / f"reference/rea_{tid}").exists()
+
+
+def test_run_analyse_trend_job_parks_in_waiting_quota_when_vision_is_resting(tmp_path: Path) -> None:
+    paths, _secrets = _configure_third_party_claude(tmp_path, "https://proxy.example.com/v1")
+    mark_provider_resting(
+        paths.db_file,
+        "claude_api",
+        duration_s=PAYMENT_REST_S,
+        error_msg="Claude API payment required: 402 insufficient balance",
+    )
+    tid = _seed_trend_item(paths.db_file, ext_id="vision_rest_job_1")
+
+    registry = JobRegistry()
+    registry.register("analyse_trend", lambda ref_id: run_analyse_trend_job(paths, int(ref_id or 0)))
+    job_id = enqueue_job(paths.db_file, "analyse_trend", ref_id=tid, registry=registry)
+
+    before_dt = datetime.now(timezone.utc)
+    processed = asyncio.run(run_one_job(paths.db_file, registry=registry))
+    after_dt = datetime.now(timezone.utc)
+    assert processed is True
+
+    job_row = query_one(
+        paths.db_file,
+        "SELECT status, attempts, wake_after, step FROM jobs WHERE id = ?",
+        (job_id,),
+    )
+    assert job_row is not None
+    assert job_row["status"] == "waiting_quota"
+    assert int(job_row["attempts"]) == 0
+    assert job_row["wake_after"] is not None
+    wake_dt = datetime.fromisoformat(str(job_row["wake_after"]).replace("Z", "+00:00"))
+    assert abs((wake_dt - before_dt).total_seconds() - PAYMENT_REST_S) <= 60
+    assert abs((wake_dt - after_dt).total_seconds() - PAYMENT_REST_S) <= 60
+    assert str(job_row["step"]).startswith("Tạm chờ hạn mức: AI nhìn ảnh")
+
+    trend_row = query_one(
+        paths.db_file,
+        "SELECT analysis_status, COALESCE(analysis_attempts, 0) AS analysis_attempts FROM trend_items WHERE id = ?",
+        (tid,),
+    )
+    assert trend_row is not None
+    assert trend_row["analysis_status"] == "queued"
+    assert int(trend_row["analysis_attempts"]) == 0
+    ref_count_row = query_one(paths.db_file, "SELECT COUNT(*) AS c FROM reference_videos")
+    assert ref_count_row is not None and int(ref_count_row["c"]) == 0

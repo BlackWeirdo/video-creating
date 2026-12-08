@@ -339,6 +339,13 @@ def analyse_trend_item(
     if source in NO_VIDEO_SOURCES:
         video_status = "no_video_source"
     else:
+        if vision_provider is None:
+            wait_s = get_provider(paths, "vision").rest_seconds()
+            if wait_s is not None:
+                raise QuotaWaitRequested(
+                    "AI nhìn ảnh (vision) đang tạm nghỉ vì nhà cung cấp báo lỗi hạn mức hoặc thanh toán.",
+                    retry_after_s=wait_s,
+                )
         ref_mp4, dl_reason = fetch_reference_video_detailed(
             paths,
             trend_item_id,

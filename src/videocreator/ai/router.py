@@ -66,6 +66,14 @@ class RoutedProvider:
             return list(routes.translator)
         return list(routes.writer)
 
+    def rest_seconds(self) -> int | None:
+        """Returns seconds until the earliest resting provider recovers when every configured provider is resting."""
+        names = self._route_list(load_settings(self.paths.config_file))
+        resting = [n for n in names if is_provider_resting(self.paths.db_file, n)[0]]
+        if not names or len(resting) < len(names):
+            return None
+        return earliest_recovery_seconds(self.paths.db_file, resting)
+
     def _resolve_provider(self, pname: str, settings: Settings) -> AIProvider:
         if pname in self.provider_overrides:
             return self.provider_overrides[pname]
