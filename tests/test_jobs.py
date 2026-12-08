@@ -378,9 +378,9 @@ def test_migration_049_resets_inflated_attempts_for_non_terminal_jobs(tmp_path: 
         job_ids.append(jid)
 
     ver = migrate(db_file)
-    assert ver == 49
+    assert ver >= 49
     with get_conn(db_file) as conn:
-        assert get_user_version(conn) == 49
+        assert get_user_version(conn) == ver
 
     got_attempts = []
     for jid in job_ids:
