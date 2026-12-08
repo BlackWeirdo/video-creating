@@ -11,6 +11,7 @@ R = TypeVar("R")
 
 MAX_NETWORK_ATTEMPTS = 3
 QUOTA_REST_S = 1800
+PAYMENT_REST_S = 2 * 3600
 
 
 def _matches_any(exc: Exception, lower_msg: str, markers: tuple[str, ...]) -> bool:
@@ -49,6 +50,14 @@ def call_api_with_retry(
             can_retry = attempt < MAX_NETWORK_ATTEMPTS - 1
             if _matches_any(exc, lower, auth_markers):
                 raise ProviderAuthError(provider, f"{label} auth error: {msg}") from exc
+            if (
+                getattr(exc, "status_code", None) == 402
+                or "insufficient_balance" in lower
+                or "credit balance is too low" in lower
+            ):
+                raise ProviderQuotaExhausted(
+                    provider, f"{label} payment required: {msg}", retry_after_s=PAYMENT_REST_S
+                ) from exc
             if _matches_any(exc, lower, quota_markers):
                 if can_retry:
                     time.sleep(2 ** attempt)
