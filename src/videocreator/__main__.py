@@ -31,6 +31,7 @@ from videocreator.paths import (
 from videocreator.secrets_store import SecretsStore
 
 ERROR_ALREADY_EXISTS = 183
+DESKTOP_SHUTDOWN_WAIT_S = 20.0
 
 
 class SingleInstanceLock:
@@ -444,6 +445,16 @@ def _show_window_or_browser(base_url: str, server_thread: threading.Thread) -> N
             pass
 
 
+def _stop_backend(app: Any, server: uvicorn.Server, thread: threading.Thread) -> None:
+    """Signals the embedded Uvicorn server to exit and waits for lifespan teardown."""
+    server.should_exit = True
+    shutdown_complete = getattr(getattr(app, "state", None), "shutdown_complete", None)
+    if shutdown_complete is not None:
+        shutdown_complete.wait(timeout=DESKTOP_SHUTDOWN_WAIT_S)
+    else:
+        thread.join(timeout=5.0)
+
+
 def _run_desktop_window(
     app: Any,
     host: str,
@@ -524,8 +535,7 @@ def _run_desktop_window(
         if instance_info_path is not None:
             instance_info_path.unlink(missing_ok=True)
         stop_nextjs_standalone(ui_proc)
-        server.should_exit = True
-        thread.join(timeout=5.0)
+        _stop_backend(app, server, thread)
     return 0
 
 

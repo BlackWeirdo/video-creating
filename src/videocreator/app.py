@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -63,6 +64,7 @@ def create_app(
     )
     tg_service = TelegramBotService(paths, secrets)
     scheduler = AppScheduler(paths)
+    shutdown_complete = threading.Event()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -128,37 +130,40 @@ def create_app(
         try:
             yield
         finally:
-            if reconcile_task is not None and not reconcile_task.done():
-                reconcile_task.cancel()
-                try:
-                    await reconcile_task
-                except BaseException:
-                    pass
-            if trend_catchup_task is not None and not trend_catchup_task.done():
-                trend_catchup_task.cancel()
-                try:
-                    await trend_catchup_task
-                except BaseException:
-                    pass
-            if sidecar_task is not None and not sidecar_task.done():
-                sidecar_task.cancel()
-                try:
-                    await sidecar_task
-                except BaseException:
-                    pass
-            if tg_task is not None and not tg_task.done():
-                tg_task.cancel()
-                try:
-                    await tg_task
-                except BaseException:
-                    pass
-            scheduler.stop()
-            await tg_service.stop()
-            await worker.stop()
-            from videocreator.muse_gateway.sidecar import stop_muse_sidecar
+            try:
+                if reconcile_task is not None and not reconcile_task.done():
+                    reconcile_task.cancel()
+                    try:
+                        await reconcile_task
+                    except BaseException:
+                        pass
+                if trend_catchup_task is not None and not trend_catchup_task.done():
+                    trend_catchup_task.cancel()
+                    try:
+                        await trend_catchup_task
+                    except BaseException:
+                        pass
+                if sidecar_task is not None and not sidecar_task.done():
+                    sidecar_task.cancel()
+                    try:
+                        await sidecar_task
+                    except BaseException:
+                        pass
+                if tg_task is not None and not tg_task.done():
+                    tg_task.cancel()
+                    try:
+                        await tg_task
+                    except BaseException:
+                        pass
+                scheduler.stop()
+                await tg_service.stop()
+                await worker.stop()
+                from videocreator.muse_gateway.sidecar import stop_muse_sidecar
 
-            stop_muse_sidecar(paths, only_if_owned=True)
-            logger.info("Stopped Video Creator")
+                stop_muse_sidecar(paths, only_if_owned=True)
+                logger.info("Stopped Video Creator")
+            finally:
+                shutdown_complete.set()
 
     app = FastAPI(
         title="Video Creator",
@@ -176,6 +181,7 @@ def create_app(
     app.state.scheduler = scheduler
     app.state.tg_service = tg_service
     app.state.api_token = eff_token
+    app.state.shutdown_complete = shutdown_complete
     app.add_middleware(
         NonLocalhostBasicAuthMiddleware,
         config_file=paths.config_file,
