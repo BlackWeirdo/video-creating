@@ -14,6 +14,7 @@ from videocreator.db import get_conn, migrate, query_all, query_one
 from videocreator.papercraft.engine import (
     PRESETS,
     VENDOR_DIR,
+    WORLDS,
     WORLDS_DIR,
     build_capture_command,
     probe_papercraft_gpu,
@@ -131,7 +132,11 @@ def test_papercraft_api_nested_world_options_and_world_scoped_rejection(
         status_data = resp_status.json()
         assert "presets" not in status_data
         assert "moods" not in status_data
-        assert len(status_data["worlds"]) >= 1
+        assert [w["id"] for w in status_data["worlds"]] == [
+            "countryside",
+            "silver_night_garden",
+            "gift_shop",
+        ]
 
         countryside = status_data["worlds"][0]
         assert countryside["id"] == "countryside"
@@ -255,19 +260,84 @@ def test_silver_night_garden_metadata_and_glide_capture_command(tmp_path: Path) 
         )
 
 
+def test_gift_shop_metadata_and_glide_capture_command(tmp_path: Path) -> None:
+    assert "trống" in str(WORLDS["gift_shop"]["description"]).lower()
+    assert world_presets("gift_shop") == ("rise", "idle", "glide")
+    assert world_moods("gift_shop") == {
+        "day": "Ban ngày",
+        "golden": "Nắng chiều",
+        "dusk": "Hoàng hôn, đèn tiệm bật",
+        "night": "Ban đêm, tủ kính sáng",
+    }
+
+    site = tmp_path / "site"
+    out_dir = tmp_path / "out"
+    expected_glide_dusk = [
+        find_python_runtime(),
+        "-I",
+        "-X",
+        "utf8",
+        str(VENDOR_DIR / "scripts" / "capture.py"),
+        str(site),
+        "clip:timeline=8,30,3.2",
+        "--page",
+        "world/index.html?cam=glide&dur=8&mood=dusk",
+        "--size",
+        "reel",
+        "--out",
+        str(out_dir),
+    ]
+    assert (
+        build_capture_command(
+            site,
+            out_dir,
+            world="gift_shop",
+            preset="glide",
+            mood="dusk",
+            duration_s=8,
+        )
+        == expected_glide_dusk
+    )
+
+
+def _extract_js_import_specifiers(js_source: str) -> list[str]:
+    stripped = re.sub(r"//[^\n]*", "", js_source)
+    stripped = re.sub(r"/\*.*?\*/", "", stripped, flags=re.DOTALL)
+    specs: list[str] = []
+    for pat in (
+        re.compile(r"\bimport\s+[\s\S]*?\bfrom\s*['\"]([^'\"]+)['\"]"),
+        re.compile(r"\bimport\s*['\"]([^'\"]+)['\"]"),
+        re.compile(r"\bimport\s*\(\s*['\"]([^'\"]+)['\"]\s*\)"),
+    ):
+        specs.extend(m.group(1) for m in pat.finditer(stripped))
+    return specs
+
+
+def _is_allowed_world_import(spec: str, world_dir: Path) -> bool:
+    if ".." in spec:
+        return False
+    if spec == "three":
+        return True
+    if spec == "papercraft/templates/popup-3d/harness.js":
+        return True
+    if spec.startswith("papercraft/lib/") and "/" not in spec[len("papercraft/lib/") :]:
+        return spec.endswith(".js")
+    if spec.startswith("./") and "/" not in spec[2:]:
+        return (world_dir / spec[2:]).is_file()
+    return False
+
+
 def test_custom_world_js_files_have_no_forbidden_imports() -> None:
+    dir_names = {d.name for d in WORLDS_DIR.iterdir() if d.is_dir()}
+    assert dir_names == set(WORLDS.keys())
+
     countryside_js = list((WORLDS_DIR / "countryside").rglob("*.js"))
     assert countryside_js == []
 
-    world_dirs = sorted(
+    custom_world_dirs = sorted(
         d for d in WORLDS_DIR.iterdir() if d.is_dir() and d.name != "countryside"
     )
-    assert [d.name for d in world_dirs] == ["silver_night_garden"]
-
-    js_files = sorted(p for d in world_dirs for p in d.rglob("*.js"))
-    rel_names = [p.relative_to(WORLDS_DIR).as_posix() for p in js_files]
-    assert "silver_night_garden/scene.js" in rel_names
-    assert "silver_night_garden/pieces.js" in rel_names
+    assert len(custom_world_dirs) >= 2
 
     forbidden_patterns = (
         re.compile(r"papercraft/examples/"),
@@ -275,18 +345,30 @@ def test_custom_world_js_files_have_no_forbidden_imports() -> None:
         re.compile(r"https?://", re.IGNORECASE),
     )
 
-    for js_path in js_files:
-        text = js_path.read_text(encoding="utf-8")
-        assert "\ufffd" not in text, f"Corrupted UTF-8 in {js_path}"
-        first_line = text.splitlines()[0] if text.splitlines() else ""
-        assert first_line.startswith("//"), f"Missing JS header comment in {js_path}"
-        assert "Video Creator V2" in first_line and "30e9aaf" in first_line, (
-            f"Missing MIT commit attribution header in {js_path}"
-        )
-        for pat in forbidden_patterns:
-            assert pat.search(text) is None, (
-                f"Forbidden reference matching {pat.pattern!r} found in {js_path}"
+    for world_dir in custom_world_dirs:
+        assert (world_dir / "index.html").is_file(), f"Missing index.html in {world_dir}"
+        assert (world_dir / "scene.js").is_file(), f"Missing scene.js in {world_dir}"
+        assert (world_dir / "pieces.js").is_file(), f"Missing pieces.js in {world_dir}"
+
+        js_files = sorted(world_dir.rglob("*.js"))
+        for js_path in js_files:
+            text = js_path.read_text(encoding="utf-8")
+            assert "\ufffd" not in text, f"Corrupted UTF-8 in {js_path}"
+            first_line = text.splitlines()[0] if text.splitlines() else ""
+            assert first_line.startswith("//"), f"Missing JS header comment in {js_path}"
+            assert "Video Creator V2" in first_line and "30e9aaf" in first_line, (
+                f"Missing MIT commit attribution header in {js_path}"
             )
+            for pat in forbidden_patterns:
+                assert pat.search(text) is None, (
+                    f"Forbidden reference matching {pat.pattern!r} found in {js_path}"
+                )
+            specs = _extract_js_import_specifiers(text)
+            assert specs, f"Expected at least one ES module import in {js_path}"
+            for spec in specs:
+                assert _is_allowed_world_import(spec, world_dir), (
+                    f"Disallowed import {spec!r} in {js_path}"
+                )
 
 
 def _ffprobe_nb_frames(mp4: Path) -> int:
@@ -314,23 +396,32 @@ def _ffprobe_nb_frames(mp4: Path) -> int:
 
 
 @pytest.mark.slow
-def test_silver_night_garden_real_gpu_glide_render_4s(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("world", "mood"),
+    [
+        ("silver_night_garden", "night"),
+        ("gift_shop", "night"),
+    ],
+)
+def test_custom_world_real_gpu_glide_render_4s(
+    tmp_path: Path, world: str, mood: str
+) -> None:
     gpu = probe_papercraft_gpu(refresh=True)
     if not gpu.get("available"):
         pytest.skip(str(gpu.get("reason") or "GPU unavailable for papercraft"))
 
-    paths = get_paths(tmp_path / "Vườn Đêm Ánh Bạc")
+    paths = get_paths(tmp_path / f"Dữ liệu {world}")
     migrate(paths.db_file)
     ws_id = create_workspace(
-        paths.db_file, name="Silver Night Garden Slow", content_policy="full_ai"
+        paths.db_file, name=f"Slow {world}", content_policy="full_ai"
     )
 
     render = create_papercraft_render(
         paths.db_file,
         workspace_id=ws_id,
-        world="silver_night_garden",
+        world=world,
         preset="glide",
-        mood="night",
+        mood=mood,
         duration_s=4,
     )
     summary = run_papercraft_render_job(paths, int(render["id"]))
@@ -363,5 +454,6 @@ def test_silver_night_garden_real_gpu_glide_render_4s(tmp_path: Path) -> None:
     )
     assert shot is not None
     assert int(shot["has_product"]) == 0
-    assert "đêm khuya, đom đóm" in str(shot["description"]).lower()
+    expected_mood_label = world_moods(world)[mood].lower()
+    assert expected_mood_label in str(shot["description"]).lower()
     assert not (paths.work_dir / "papercraft" / str(render["id"])).exists()

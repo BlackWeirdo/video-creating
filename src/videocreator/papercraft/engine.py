@@ -45,6 +45,20 @@ WORLDS: dict[str, dict[str, Any]] = {
             "night": "Đêm khuya, đom đóm",
         },
     },
+    "gift_shop": {
+        "label": "Tiệm quà giấy",
+        "description": (
+            "Mặt tiền tiệm quà nhỏ ở góc phố yên tĩnh: tủ kính vòm với giá nhung trống "
+            "và chồng hộp quà buộc nơ, mái hiên sọc, chậu cây, biển treo hình trăng sao và dây đèn"
+        ),
+        "presets": ("rise", "idle", "glide"),
+        "moods": {
+            "day": "Ban ngày",
+            "golden": "Nắng chiều",
+            "dusk": "Hoàng hôn, đèn tiệm bật",
+            "night": "Ban đêm, tủ kính sáng",
+        },
+    },
 }
 
 PRESETS: dict[str, str] = {
