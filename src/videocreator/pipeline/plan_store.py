@@ -74,6 +74,7 @@ def load_source_shots(
     preferred_shot_ids: list[int] | None = None,
     collection: bool = False,
     workspace_id: int | None = None,
+    required_shot_ids: list[int] | set[int] | tuple[int, ...] | None = None,
     papercraft_worlds: list[str] | tuple[str, ...] | None = None,
 ) -> list[dict[str, Any]]:
     """Shots of one footage, or a focused part of the shot library when `footage_id` is None.
@@ -82,7 +83,9 @@ def load_source_shots(
     `LIBRARY_SHOT_LIMIT` of them, see `select_library_shots`. Shots a suggestion recommends are
     kept even if undescribed; a library with no description at all falls back to every shot."""
     if footage_id is None:
-        wanted = set(preferred_shot_ids or [])
+        req_list = list(dict.fromkeys(int(i) for i in (required_shot_ids or [])))
+        req_set = set(req_list)
+        wanted = set(preferred_shot_ids or []) | req_set
         has_ws = workspace_id is not None and int(workspace_id) > 0
         allowed_worlds: list[str] = (
             list(papercraft_worlds)
@@ -112,7 +115,7 @@ def load_source_shots(
                 """,
                 (int(workspace_id),),  # type: ignore[arg-type]
             )
-            all_shots = filter_papercraft_shots(all_shots, allowed_worlds)
+            all_shots = filter_papercraft_shots(all_shots, allowed_worlds, keep_ids=req_set)
             has_real_shot = any(
                 int(r.get("is_text_card") or 0) != 1 and int(r.get("is_backdrop") or 0) != 1
                 for r in all_shots
@@ -178,7 +181,7 @@ def load_source_shots(
                     """,
                     (int(workspace_id),),  # type: ignore[arg-type]
                 )
-                all_shots = filter_papercraft_shots(all_shots, allowed_worlds)
+                all_shots = filter_papercraft_shots(all_shots, allowed_worlds, keep_ids=req_set)
                 all_shots = [
                     r for r in all_shots if int(r.get("is_text_card") or 0) != 1 or int(r["id"]) in wanted
                 ]
@@ -187,7 +190,33 @@ def load_source_shots(
         described = [
             r for r in all_shots if str(r.get("description") or "").strip() or int(r["id"]) in wanted
         ]
-        return select_library_shots(described or all_shots, preferred_shot_ids, collection=collection)
+        pool = described or all_shots
+        if not req_list:
+            return select_library_shots(pool, preferred_shot_ids, collection=collection)
+
+        eff_preferred = list(
+            dict.fromkeys([*req_list, *(int(i) for i in (preferred_shot_ids or []))])
+        )
+        eff_limit = max(LIBRARY_SHOT_LIMIT, len(req_list))
+        selected = select_library_shots(
+            pool,
+            eff_preferred,
+            limit=eff_limit,
+            collection=collection,
+        )
+        pool_by_id = {int(r["id"]): r for r in pool}
+        selected_ids = {int(r["id"]) for r in selected}
+        for rid in req_list:
+            if rid in pool_by_id and rid not in selected_ids:
+                if len(selected) >= eff_limit:
+                    for idx in range(len(selected) - 1, -1, -1):
+                        if int(selected[idx]["id"]) not in req_set:
+                            selected_ids.discard(int(selected[idx]["id"]))
+                            selected.pop(idx)
+                            break
+                selected.append(pool_by_id[rid])
+                selected_ids.add(rid)
+        return selected
     footage = query_one(paths.db_file, "SELECT * FROM footage WHERE id = ?", (footage_id,))
     if footage is None:
         raise LookupError(f"Footage #{footage_id} not found")

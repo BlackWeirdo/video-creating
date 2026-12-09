@@ -981,14 +981,43 @@ def _enqueue_plan_for_suggestion(
         fallback_shot = ensure_full_ai_canvas_shot(paths, ws_id, ws_aspect)
         merged_rec_ids.append(fallback_shot)
 
+    sorted_ready = sorted(
+        (r for r in ready_reqs if r.get("shot_id") is not None),
+        key=lambda r: (int(r["beat_idx"]), int(r.get("id") or 0)),
+    )
+    required_shots: list[dict[str, Any]] = []
+    seen_req_sids: set[int] = set()
+    beats_list = formula.get("beats") if isinstance(formula.get("beats"), list) else []
+    for r in sorted_ready:
+        sid_val = int(r["shot_id"])
+        if sid_val in seen_req_sids:
+            continue
+        seen_req_sids.add(sid_val)
+        b_i = int(r["beat_idx"])
+        beat_desc = ""
+        if 0 <= b_i < len(beats_list) and isinstance(beats_list[b_i], dict):
+            beat_desc = str(beats_list[b_i].get("description") or "").strip()
+        req_prompt = str(r.get("prompt") or "").strip()
+        note = (beat_desc or req_prompt)[:160]
+        required_shots.append(
+            {
+                "shot_id": sid_val,
+                "beat_index": b_i,
+                "role": str(r.get("role") or "closeup"),
+                "note": note,
+            }
+        )
+
     formula["recommended_shot_ids"] = merged_rec_ids
     formula["beat_shot_map"] = [beat_map_by_idx[k] for k in sorted(beat_map_by_idx)]
+    formula["required_shots"] = required_shots
 
     stored_formula = loads_or(sug.get("formula_json"), {})
     if not isinstance(stored_formula, dict):
         stored_formula = {}
     stored_formula["recommended_shot_ids"] = merged_rec_ids
     stored_formula["beat_shot_map"] = formula["beat_shot_map"]
+    stored_formula["required_shots"] = required_shots
     with get_conn(paths.db_file) as conn:
         conn.execute(
             "UPDATE suggestions SET formula_json = ? WHERE id = ?",

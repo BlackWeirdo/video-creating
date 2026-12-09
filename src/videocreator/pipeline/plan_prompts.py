@@ -325,6 +325,7 @@ def build_shot_mapping_prompt(
     content_kind: str = "promo",
     voice_lang: str = "vi",
     used_shot_sets: list[list[int]] | None = None,
+    required_shots: list[dict[str, Any]] | None = None,
     papercraft_limits: bool = False,
 ) -> str:
     """Step-2 prompt: maps each line of `script` to a real shot in order and writes 4 platform captions."""
@@ -355,6 +356,21 @@ def build_shot_mapping_prompt(
             "(ưu tiên shot chưa dùng; được dùng lại shot nếu kho không đủ)."
         )
 
+    required_block = ""
+    rule_6 = ""
+    if required_shots:
+        req_lines = [
+            f"- shot_id={int(r['shot_id'])} — nhịp {int(r.get('beat_index', 0))} ({r.get('role') or 'closeup'}): {str(r.get('note') or '').strip()}"
+            for r in required_shots
+        ]
+        required_block = (
+            "\n\nSHOT BẮT BUỘC (cảnh đã dựng riêng cho video này, mỗi shot phải dùng ít nhất 1 lần, ở dòng có nội dung hợp với nhịp của nó):\n"
+            + "\n".join(req_lines)
+        )
+        rule_6 = (
+            "\n6. Mỗi `shot_id` trong khối SHOT BẮT BUỘC ở trên phải xuất hiện ít nhất một lần trong `shots`."
+        )
+
     rule_7 = (
         "\n7. Shot có tag `papercraft` không được đặt ở dòng 0, và tối đa 2 đoạn cảnh giấy mỗi video."
         if papercraft_limits
@@ -374,6 +390,7 @@ def build_shot_mapping_prompt(
         + used_sets_block
         + "\n\nDANH SÁCH SHOT CÓ THẬT (CHỈ ĐƯỢC CHỌN shot_id TRONG DANH SÁCH NÀY):\n"
         + "\n".join(shot_lines)
+        + required_block
         + facts_section
         + "\n\nQUY TẮC BẮT BUỘC (BR-PRD-04..05, BR-CAP-01, FR-PLN-02):\n"
         + "1. Chỉ dùng `shot_id` có trong danh sách trên; `start_s` và `duration_s` phải nằm trong phạm vi của shot đó (`duration_s >= 0.7`).\n"
@@ -381,5 +398,6 @@ def build_shot_mapping_prompt(
         + "3. Trả về đủ 4 caption riêng biệt: `facebook` (3-5 hashtag), `instagram` (3-8 hashtag), `threads` (<=500 ký tự, tối đa 1 hashtag), `tiktok` (3-6 hashtag).\n"
         + "4. Kịch bản chỉ dùng shot của MỘT sản phẩm (được thêm shot 'Không gắn sản phẩm'), trừ khi `formula` chứa `collection` hoặc `suu-tap`.\n"
         + "5. Không đặt cùng một `shot_id` ở hai dòng liền nhau, trừ khi đoạn sau bắt đầu từ chỗ đoạn trước kết thúc (không chiếu lại cùng một đoạn). Nếu phải dùng lại shot vì kho ít, hãy xen một shot khác vào giữa."
+        + rule_6
         + rule_7
     )

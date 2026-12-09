@@ -134,6 +134,36 @@ def create_remix_plans(
         else []
     )
     papercraft_limits = bool(channel_worlds)
+
+    parsed_req_entries: list[dict[str, Any]] = []
+    if use_library and isinstance(formula_dict.get("required_shots"), list):
+        seen_req_ids: set[int] = set()
+        for entry in formula_dict["required_shots"]:
+            if not isinstance(entry, dict):
+                continue
+            raw_sid = entry.get("shot_id")
+            if isinstance(raw_sid, bool) or raw_sid is None:
+                continue
+            try:
+                sid_int = int(raw_sid)
+            except (TypeError, ValueError):
+                continue
+            if sid_int <= 0 or sid_int in seen_req_ids:
+                continue
+            seen_req_ids.add(sid_int)
+            try:
+                b_idx_int = int(entry.get("beat_index", 0))
+            except (TypeError, ValueError):
+                b_idx_int = 0
+            parsed_req_entries.append(
+                {
+                    "shot_id": sid_int,
+                    "beat_index": b_idx_int,
+                    "role": str(entry.get("role") or "closeup"),
+                    "note": str(entry.get("note") or "")[:160],
+                }
+            )
+
     shots = [
         with_parsed_lists(row)
         for row in load_source_shots(
@@ -142,10 +172,24 @@ def create_remix_plans(
             preferred_shot_ids=[int(i) for i in formula_dict.get("recommended_shot_ids") or [] if str(i).isdigit()],
             collection=is_collection_formula(formula_name),
             workspace_id=eff_ws_id if workspace_id is not None or suggestion_id is not None else None,
+            required_shot_ids=[int(e["shot_id"]) for e in parsed_req_entries],
             papercraft_worlds=channel_worlds,
         )
     ]
     shot_map: dict[int, dict[str, Any]] = {int(shot["id"]): shot for shot in shots}
+    active_required_shots: list[dict[str, Any]] = []
+    for entry in parsed_req_entries:
+        rsid = int(entry["shot_id"])
+        if rsid not in shot_map:
+            logger.warning(
+                "Required shot #%d for suggestion #%s is no longer in shot_map; dropping requirement",
+                rsid,
+                suggestion_id,
+            )
+            continue
+        active_required_shots.append(entry)
+    required_ids: list[int] = [int(e["shot_id"]) for e in active_required_shots]
+    required_id_set: set[int] = set(required_ids)
     only_asset_shots = bool(shots) and all(
         shot.get("asset_id") and not shot.get("footage_id") for shot in shots
     )
@@ -213,6 +257,7 @@ def create_remix_plans(
     word_budget = max(1, round(target_duration_s * wps))
     cut_pace = ref_cut_pace if (ref_cut_pace is not None and ref_cut_pace > 0) else 2.5
     suggested_lines = max(3, min(12, round(target_duration_s / cut_pace)))
+    suggested_lines = min(12, max(suggested_lines, len(required_ids)))
 
     writer = writer_provider or get_provider(paths, "writer")
     script_prompt = build_script_prompt(
@@ -236,6 +281,8 @@ def create_remix_plans(
     created_video_ids: list[int] = []
     batch_shot_sets: list[list[int]] = []
     jaccard_rejected = 0
+    rule_rejected = 0
+    last_rule_error = ""
     max_words = round(word_budget * 1.15, 6)
     for draft in script_batch.scripts:
         if len(created_video_ids) >= count:
@@ -271,6 +318,7 @@ def create_remix_plans(
             content_kind=eff_content_kind,
             voice_lang=voice_lang,
             used_shot_sets=[*prior_shot_sets, *batch_shot_sets],
+            required_shots=active_required_shots or None,
             papercraft_limits=papercraft_limits,
         )
         mapping = writer.generate_json(mapping_prompt, ShotMapping)
@@ -286,9 +334,15 @@ def create_remix_plans(
         problems = plan_shot_rule_problems(
             [int(m.shot_id) for m in mapping.shots],
             shot_map,
+            required_shot_ids=required_ids,
             papercraft_limits=papercraft_limits,
         )
         if problems:
+            logger.info(
+                "Retrying step-2 shot mapping for '%s' after rule problems: %s",
+                draft.title,
+                "; ".join(problems),
+            )
             retry_prompt = (
                 mapping_prompt
                 + f"\n\nLẦN TRƯỚC SAI: {'; '.join(problems)}. "
@@ -329,9 +383,19 @@ def create_remix_plans(
                 allow_broll_hook=only_asset_shots or has_structured_beats,
                 allow_unlimited_broll=only_asset_shots or has_structured_beats,
                 reference_cut_pace_s=ref_cut_pace,
+                required_shot_ids=required_id_set or None,
                 papercraft_limits=papercraft_limits,
             )
         except ValueError as val_err:
+            final_d4_problems = plan_shot_rule_problems(
+                [int(m.shot_id) for m in mapping.shots],
+                shot_map,
+                required_shot_ids=required_ids,
+                papercraft_limits=papercraft_limits,
+            )
+            if final_d4_problems:
+                rule_rejected += 1
+                last_rule_error = "; ".join(final_d4_problems)
             logger.warning("Skipping invalid plan candidate: %s", val_err)
             continue
 
@@ -405,6 +469,11 @@ def create_remix_plans(
             raise ValueError(
                 "Các kịch bản hợp lệ đều trùng hơn 70% shot với video đã có (FR-PLN-03); "
                 "kho cảnh của kênh còn ít. Hãy thêm cảnh/footage hoặc từ chối video cũ không dùng rồi thử lại."
+            )
+        if rule_rejected > 0:
+            raise ValueError(
+                "AI dựng kịch bản không dùng đúng các cảnh đã tạo riêng cho ý tưởng này "
+                f"({last_rule_error}). Hãy bấm dựng lại."
             )
         raise ValueError("Không có kịch bản hợp lệ nào được tạo từ phản hồi của AI.")
 

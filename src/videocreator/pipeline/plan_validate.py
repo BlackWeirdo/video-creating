@@ -155,9 +155,19 @@ def plan_shot_rule_problems(
     required_shot_ids: set[int] | list[int] | tuple[int, ...] | None = None,
     papercraft_limits: bool = False,
 ) -> list[str]:
-    """Checks Vietnamese shot-placement rules (papercraft opening/segment cap; Commit 2 adds `required_shot_ids`)."""
-    _ = required_shot_ids
+    """Checks Vietnamese shot-placement rules: missing `required_shot_ids` and papercraft opening/segment limits (D4)."""
     problems: list[str] = []
+    used_set = {int(s) for s in shot_ids}
+    if required_shot_ids:
+        ordered_req: list[int] = (
+            sorted(int(i) for i in required_shot_ids)
+            if isinstance(required_shot_ids, (set, frozenset))
+            else list(dict.fromkeys(int(i) for i in required_shot_ids))
+        )
+        for req_sid in ordered_req:
+            if req_sid not in used_set:
+                problems.append(f"thiếu shot bắt buộc #{req_sid}")
+
     if papercraft_limits and shot_ids:
         first_sid = int(shot_ids[0])
         if _is_papercraft_shot(shot_map.get(first_sid)):
