@@ -136,6 +136,7 @@ def test_papercraft_api_nested_world_options_and_world_scoped_rejection(
             "countryside",
             "silver_night_garden",
             "gift_shop",
+            "vanity_corner",
         ]
 
         countryside = status_data["worlds"][0]
@@ -149,6 +150,19 @@ def test_papercraft_api_nested_world_options_and_world_scoped_rejection(
             {"id": "golden", "label": "Nắng chiều"},
             {"id": "dusk", "label": "Hoàng hôn"},
             {"id": "night", "label": "Ban đêm"},
+        ]
+
+        vanity_corner = status_data["worlds"][3]
+        assert vanity_corner["id"] == "vanity_corner"
+        assert vanity_corner["presets"] == [
+            {"id": "rise", "label": "Dựng lên từ mặt giấy"},
+            {"id": "idle", "label": "Thế giới đã dựng, chuyển động nhẹ"},
+            {"id": "glide", "label": "Camera lướt chậm qua cảnh"},
+        ]
+        assert vanity_corner["moods"] == [
+            {"id": "day", "label": "Nắng sớm qua cửa sổ"},
+            {"id": "golden", "label": "Nắng chiều"},
+            {"id": "night", "label": "Đèn bàn buổi tối"},
         ]
 
         resp_glide = client.post(
@@ -165,6 +179,21 @@ def test_papercraft_api_nested_world_options_and_world_scoped_rejection(
         detail = resp_glide.json()["detail"]
         assert "'glide'" in detail
         assert "rise, idle" in detail
+
+        resp_vanity_dusk = client.post(
+            "/api/v1/papercraft/renders",
+            json={
+                "workspace_id": full_ai_ws,
+                "world": "vanity_corner",
+                "preset": "glide",
+                "mood": "dusk",
+                "duration_s": 8,
+            },
+        )
+        assert resp_vanity_dusk.status_code == 400
+        vanity_detail = resp_vanity_dusk.json()["detail"]
+        assert "'dusk'" in vanity_detail
+        assert "day, golden, night" in vanity_detail
 
         assert query_all(paths.db_file, "SELECT id FROM papercraft_renders") == []
         assert (
@@ -300,6 +329,55 @@ def test_gift_shop_metadata_and_glide_capture_command(tmp_path: Path) -> None:
     )
 
 
+def test_vanity_corner_metadata_and_capture_commands(tmp_path: Path) -> None:
+    assert "trống" in str(WORLDS["vanity_corner"]["description"]).lower()
+    assert world_presets("vanity_corner") == ("rise", "idle", "glide")
+    assert world_moods("vanity_corner") == {
+        "day": "Nắng sớm qua cửa sổ",
+        "golden": "Nắng chiều",
+        "night": "Đèn bàn buổi tối",
+    }
+
+    site = tmp_path / "site"
+    out_dir = tmp_path / "out"
+    expected_idle_night = [
+        find_python_runtime(),
+        "-I",
+        "-X",
+        "utf8",
+        str(VENDOR_DIR / "scripts" / "capture.py"),
+        str(site),
+        "clip:video=8,30,-,3.2",
+        "--page",
+        "world/index.html?mood=night",
+        "--size",
+        "reel",
+        "--out",
+        str(out_dir),
+    ]
+    assert (
+        build_capture_command(
+            site,
+            out_dir,
+            world="vanity_corner",
+            preset="idle",
+            mood="night",
+            duration_s=8,
+        )
+        == expected_idle_night
+    )
+
+    with pytest.raises(ValueError, match="Bầu không khí không hợp lệ: 'dusk'"):
+        build_capture_command(
+            site,
+            out_dir,
+            world="vanity_corner",
+            preset="rise",
+            mood="dusk",
+            duration_s=8,
+        )
+
+
 def _extract_js_import_specifiers(js_source: str) -> list[str]:
     stripped = re.sub(r"//[^\n]*", "", js_source)
     stripped = re.sub(r"/\*.*?\*/", "", stripped, flags=re.DOTALL)
@@ -401,6 +479,7 @@ def _ffprobe_nb_frames(mp4: Path) -> int:
     [
         ("silver_night_garden", "night"),
         ("gift_shop", "night"),
+        ("vanity_corner", "golden"),
     ],
 )
 def test_custom_world_real_gpu_glide_render_4s(

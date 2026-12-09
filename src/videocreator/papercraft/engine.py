@@ -59,6 +59,19 @@ WORLDS: dict[str, dict[str, Any]] = {
             "night": "Ban đêm, tủ kính sáng",
         },
     },
+    "vanity_corner": {
+        "label": "Góc bàn trang điểm",
+        "description": (
+            "Góc phòng pop-up hai vách và sàn gỗ: bàn trang điểm với gương tròn, "
+            "khay trang sức trống, bình hoa, cửa sổ rèm mỏng có vệt nắng, ghế đôn, chậu cây và khung tranh hình khối"
+        ),
+        "presets": ("rise", "idle", "glide"),
+        "moods": {
+            "day": "Nắng sớm qua cửa sổ",
+            "golden": "Nắng chiều",
+            "night": "Đèn bàn buổi tối",
+        },
+    },
 }
 
 PRESETS: dict[str, str] = {
