@@ -802,8 +802,8 @@ def test_end_to_end_trend_to_studio_api_router_trend_alignment_and_auto_revision
     assert res["version"] == 2  # v1 scored 6.8 (<8.0) -> auto-revised to v2 (9.0/10)!
     assert api_prov.calls == ["plan", "scene_v1", "revise_v2"]
     assert len(vision_scorer.calls) == 2
-    # Storyboard JPEG was appended to thumbnails for Vision trend_alignment comparison!
-    assert vision_scorer.calls[0]["thumbs"][-1].name == "storyboard.jpg"
+    # Storyboard JPEG was fitted and appended to thumbnails for Vision trend_alignment comparison!
+    assert vision_scorer.calls[0]["thumbs"][-1].name == "storyboard_1024.jpg"
 
     final_video = query_one(paths.db_file, "SELECT * FROM videos WHERE id = ?", (studio_sess["video_id"],))
     assert final_video is not None

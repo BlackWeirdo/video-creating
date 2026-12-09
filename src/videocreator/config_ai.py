@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 class AIRoutesConfig(BaseModel):
     vision: list[str] = Field(
-        default_factory=lambda: ["claude_api"]
+        default_factory=lambda: ["claude_cli", "claude_api"]
     )
     writer: list[str] = Field(
         default_factory=lambda: ["claude_cli", "claude_api", "gemini_api"]

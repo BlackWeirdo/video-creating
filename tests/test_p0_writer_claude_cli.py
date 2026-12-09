@@ -62,12 +62,12 @@ def test_default_writer_route_prioritizes_claude_cli_and_preserves_vision(
 ) -> None:
     routes = AIRoutesConfig()
     assert routes.writer == ["claude_cli", "claude_api", "gemini_api"]
-    assert routes.vision == ["claude_api"]
+    assert routes.vision == ["claude_cli", "claude_api"]
 
     cfg_file = tmp_path / "config.toml"
     cfg = load_settings(cfg_file)
     assert cfg.ai.routes.writer == ["claude_cli", "claude_api", "gemini_api"]
-    assert cfg.ai.routes.vision == ["claude_api"]
+    assert cfg.ai.routes.vision == ["claude_cli", "claude_api"]
 
 
 def test_writer_router_uses_default_claude_cli_then_falls_back_to_claude_api_on_quota(

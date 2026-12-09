@@ -18,6 +18,34 @@ MAX_FRAMES = 12
 MIN_GAP_S = 0.5
 FALLBACK_SHOT_FRAMES = 6
 SCORE_FRAME_MAX_SIDE = 768  # Keep scoring payload under ~1 MB for third-party gateways
+SCORE_IMAGE_BUDGET_BYTES = 600 * 1024  # Raw image bytes budget (~800 KB base64)
+STORYBOARD_MAX_SIDES: tuple[int, ...] = (1024, 768)
+
+
+def fit_storyboard(
+    storyboard: Path,
+    frames: list[tuple[float, Path]],
+    work_dir: Path,
+) -> Path | None:
+    """Downscales `storyboard` into `work_dir` trying `STORYBOARD_MAX_SIDES` so frames + storyboard fit `SCORE_IMAGE_BUDGET_BYTES`."""
+    work_dir.mkdir(parents=True, exist_ok=True)
+    frames_bytes = sum(p.stat().st_size for _, p in frames if p.is_file())
+    for side in STORYBOARD_MAX_SIDES:
+        dest = work_dir / f"storyboard_{side}.jpg"
+        try:
+            fitted = extract_thumbnail(storyboard, 0.0, dest, max_side=side)
+        except ThumbnailError as exc:
+            logger.info("Reference storyboard %s skipped: %s", storyboard.name, exc)
+            return None
+        if frames_bytes + fitted.stat().st_size <= SCORE_IMAGE_BUDGET_BYTES:
+            return fitted
+    logger.info(
+        "Reference storyboard %s omitted: frames=%dB exceeds budget %dB",
+        storyboard.name,
+        frames_bytes,
+        SCORE_IMAGE_BUDGET_BYTES,
+    )
+    return None
 
 
 def frame_times(plan: dict[str, Any], duration_s: float) -> list[float]:

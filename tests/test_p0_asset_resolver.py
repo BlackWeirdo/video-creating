@@ -93,6 +93,7 @@ def test_full_ai_empty_library_three_beats_generates_muse_shots_and_enqueues_pla
         cfg.muse_gateway.base_url = gw.base_url
         cfg.muse_gateway.use_webhook = False
         cfg.ai.routes.writer = []
+        cfg.ai.routes.vision = []
         save_settings(paths.config_file, cfg)
 
         ws_id = create_workspace(

@@ -183,6 +183,7 @@ def test_five_beat_brief_creates_two_muse_tasks_one_text_card_and_passes_backdro
         cfg.muse_gateway.mode = "local_sidecar"
         cfg.muse_gateway.base_url = gw.base_url
         cfg.muse_gateway.use_webhook = False
+        cfg.ai.routes.vision = []
         save_settings(paths.config_file, cfg)
 
         ws_id = create_workspace(

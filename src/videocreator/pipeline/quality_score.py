@@ -25,7 +25,11 @@ from videocreator.jsonutil import loads_or
 from videocreator.paths import AppPaths
 from videocreator.workspaces import DEFAULT_CHANNEL_LABEL, channel_label
 from videocreator.pipeline.probe import probe_video
-from videocreator.pipeline.quality_frames import extract_score_frames, frame_times
+from videocreator.pipeline.quality_frames import (
+    extract_score_frames,
+    fit_storyboard,
+    frame_times,
+)
 from videocreator.redo import redo_video
 from videocreator.state import transition
 
@@ -374,8 +378,11 @@ def _judge(
             return None, f"{UNJUDGED_PREFIX}: chỉ trích được {len(frames)} khung hình", ""
         vis = provider or get_provider(paths, "vision")
         thumbs = [p for _, p in frames]
+        fitted: Path | None = None
         if blueprint and storyboard is not None:
-            thumbs.append(storyboard)
+            fitted = fit_storyboard(storyboard, frames, work_dir)
+            if fitted is not None:
+                thumbs.append(fitted)
         schema_cls: type[VideoQualityScore] = TrendVideoQualityScore if blueprint else VideoQualityScore
         ws_id = int(row.get("workspace_id") or 1)
         content_kind = resolve_video_content_kind(paths.db_file, row)
@@ -386,7 +393,7 @@ def _judge(
                     plan,
                     [t for t, _ in frames],
                     trend_blueprint=blueprint,
-                    has_storyboard=bool(blueprint and storyboard is not None),
+                    has_storyboard=fitted is not None,
                     channel=channel_label(paths.db_file, ws_id),
                     feedback_hint=recent_feedback_hint(paths.db_file, ws_id),
                     content_kind=content_kind,
