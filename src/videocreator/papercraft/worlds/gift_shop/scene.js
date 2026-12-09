@@ -105,8 +105,8 @@ const SHOP_MOODS = {
       tint: [0.99, 0.985, 1.02],
       saturation: 1.08,
       haze: '#0d173d',
-      hazeStart: 15,
-      hazeEnd: 56,
+      hazeStart: 20,
+      hazeEnd: 60,
       hazeAmount: 0.86,
       vignette: 0.22,
       vignetteColor: '#070b1e',
@@ -330,20 +330,22 @@ H.popup(null, null, {
   level: true,
 });
 
+// Right neighboring building stepped forward along the street line (`z = -3.75`) so its front facade
+// sits completely clear of the gift shop's cast shadow in every mood (`day`, `golden`, `dusk`, `night`) and `glide` position!
 const rightHouse = buildNeighborTownhouse(H, {
-  x: 9.2,
-  z: -11.6,
-  w: 5.2,
-  d: 4.4,
-  h: 5.1,
+  x: 9.9,
+  z: -3.75,
+  w: 4.8,
+  d: 4.2,
+  h: 5.0,
   seed: 29,
 });
 H.popup(null, null, {
   node: rightHouse,
-  x: 9.2,
-  z: -11.6,
-  yaw: -0.22,
-  height: 6.8,
+  x: 9.9,
+  z: -3.75,
+  yaw: -0.08,
+  height: 6.75,
   level: true,
 });
 
@@ -458,7 +460,7 @@ for (const [bx, bz, byaw, bseed] of [
 // Courtyard picket fences & blossoming corner street trees framing the plaza sides
 for (const [fx, fz, fyaw, fseed] of [
   [-7.9, -4.4, 0.35, 109],
-  [7.9, -4.8, -0.32, 113],
+  [6.9, -3.5, -0.18, 113],
 ]) {
   const fence = makeCourtyardFence(fseed, 3.1);
   H.popup(fence.pts, fence.paint, { x: fx, z: fz, yaw: fyaw });
@@ -466,7 +468,7 @@ for (const [fx, fz, fyaw, fseed] of [
 
 for (const [tx, tz, tsc, tseed] of [
   [-7.6, -2.6, 1.04, 83],
-  [7.8, -3.2, 1.0, 89],
+  [7.4, -8.8, 1.0, 89],
   [-11.2, -14.8, 1.12, 93],
   [11.4, -15.4, 1.08, 99],
   [-3.2, -17.2, 1.02, 103],
@@ -486,9 +488,9 @@ for (const [tx, tz, tsc, tseed] of [
 // Clustered sage-and-blush rose hedges and low flower tufts around courtyard corners
 const hedgeSpots = [
   [-6.4, -3.5, 1.0, 201],
-  [6.6, -3.9, 0.96, 207],
+  [6.8, -4.8, 0.96, 207],
   [-9.4, -7.6, 1.05, 213],
-  [9.4, -8.1, 1.02, 219],
+  [9.8, -1.9, 1.02, 219],
   [-5.2, -14.2, 0.95, 223],
   [5.4, -14.6, 0.95, 229],
 ];
