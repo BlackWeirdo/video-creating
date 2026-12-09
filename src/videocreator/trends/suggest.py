@@ -17,6 +17,7 @@ from videocreator.db import get_conn, query_all, query_one
 from videocreator.offers import get_offer
 from videocreator.papercraft.planning import (
     channel_papercraft_worlds,
+    filter_papercraft_shots,
     normalize_papercraft_beats,
     papercraft_prompt_block,
 )
@@ -112,11 +113,14 @@ class SuggestionsBatchSchema(BaseModel):
 
 
 def _workspace_shot_ids(db_file: Path, workspace_id: int) -> set[int]:
-    """Returns all non-backdrop, non-text-card shot IDs belonging to `workspace_id`."""
+    """Returns all non-backdrop, non-text-card shot IDs belonging to `workspace_id`, filtered by channel papercraft worlds."""
+    ws_id = int(workspace_id)
     rows = query_all(
         db_file,
         """
-        SELECT s.id
+        SELECT s.id,
+               json_extract(a.meta_json, '$.source') AS asset_source,
+               json_extract(a.meta_json, '$.world') AS papercraft_world
         FROM shots s
         LEFT JOIN footage f ON s.footage_id = f.id
         LEFT JOIN assets a ON s.asset_id = a.id
@@ -124,8 +128,9 @@ def _workspace_shot_ids(db_file: Path, workspace_id: int) -> set[int]:
           AND COALESCE(json_extract(a.meta_json, '$.studio_backdrop'), 0) != 1
           AND COALESCE(json_extract(a.meta_json, '$.text_card'), 0) != 1
         """,
-        (int(workspace_id),),
+        (ws_id,),
     )
+    rows = filter_papercraft_shots(rows, channel_papercraft_worlds(db_file, ws_id))
     return {int(r["id"]) for r in rows}
 
 
@@ -136,14 +141,18 @@ def summarize_shot_library(db_file: Path, workspace_id: int | None = None) -> di
         "COALESCE(json_extract(a.meta_json, '$.text_card'), 0) != 1",
     ]
     params: list[Any] = []
-    if workspace_id is not None and int(workspace_id) > 0:
+    has_ws = workspace_id is not None and int(workspace_id) > 0
+    if has_ws:
         clauses.append("COALESCE(f.workspace_id, a.workspace_id, 1) = ?")
-        params.append(int(workspace_id))
+        params.append(int(workspace_id))  # type: ignore[arg-type]
     ws_filter = "WHERE " + " AND ".join(clauses)
     rows = query_all(
         db_file,
         f"""
-        SELECT s.id, s.description, s.tags_json, s.has_product, s.quality, ROUND(s.end_s - s.start_s, 2) AS dur_s
+        SELECT s.id, s.description, s.tags_json, s.has_product, s.quality,
+               ROUND(s.end_s - s.start_s, 2) AS dur_s,
+               json_extract(a.meta_json, '$.source') AS asset_source,
+               json_extract(a.meta_json, '$.world') AS papercraft_world
         FROM shots s
         LEFT JOIN footage f ON s.footage_id = f.id
         LEFT JOIN assets a ON s.asset_id = a.id
@@ -152,6 +161,10 @@ def summarize_shot_library(db_file: Path, workspace_id: int | None = None) -> di
         """,
         params,
     )
+    if has_ws:
+        rows = filter_papercraft_shots(
+            rows, channel_papercraft_worlds(db_file, int(workspace_id))  # type: ignore[arg-type]
+        )
     tag_counts: dict[str, int] = {}
     shot_summaries: list[dict[str, Any]] = []
     product_shot_count = 0

@@ -7,6 +7,10 @@ from typing import Any
 
 from videocreator.db import query_all, query_one
 from videocreator.jsonutil import parse_int_list, parse_str_list
+from videocreator.papercraft.planning import (
+    channel_papercraft_worlds,
+    filter_papercraft_shots,
+)
 from videocreator.paths import AppPaths
 
 
@@ -70,6 +74,7 @@ def load_source_shots(
     preferred_shot_ids: list[int] | None = None,
     collection: bool = False,
     workspace_id: int | None = None,
+    papercraft_worlds: list[str] | tuple[str, ...] | None = None,
 ) -> list[dict[str, Any]]:
     """Shots of one footage, or a focused part of the shot library when `footage_id` is None.
 
@@ -78,14 +83,26 @@ def load_source_shots(
     kept even if undescribed; a library with no description at all falls back to every shot."""
     if footage_id is None:
         wanted = set(preferred_shot_ids or [])
+        has_ws = workspace_id is not None and int(workspace_id) > 0
+        allowed_worlds: list[str] = (
+            list(papercraft_worlds)
+            if papercraft_worlds is not None
+            else (
+                channel_papercraft_worlds(paths.db_file, int(workspace_id))  # type: ignore[arg-type]
+                if has_ws
+                else []
+            )
+        )
         all_shots: list[dict[str, Any]] = []
-        if workspace_id is not None and int(workspace_id) > 0:
+        if has_ws:
             all_shots = query_all(
                 paths.db_file,
                 """
                 SELECT s.*,
                        COALESCE(json_extract(a.meta_json, '$.text_card'), 0) AS is_text_card,
-                       COALESCE(json_extract(a.meta_json, '$.studio_backdrop'), 0) AS is_backdrop
+                       COALESCE(json_extract(a.meta_json, '$.studio_backdrop'), 0) AS is_backdrop,
+                       json_extract(a.meta_json, '$.source') AS asset_source,
+                       json_extract(a.meta_json, '$.world') AS papercraft_world
                 FROM shots s
                 LEFT JOIN footage f ON s.footage_id = f.id
                 LEFT JOIN assets a ON s.asset_id = a.id
@@ -93,8 +110,9 @@ def load_source_shots(
                   AND COALESCE(json_extract(a.meta_json, '$.fidelity_rejected'), 0) != 1
                 ORDER BY s.quality DESC, s.id ASC
                 """,
-                (int(workspace_id),),
+                (int(workspace_id),),  # type: ignore[arg-type]
             )
+            all_shots = filter_papercraft_shots(all_shots, allowed_worlds)
             has_real_shot = any(
                 int(r.get("is_text_card") or 0) != 1 and int(r.get("is_backdrop") or 0) != 1
                 for r in all_shots
@@ -111,7 +129,9 @@ def load_source_shots(
                 """
                 SELECT s.*,
                        COALESCE(json_extract(a.meta_json, '$.text_card'), 0) AS is_text_card,
-                       COALESCE(json_extract(a.meta_json, '$.studio_backdrop'), 0) AS is_backdrop
+                       COALESCE(json_extract(a.meta_json, '$.studio_backdrop'), 0) AS is_backdrop,
+                       json_extract(a.meta_json, '$.source') AS asset_source,
+                       json_extract(a.meta_json, '$.world') AS papercraft_world
                 FROM shots s
                 LEFT JOIN assets a ON s.asset_id = a.id
                 WHERE COALESCE(json_extract(a.meta_json, '$.fidelity_rejected'), 0) != 1
@@ -128,24 +148,27 @@ def load_source_shots(
                 if (int(r.get("is_text_card") or 0) != 1 or int(r["id"]) in wanted)
                 and (not has_real_shot or int(r.get("is_backdrop") or 0) != 1 or int(r["id"]) in wanted)
             ]
-        if not all_shots and workspace_id is not None and int(workspace_id) > 0:
+        if not all_shots and has_ws:
             ws_row = query_one(
                 paths.db_file,
                 "SELECT content_policy, default_aspect_ratio FROM workspaces WHERE id = ?",
-                (int(workspace_id),),
+                (int(workspace_id),),  # type: ignore[arg-type]
             )
             if ws_row and str(ws_row.get("content_policy") or "") in ("hybrid_remix", "full_ai"):
                 from videocreator.pipeline.assembly import ensure_full_ai_canvas_shot
 
                 ensure_full_ai_canvas_shot(
                     paths,
-                    int(workspace_id),
+                    int(workspace_id),  # type: ignore[arg-type]
                     str(ws_row.get("default_aspect_ratio") or "9:16"),
                 )
                 all_shots = query_all(
                     paths.db_file,
                     """
-                    SELECT s.*, COALESCE(json_extract(a.meta_json, '$.text_card'), 0) AS is_text_card
+                    SELECT s.*,
+                           COALESCE(json_extract(a.meta_json, '$.text_card'), 0) AS is_text_card,
+                           json_extract(a.meta_json, '$.source') AS asset_source,
+                           json_extract(a.meta_json, '$.world') AS papercraft_world
                     FROM shots s
                     LEFT JOIN footage f ON s.footage_id = f.id
                     LEFT JOIN assets a ON s.asset_id = a.id
@@ -153,8 +176,9 @@ def load_source_shots(
                       AND COALESCE(json_extract(a.meta_json, '$.fidelity_rejected'), 0) != 1
                     ORDER BY s.quality DESC, s.id ASC
                     """,
-                    (int(workspace_id),),
+                    (int(workspace_id),),  # type: ignore[arg-type]
                 )
+                all_shots = filter_papercraft_shots(all_shots, allowed_worlds)
                 all_shots = [
                     r for r in all_shots if int(r.get("is_text_card") or 0) != 1 or int(r["id"]) in wanted
                 ]

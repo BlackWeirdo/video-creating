@@ -325,6 +325,7 @@ def build_shot_mapping_prompt(
     content_kind: str = "promo",
     voice_lang: str = "vi",
     used_shot_sets: list[list[int]] | None = None,
+    papercraft_limits: bool = False,
 ) -> str:
     """Step-2 prompt: maps each line of `script` to a real shot in order and writes 4 platform captions."""
     clean_kind = str(content_kind or "promo").strip().lower()
@@ -354,6 +355,12 @@ def build_shot_mapping_prompt(
             "(ưu tiên shot chưa dùng; được dùng lại shot nếu kho không đủ)."
         )
 
+    rule_7 = (
+        "\n7. Shot có tag `papercraft` không được đặt ở dòng 0, và tối đa 2 đoạn cảnh giấy mỗi video."
+        if papercraft_limits
+        else ""
+    )
+
     return (
         f"Hãy chọn shot phù hợp cho kịch bản dưới đây của {channel} và viết 4 bộ caption.\n"
         f"TIÊU ĐỀ KỊCH BẢN: {script.title}\n"
@@ -374,4 +381,5 @@ def build_shot_mapping_prompt(
         + "3. Trả về đủ 4 caption riêng biệt: `facebook` (3-5 hashtag), `instagram` (3-8 hashtag), `threads` (<=500 ký tự, tối đa 1 hashtag), `tiktok` (3-6 hashtag).\n"
         + "4. Kịch bản chỉ dùng shot của MỘT sản phẩm (được thêm shot 'Không gắn sản phẩm'), trừ khi `formula` chứa `collection` hoặc `suu-tap`.\n"
         + "5. Không đặt cùng một `shot_id` ở hai dòng liền nhau, trừ khi đoạn sau bắt đầu từ chỗ đoạn trước kết thúc (không chiếu lại cùng một đoạn). Nếu phải dùng lại shot vì kho ít, hãy xen một shot khác vào giữa."
+        + rule_7
     )

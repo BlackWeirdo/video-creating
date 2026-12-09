@@ -66,6 +66,33 @@ def channel_papercraft_worlds(db_file: Path, workspace_id: int | None) -> list[s
     return out
 
 
+def filter_papercraft_shots(
+    rows: list[dict[str, Any]],
+    allowed_worlds: list[str] | tuple[str, ...] | set[str],
+    *,
+    keep_ids: list[int] | tuple[int, ...] | set[int] = (),
+) -> list[dict[str, Any]]:
+    """Drops `asset_source == 'papercraft'` rows whose `papercraft_world` is outside `allowed_worlds` (unless `allowed_worlds` is empty or `id` is in `keep_ids`)."""
+    allowed_set = {
+        str(w).strip()
+        for w in allowed_worlds
+        if isinstance(w, str) and str(w).strip()
+    }
+    if not allowed_set:
+        return list(rows)
+    keep_set = {int(i) for i in keep_ids}
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        src = str(row.get("asset_source") or "").strip().lower()
+        if src == "papercraft":
+            world = str(row.get("papercraft_world") or "").strip()
+            row_id = int(row["id"]) if row.get("id") is not None else -1
+            if world not in allowed_set and row_id not in keep_set:
+                continue
+        out.append(row)
+    return out
+
+
 def papercraft_prompt_block(db_file: Path, workspace_id: int | None) -> str:
     """Builds the Vietnamese suggestion-planning prompt section for `workspace_id`, or `''` when disabled."""
     worlds = channel_papercraft_worlds(db_file, workspace_id)

@@ -10,6 +10,7 @@ from videocreator.channels import channel_brief
 from videocreator.db import get_conn, query_one, record_audit
 from videocreator.jsonutil import loads_or
 from videocreator.offers import get_offer
+from videocreator.papercraft.planning import channel_papercraft_worlds
 from videocreator.paths import AppPaths
 from videocreator.pipeline.plan_prompts import (
     build_script_prompt,
@@ -33,6 +34,7 @@ from videocreator.pipeline.plan_store import (
 from videocreator.pipeline.plan_validate import (
     is_collection_formula,
     jaccard_similarity,
+    plan_shot_rule_problems,
     validate_and_normalize_plan,
 )
 from videocreator.products import list_products
@@ -126,6 +128,12 @@ def create_remix_plans(
         eff_content_kind = "promo"
 
     formula_name = str(formula_dict.get("formula") or (formula if isinstance(formula, str) else ""))
+    channel_worlds = (
+        channel_papercraft_worlds(paths.db_file, eff_ws_id)
+        if use_library
+        else []
+    )
+    papercraft_limits = bool(channel_worlds)
     shots = [
         with_parsed_lists(row)
         for row in load_source_shots(
@@ -134,6 +142,7 @@ def create_remix_plans(
             preferred_shot_ids=[int(i) for i in formula_dict.get("recommended_shot_ids") or [] if str(i).isdigit()],
             collection=is_collection_formula(formula_name),
             workspace_id=eff_ws_id if workspace_id is not None or suggestion_id is not None else None,
+            papercraft_worlds=channel_worlds,
         )
     ]
     shot_map: dict[int, dict[str, Any]] = {int(shot["id"]): shot for shot in shots}
@@ -262,6 +271,7 @@ def create_remix_plans(
             content_kind=eff_content_kind,
             voice_lang=voice_lang,
             used_shot_sets=[*prior_shot_sets, *batch_shot_sets],
+            papercraft_limits=papercraft_limits,
         )
         mapping = writer.generate_json(mapping_prompt, ShotMapping)
         if len(mapping.shots) != len(lines):
@@ -272,6 +282,27 @@ def create_remix_plans(
                 len(lines),
             )
             continue
+
+        problems = plan_shot_rule_problems(
+            [int(m.shot_id) for m in mapping.shots],
+            shot_map,
+            papercraft_limits=papercraft_limits,
+        )
+        if problems:
+            retry_prompt = (
+                mapping_prompt
+                + f"\n\nLẦN TRƯỚC SAI: {'; '.join(problems)}. "
+                "Hãy trả lại đầy đủ `shots` và `captions`, sửa đúng các lỗi trên."
+            )
+            mapping = writer.generate_json(retry_prompt, ShotMapping)
+            if len(mapping.shots) != len(lines):
+                logger.warning(
+                    "Skipping script '%s': retry shot count %d != line count %d",
+                    draft.title,
+                    len(mapping.shots),
+                    len(lines),
+                )
+                continue
 
         raw_plan = VideoPlanItem(
             formula=draft.formula,
@@ -298,6 +329,7 @@ def create_remix_plans(
                 allow_broll_hook=only_asset_shots or has_structured_beats,
                 allow_unlimited_broll=only_asset_shots or has_structured_beats,
                 reference_cut_pace_s=ref_cut_pace,
+                papercraft_limits=papercraft_limits,
             )
         except ValueError as val_err:
             logger.warning("Skipping invalid plan candidate: %s", val_err)

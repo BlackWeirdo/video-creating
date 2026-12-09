@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
+from videocreator.papercraft.planning import MAX_PAPERCRAFT_BEATS
 from videocreator.pipeline.caption_limits import CAPTION_PLATFORMS, clean_caption
 from videocreator.pipeline.plan_schema import PlannedShot, PlatformCaption, PlatformCaptions, VideoPlanItem
 
@@ -138,6 +139,44 @@ def _check_no_adjacent_repeat(normalized_shots: list[dict[str, Any]]) -> None:
             )
 
 
+def _is_papercraft_shot(db_shot: dict[str, Any] | None) -> bool:
+    if not db_shot:
+        return False
+    if str(db_shot.get("asset_source") or "").strip().lower() == "papercraft":
+        return True
+    tags = db_shot.get("tags") or []
+    return any(str(t).strip().lower() == "papercraft" for t in tags)
+
+
+def plan_shot_rule_problems(
+    shot_ids: list[int] | tuple[int, ...],
+    shot_map: dict[int, dict[str, Any]],
+    *,
+    required_shot_ids: set[int] | list[int] | tuple[int, ...] | None = None,
+    papercraft_limits: bool = False,
+) -> list[str]:
+    """Checks Vietnamese shot-placement rules (papercraft opening/segment cap; Commit 2 adds `required_shot_ids`)."""
+    _ = required_shot_ids
+    problems: list[str] = []
+    if papercraft_limits and shot_ids:
+        first_sid = int(shot_ids[0])
+        if _is_papercraft_shot(shot_map.get(first_sid)):
+            problems.append(f"shot giấy #{first_sid} không được ở dòng 0")
+
+        paper_segments = 0
+        prev_sid: int | None = None
+        for raw_sid in shot_ids:
+            sid = int(raw_sid)
+            if _is_papercraft_shot(shot_map.get(sid)) and sid != prev_sid:
+                paper_segments += 1
+            prev_sid = sid
+        if paper_segments > MAX_PAPERCRAFT_BEATS:
+            problems.append(
+                f"dùng {paper_segments} đoạn cảnh giấy, tối đa {MAX_PAPERCRAFT_BEATS}"
+            )
+    return problems
+
+
 def validate_and_normalize_plan(
     item: VideoPlanItem,
     *,
@@ -149,6 +188,8 @@ def validate_and_normalize_plan(
     allow_broll_hook: bool = False,
     allow_unlimited_broll: bool = False,
     reference_cut_pace_s: float | None = None,
+    required_shot_ids: set[int] | None = None,
+    papercraft_limits: bool = False,
 ) -> dict[str, Any]:
     """Validates `shot_id` existence, clamps/checks time bounds, B-roll rules (`BR-PRD-07..08`), product-shot consistency (`BR-PRD-05`), and adjacent repeats (`FR-PLN-02`)."""
     if not item.shots:
@@ -191,6 +232,15 @@ def validate_and_normalize_plan(
                 "text": planned.text.strip(),
             }
         )
+
+    rule_problems = plan_shot_rule_problems(
+        [int(s["shot_id"]) for s in normalized_shots],
+        shot_map,
+        required_shot_ids=required_shot_ids,
+        papercraft_limits=papercraft_limits,
+    )
+    if rule_problems:
+        raise ValueError("; ".join(rule_problems))
 
     _check_products_not_mixed(item.formula, shot_product_sets)
     _check_no_adjacent_repeat(normalized_shots)
