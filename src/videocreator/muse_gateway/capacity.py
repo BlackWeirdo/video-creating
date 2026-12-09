@@ -6,10 +6,10 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from videocreator.ai.budget import app_timezone, budget_day
+from videocreator.ai.budget import app_timezone
 from videocreator.config_ai import MuseGatewayConfig
 from videocreator.db import query_one
-from videocreator.timeutil import UTC_ISO_FORMAT
+from videocreator.timeutil import UTC_ISO_FORMAT, local_day_start_utc_iso, utc_now
 
 
 def compute_gateway_capacity(
@@ -72,6 +72,16 @@ def compute_gateway_capacity(
     }
 
 
+def local_day_window_utc(db_file: Path, now_dt: datetime | None = None) -> tuple[str, str]:
+    """UTC bounds `[start, next_start)` of today in the app timezone, comparable with stored `*_at` columns."""
+    tz_name = app_timezone(db_file)
+    now_utc = utc_now(now_dt)
+    return (
+        local_day_start_utc_iso(tz_name, now_utc),
+        local_day_start_utc_iso(tz_name, now_utc + timedelta(days=1)),
+    )
+
+
 def next_local_midnight_utc_iso(db_file: Path) -> str:
     tz = ZoneInfo(app_timezone(db_file))
     now_local = datetime.now(tz)
@@ -85,8 +95,9 @@ def is_daily_account_cap_reached(
     *,
     kind: str,
     eligible_accounts: int,
+    now_dt: datetime | None = None,
 ) -> bool:
-    """Checks daily safety cap (`daily_cap_<kind>_per_account * eligible_accounts`) to protect Muse accounts."""
+    """Checks daily safety cap (`daily_cap_<kind>_per_account * eligible_accounts`) to protect Muse accounts; counts tasks since local midnight (`schedule.timezone`)."""
     if kind == "video":
         per_acc = int(cfg.daily_cap_video_per_account)
     elif kind == "image":
@@ -99,7 +110,7 @@ def is_daily_account_cap_reached(
         return False
 
     total_cap = max(1, eligible_accounts) * per_acc
-    today_prefix = budget_day(db_file)
+    day_start, next_day_start = local_day_window_utc(db_file, now_dt)
     row = query_one(
         db_file,
         """
@@ -107,9 +118,10 @@ def is_daily_account_cap_reached(
         FROM muse_tasks
         WHERE kind = ?
           AND status IN ('submitted', 'importing', 'succeeded')
-          AND substr(COALESCE(submitted_at, created_at), 1, 10) = ?
+          AND COALESCE(submitted_at, created_at) >= ?
+          AND COALESCE(submitted_at, created_at) < ?
         """,
-        (kind, today_prefix),
+        (kind, day_start, next_day_start),
     )
     used_today = int(row["c"]) if row else 0
     return used_today >= total_cap
@@ -118,5 +130,6 @@ def is_daily_account_cap_reached(
 __all__ = [
     "compute_gateway_capacity",
     "is_daily_account_cap_reached",
+    "local_day_window_utc",
     "next_local_midnight_utc_iso",
 ]

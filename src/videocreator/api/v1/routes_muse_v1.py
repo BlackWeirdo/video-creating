@@ -9,13 +9,12 @@ from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Upload
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from videocreator.ai.budget import budget_day
 from videocreator.api.v1.uploads import read_upload_bytes_checked
 from videocreator.api.v1.deps import resolve_workspace_id
 from videocreator.config import load_settings
 from videocreator.db import query_one
 from videocreator.muse_gateway.admin import get_muse_pool, list_muse_combos
-from videocreator.muse_gateway.capacity import compute_gateway_capacity
+from videocreator.muse_gateway.capacity import compute_gateway_capacity, local_day_window_utc
 from videocreator.muse_gateway.client import MuseGatewayClient
 from videocreator.muse_gateway.dispatcher import run_muse_dispatcher_tick
 from videocreator.muse_gateway.errors import (
@@ -109,7 +108,7 @@ def _collect_muse_status(paths: AppPaths, workspace_id: int | None) -> dict[str,
     sidecar_info = get_sidecar_runtime_status(paths)
     queue_counts = count_active_muse_tasks(paths.db_file, workspace_id=workspace_id)
 
-    today_key = budget_day(paths.db_file)
+    day_start, next_day_start = local_day_window_utc(paths.db_file)
     stats_row = query_one(
         paths.db_file,
         """
@@ -117,9 +116,9 @@ def _collect_muse_status(paths: AppPaths, workspace_id: int | None) -> dict[str,
             SUM(CASE WHEN kind = 'video' AND status = 'succeeded' THEN 1 ELSE 0 END) AS ok_vids,
             SUM(CASE WHEN kind = 'video' AND status = 'failed' THEN 1 ELSE 0 END) AS fail_vids
         FROM muse_tasks
-        WHERE substr(created_at, 1, 10) = ?
+        WHERE created_at >= ? AND created_at < ?
         """,
-        (today_key,),
+        (day_start, next_day_start),
     ) or {}
     ok_today = int(stats_row.get("ok_vids") or 0)
     fail_today = int(stats_row.get("fail_vids") or 0)
