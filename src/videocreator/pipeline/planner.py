@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import logging
+import math
+import re
 from typing import Any, Literal
 
 from videocreator.ai import AIProvider, get_provider
@@ -16,6 +18,8 @@ from videocreator.pipeline.plan_prompts import (
     build_script_prompt,
     build_shot_mapping_prompt,
     check_plan_facts,
+    max_words_per_line,
+    script_word_target,
 )
 from videocreator.pipeline.plan_schema import (
     WORDS_PER_SECOND,
@@ -43,6 +47,48 @@ from videocreator.workspaces import channel_label
 logger = logging.getLogger("videocreator.pipeline.planner")
 
 _PROMPT_PRIOR_SETS_LIMIT = 5
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?…])\s+")
+
+
+def suggested_line_count(
+    *,
+    target_duration_s: float,
+    cut_pace_s: float | None,
+    word_budget: int,
+    voice_lang: str,
+    required_count: int = 0,
+) -> int:
+    """Suggested Step-1 line count bounded to `[3, 12]`, sized for both cut pace and word budget."""
+    pace = float(cut_pace_s) if (cut_pace_s is not None and float(cut_pace_s) > 0) else 2.5
+    by_pace = round(target_duration_s / pace)
+    by_words = math.ceil(script_word_target(word_budget) / max_words_per_line(voice_lang))
+    return min(12, max(3, by_pace, by_words, int(required_count)))
+
+
+def split_long_lines(lines: list[str], max_words: int) -> list[str]:
+    """Splits non-hook lines exceeding `max_words` at sentence boundaries and greedily merges short adjacent sentences."""
+    out: list[str] = []
+    for idx, line in enumerate(lines):
+        if idx == 0 or not line.strip() or len(line.split()) <= max_words:
+            out.append(line)
+            continue
+        parts = [p for p in _SENTENCE_SPLIT_RE.split(line.strip()) if p]
+        if len(parts) <= 1:
+            out.append(line)
+            continue
+        cur = parts[0]
+        cur_words = len(cur.split())
+        for part in parts[1:]:
+            part_words = len(part.split())
+            if cur_words + part_words <= max_words:
+                cur = f"{cur} {part}"
+                cur_words += part_words
+            else:
+                out.append(cur)
+                cur = part
+                cur_words = part_words
+        out.append(cur)
+    return out
 
 
 def _unique_shot_descriptions(shots: list[dict[str, Any]], limit: int = 40) -> list[str]:
@@ -255,9 +301,22 @@ def create_remix_plans(
 
     wps = WORDS_PER_SECOND.get(voice_lang, WORDS_PER_SECOND["vi"])
     word_budget = max(1, round(target_duration_s * wps))
-    cut_pace = ref_cut_pace if (ref_cut_pace is not None and ref_cut_pace > 0) else 2.5
-    suggested_lines = max(3, min(12, round(target_duration_s / cut_pace)))
-    suggested_lines = min(12, max(suggested_lines, len(required_ids)))
+    suggested_lines = suggested_line_count(
+        target_duration_s=target_duration_s,
+        cut_pace_s=ref_cut_pace,
+        word_budget=word_budget,
+        voice_lang=voice_lang,
+        required_count=len(required_ids),
+    )
+    logger.info(
+        "Planning scripts for %s (target=%.1fs, cut_pace=%s, word_budget=%d, suggested_lines=%d, voice_lang=%s)",
+        source_footage_id or f"ws#{eff_ws_id}",
+        target_duration_s,
+        ref_cut_pace,
+        word_budget,
+        suggested_lines,
+        voice_lang,
+    )
 
     writer = writer_provider or get_provider(paths, "writer")
     script_prompt = build_script_prompt(
@@ -284,6 +343,7 @@ def create_remix_plans(
     rule_rejected = 0
     last_rule_error = ""
     max_words = round(word_budget * 1.15, 6)
+    max_line_words = max_words_per_line(voice_lang)
     for draft in script_batch.scripts:
         if len(created_video_ids) >= count:
             break
@@ -304,6 +364,17 @@ def create_remix_plans(
                 word_budget * 1.15,
             )
             continue
+
+        before_split = len(lines)
+        lines = split_long_lines(lines, max_line_words)
+        if len(lines) != before_split:
+            logger.info(
+                "Split long script lines for '%s': %d -> %d lines (max_words=%d)",
+                draft.title,
+                before_split,
+                len(lines),
+                max_line_words,
+            )
 
         normalized_draft = draft.model_copy(
             update={"hook_options": hook_options, "chosen_hook": chosen_hook, "lines": lines}

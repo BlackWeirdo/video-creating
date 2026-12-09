@@ -17,6 +17,21 @@ from videocreator.workspaces import DEFAULT_CHANNEL_LABEL
 
 logger = logging.getLogger("videocreator.pipeline.planner")
 
+MAX_LINE_SPEECH_S = 4.0
+
+
+def max_words_per_line(voice_lang: str) -> int:
+    """Maximum words per line (~4s speech, or 8 words when `voice_lang == 'none'`)."""
+    if str(voice_lang or "").strip().lower() == "none":
+        return 8
+    wps = WORDS_PER_SECOND.get(voice_lang, WORDS_PER_SECOND["vi"])
+    return max(8, round(MAX_LINE_SPEECH_S * wps))
+
+
+def script_word_target(word_budget: int) -> int:
+    """Target total word count (~80% of strict `word_budget`, minimum 6)."""
+    return max(6, int(word_budget * 0.8))
+
 
 _COMMON_NON_CLAIM_RULE = (
     "- Câu hỏi, lời kêu gọi hành động (theo dõi, lưu video, mua hàng), cảm nhận chủ quan và lời nhắc "
@@ -287,10 +302,13 @@ def build_script_prompt(
     voice_rule = (
         "- Vì `voice_lang='none'` (chỉ hiển thị chữ trên màn hình, không đọc lời), mỗi dòng tối đa 8 từ.\n"
         if voice_lang == "none"
-        else ""
+        else (
+            f"- Mỗi dòng tối đa {max_words_per_line(voice_lang)} từ (khoảng 4 giây đọc), "
+            "vì mỗi dòng đi với một cảnh; ý dài thì tách thành nhiều dòng.\n"
+        )
     )
 
-    safe_word_target = max(6, int(word_budget * 0.8))
+    safe_word_target = script_word_target(word_budget)
     return (
         f"Hãy viết {count} kịch bản lời thoại/phụ đề video ngắn 9:16 khác nhau cho {channel} (chưa cần chọn shot).\n"
         f"- Thời lượng mục tiêu mỗi kịch bản: khoảng {target_duration_s:.0f} giây.\n"
