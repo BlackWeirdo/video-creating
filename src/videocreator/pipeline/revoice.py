@@ -17,6 +17,7 @@ from videocreator.pipeline.render_steps import (
     add_internal_voice_over,
     subtitle_events_from_json,
 )
+from videocreator.tts import TTS_NOTE_PREFIXES
 
 REVOICE_JOB_KIND = "revoice_video"
 
@@ -57,7 +58,7 @@ def clean_revoice_quality_notes(
     existing_notes: str | None,
     tts_notes: list[str],
 ) -> str | None:
-    """Strips stale silent/TTS-failure notes from `existing_notes` and appends fresh `tts_notes`."""
+    """Strips stale silent/TTS-failure and previous-voice TTS notes from `existing_notes`, then appends fresh `tts_notes`."""
     kept: list[str] = []
     for line in str(existing_notes or "").split("\n"):
         for part in line.split(" | "):
@@ -67,6 +68,8 @@ def clean_revoice_quality_notes(
             if cleaned == LEGACY_MPT_SILENT_NOTE:
                 continue
             if cleaned.startswith("Không lồng tiếng được ("):
+                continue
+            if cleaned.startswith(TTS_NOTE_PREFIXES):
                 continue
             kept.append(cleaned)
     for note in tts_notes:

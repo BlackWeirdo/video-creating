@@ -96,6 +96,7 @@ def synthesize_edge_python_or_cli(
     raw_mp3 = work_dir / f"{stem}.mp3"
     trimmed_wav = work_dir / f"{stem}_trimmed.wav"
 
+    py_exc: Exception | None = None
     try:
         import edge_tts
 
@@ -172,11 +173,19 @@ def synthesize_edge_python_or_cli(
     except ImportError:
         pass
     except Exception as exc:
-        logger.debug("edge_tts Python API failed (%s); trying CLI fallback", exc)
+        py_exc = exc
+        logger.warning(
+            "edge_tts Python API failed (%s: %s); trying CLI fallback",
+            type(exc).__name__,
+            exc,
+        )
 
     exe = shutil.which("edge-tts")
     if not exe:
-        raise TTSUnavailableError("Edge TTS không kết nối được máy chủ hoặc chưa cài đặt")
+        msg = "Edge TTS không kết nối được máy chủ hoặc chưa cài đặt"
+        if py_exc is not None:
+            msg += f" (lỗi: {type(py_exc).__name__}: {str(py_exc)[:200]})"
+        raise TTSUnavailableError(msg)
 
     cli_mp3 = work_dir / f"{stem}_cli.mp3"
     raw_vtt = work_dir / f"{stem}.vtt"

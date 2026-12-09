@@ -7,6 +7,8 @@ from videocreator.tts.syllables import (
     max_syllables_for_duration,
 )
 from videocreator.tts.synthesizer import (
+    TTS_FALLBACK_NOTE_PREFIX,
+    TTS_NOTE_PREFIXES,
     SynthesizedTrack,
     TTSUnavailableError,
     WordTiming,
@@ -19,6 +21,8 @@ from videocreator.tts.synthesizer import (
 __all__ = [
     "SynthesizedTrack",
     "TTSUnavailableError",
+    "TTS_FALLBACK_NOTE_PREFIX",
+    "TTS_NOTE_PREFIXES",
     "WordTiming",
     "check_syllable_budget",
     "count_syllables",

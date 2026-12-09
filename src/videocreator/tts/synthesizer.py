@@ -19,6 +19,35 @@ from videocreator.tts.vieneu_engine import resolve_vieneu_model_dir, synthesize_
 
 logger = logging.getLogger("videocreator.tts.synthesizer")
 
+TTS_FALLBACK_NOTE_PREFIX = "Giọng dự phòng:"
+TTS_NOTE_PREFIXES: tuple[str, ...] = (
+    TTS_FALLBACK_NOTE_PREFIX,
+    "Đang dùng âm hiệu nhịp kiểm thử",
+    "Tự động tăng nhịp giọng",
+    "Lời đọc dài",
+)
+
+
+def _record_tts_fallback(
+    warnings: list[str],
+    source_prov: str,
+    exc: Exception,
+    target_prov: str,
+    target_voice: str,
+) -> None:
+    logger.warning(
+        "TTS %s failed (%s); falling back to %s '%s'",
+        source_prov,
+        exc,
+        target_prov,
+        target_voice,
+    )
+    err_summary = " ".join(str(exc).split()).replace(" | ", " / ")[:160]
+    warnings.append(
+        f"{TTS_FALLBACK_NOTE_PREFIX} {source_prov} lỗi ({err_summary}), "
+        f"đã dùng {target_prov} '{target_voice}'"
+    )
+
 
 def synthesize_speech_segments(
     lines: list[tuple[str, float]],
@@ -42,14 +71,16 @@ def synthesize_speech_segments(
     is_tone_sim = prov in ("test_tone", "local")
     script_text = ". ".join(t for t, _ in non_empty)
 
+    warnings: list[str] = []
     if is_tone_sim:
         raw_track = synthesize_local_waveform(lines, work_dir=work_dir)
     elif prov == "edge":
         try:
             raw_track = synthesize_edge_python_or_cli(script_text, voice=voice, work_dir=work_dir)
-        except TTSUnavailableError:
+        except TTSUnavailableError as edge_exc:
             if lang == "vi":
                 vn_preset = "NamMinh" in voice and "Minh Quân" or "Trúc Ly"
+                _record_tts_fallback(warnings, "edge", edge_exc, "vieneu", vn_preset)
                 raw_track = synthesize_vieneu_single(
                     script_text,
                     work_dir=work_dir,
@@ -78,15 +109,17 @@ def synthesize_speech_segments(
                 lang=lang,
                 paths=paths,
             )
-        except TTSUnavailableError:
+        except TTSUnavailableError as muse_exc:
             fallback_voice = "en-US-JennyNeural" if lang == "en" else "vi-VN-HoaiMyNeural"
+            _record_tts_fallback(warnings, "muse", muse_exc, "edge", fallback_voice)
             try:
                 raw_track = synthesize_edge_python_or_cli(
                     script_text, voice=fallback_voice, work_dir=work_dir
                 )
                 prov = "edge"
-            except TTSUnavailableError:
+            except TTSUnavailableError as edge_exc:
                 if lang == "vi":
+                    _record_tts_fallback(warnings, "edge", edge_exc, "vieneu", "Trúc Ly")
                     raw_track = synthesize_vieneu_single(
                         script_text, work_dir=work_dir, voice="Trúc Ly", paths=paths
                     )
@@ -103,7 +136,6 @@ def synthesize_speech_segments(
         max_atempo=max_atempo,
         out_path=work_dir / "voice_fitted.wav",
     )
-    warnings: list[str] = []
     if is_tone_sim:
         warnings.append("Đang dùng âm hiệu nhịp kiểm thử (test_tone), không phải giọng người thật.")
     if factor > 1.02:
