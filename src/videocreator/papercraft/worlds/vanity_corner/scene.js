@@ -51,15 +51,15 @@ const VANITY_MOODS = {
     glow: 0.26,
     lamp: 0.42,
     post: {
-      exposure: 0.8,
-      tint: [1.025, 0.99, 0.978],
-      saturation: 0.86,
-      haze: '#bc9369',
+      exposure: 0.77,
+      tint: [1.015, 0.993, 0.986],
+      saturation: 0.85,
+      haze: '#cfc1ad',
       hazeStart: 28,
       hazeEnd: 84,
-      hazeAmount: 0.26,
+      hazeAmount: 0.24,
       vignette: 0.22,
-      vignetteColor: '#2a160b',
+      vignetteColor: '#362d26',
       shadowTint: '#3b2010',
     },
   },
@@ -165,36 +165,36 @@ const H = createHarness({
     shadowExtent: 34,
   },
   lens: {
-    haze: '#ba9f82',
+    haze: '#d6cfc4',
     hazeStart: 30,
-    hazeEnd: 86,
-    hazeAmount: 0.26,
-    exposure: 0.78,
+    hazeEnd: 88,
+    hazeAmount: 0.24,
+    exposure: 0.74,
     contrast: 1.2,
-    tint: [1.025, 0.99, 0.982],
-    saturation: 0.94,
+    tint: [1.008, 0.996, 0.994],
+    saturation: 0.92,
     greenDesat: 0.14,
-    aoTint: '#4d2811',
-    shadowTint: '#33190a',
-    vignette: 0.21,
-    vignetteColor: '#2c180c',
+    aoTint: '#59341c',
+    shadowTint: '#3a2011',
+    vignette: 0.22,
+    vignetteColor: '#38312b',
   },
 });
 
 const { flags } = H;
 
-// ---- 1. Printed floor: continuous toasted-oak & walnut parquet floorboards running past EVERY frame edge
+// ---- 1. Printed floor: pale bleached-oak / muted warm-beige floorboards (`palettes.md` Rule 9) running past EVERY frame edge
 //         (including behind both corner walls!) + richly patterned geometric woven corner rug + curved cream runner
 H.printGround(({ g, W, H: GH, ppu, X, Z, rnd, washes, torn, band, drifts }) => {
   washes([
+    PALETTE.woodFloorLight,
     PALETTE.ground,
     PALETTE.woodFloorMid,
-    PALETTE.woodFloorDark,
-    '#d5bfa6',
+    '#ede8df',
   ]);
 
-  // Soft radial perimeter walnut shading around the outer sheet so the sunlit room centre
-  // stays brighter than the far blurred corners (`cornerCentre` ~ 0.95..1.10) while planks stay continuous!
+  // Gentle perimeter wash using the pale floor's own muted dark greige-beige tone (NOT saturated brown!)
+  // so `cornerCentre` stays balanced while the entire sheet reads as pale bleached oak!
   const roomCx = X(0.0);
   const roomCz = Z(-2.5);
   const radGrad = g.createRadialGradient(
@@ -205,24 +205,23 @@ H.printGround(({ g, W, H: GH, ppu, X, Z, rnd, washes, torn, band, drifts }) => {
     roomCz,
     28.0 * ppu
   );
-  radGrad.addColorStop(0, 'rgba(255, 246, 232, 0.26)');
-  radGrad.addColorStop(0.45, 'rgba(210, 182, 152, 0.0)');
-  radGrad.addColorStop(1, 'rgba(92, 58, 35, 0.42)');
+  radGrad.addColorStop(0, 'rgba(255, 253, 248, 0.24)');
+  radGrad.addColorStop(0.44, 'rgba(232, 226, 217, 0.0)');
+  radGrad.addColorStop(1, 'rgba(138, 131, 121, 0.46)');
   g.fillStyle = radGrad;
   g.fillRect(0, 0, W, GH);
 
-  // Subtle brighter warm-oak interior zone inside the open room so the subject sits in warm light
-  // while the continuous floorboards behind & around the room stay richly toned!
+  // Subtle brighter bleached-oak interior zone inside the open room
   const innerFloorWash = [
     fromCornerRight(-0.4, -0.4),
     fromCornerRight(11.6, -0.4),
     fromCornerRight(11.6, 11.2),
     fromCornerRight(-0.4, 11.2),
   ];
-  torn(innerFloorWash, '#ead8c2', 'rgba(248, 238, 224, 0.55)');
+  torn(innerFloorWash, '#f7f3ec', 'rgba(253, 250, 245, 0.58)');
 
-  // Diagonal hardwood floorboards aligned with the room's 90-degree corner geometry,
-  // drawn across the ENTIRE ground sheet so planks run seamlessly behind both walls and to every edge!
+  // Diagonal bleached-oak floorboards aligned with the room's 90-degree corner geometry,
+  // drawn in two soft low-saturation tones (~18% apart in value) across the ENTIRE ground sheet!
   g.save();
   g.translate(W * 0.5, GH * 0.5);
   g.rotate(-YAW_RIGHT);
@@ -233,15 +232,15 @@ H.printGround(({ g, W, H: GH, ppu, X, Z, rnd, washes, torn, band, drifts }) => {
   for (let py = -diagSpan; py < diagSpan; py += plankW, rowIdx++) {
     g.fillStyle =
       rowIdx % 3 === 0
-        ? P2.rgba('#f3e4d0', 0.22)
+        ? P2.rgba('#fcfaf5', 0.26)
         : rowIdx % 3 === 1
-          ? P2.rgba(PALETTE.oakDark, 0.14)
-          : P2.rgba(PALETTE.terracottaMid, 0.09);
+          ? P2.rgba(PALETTE.woodFloorDark, 0.26)
+          : P2.rgba(PALETTE.woodFloorMid, 0.14);
     g.fillRect(-diagSpan, py, diagSpan * 2, plankW * 0.92);
 
-    // Rich walnut plank seam line
-    g.strokeStyle = P2.rgba(PALETTE.oakDark, 0.34);
-    g.lineWidth = 0.048 * ppu;
+    // Soft muted greige-taupe plank seam line (subtle, non-orange)
+    g.strokeStyle = P2.rgba('#847b6f', 0.31);
+    g.lineWidth = 0.044 * ppu;
     g.beginPath();
     g.moveTo(-diagSpan, py);
     g.lineTo(diagSpan, py);
@@ -301,21 +300,21 @@ H.printGround(({ g, W, H: GH, ppu, X, Z, rnd, washes, torn, band, drifts }) => {
   torn(makeRugOval(1.25, 0.92), PALETTE.rugCream, 'rgba(255, 249, 242, 0.82)');
   torn(makeRugOval(0.55, 0.42), PALETTE.rugTerracotta, 'rgba(246, 232, 220, 0.78)');
 
-  // Tactile wood-grain & woven-fibre stipple drifts across the sheet for genuine paper tooth
+  // Tactile bleached-oak wood-grain & woven-fibre stipple drifts across the sheet for genuine paper tooth
   drifts(
     (px, py) => {
       const len = (0.28 + rnd() * 0.44) * ppu;
       g.strokeStyle =
         rnd() < 0.55
-          ? P2.rgba(PALETTE.oakDark, 0.24)
-          : P2.rgba('#fff6ea', 0.22);
-      g.lineWidth = 0.045 * ppu;
+          ? P2.rgba('#80776b', 0.3)
+          : P2.rgba('#ffffff', 0.32);
+      g.lineWidth = 0.048 * ppu;
       g.beginPath();
       g.moveTo(px - len * 0.5, py - len * 0.28);
       g.lineTo(px + len * 0.5, py + len * 0.28);
       g.stroke();
     },
-    { n: 4600, inside: 0.55, outside: 0.14, threshold: 0.56 }
+    { n: 5400, inside: 0.62, outside: 0.16, threshold: 0.54 }
   );
 });
 

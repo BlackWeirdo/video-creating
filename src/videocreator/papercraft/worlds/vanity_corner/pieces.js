@@ -15,11 +15,11 @@ const PI = Math.PI;
 // Palette for "Góc bàn trang điểm" (Vanity Corner):
 // warm white, beige, terracotta, dusty rose, rich walnut darks (third value), copper & matte silver mirror.
 export const PALETTE = {
-  stock: '#faf4ec',
-  ground: '#cbb49a',
-  woodFloorLight: '#dcc7ae',
-  woodFloorMid: '#bfa487',
-  woodFloorDark: '#8f6e52',
+  stock: '#faf6f0',
+  ground: '#eae5dc',
+  woodFloorLight: '#f4f0e8',
+  woodFloorMid: '#e2ddd3',
+  woodFloorDark: '#cac2b5',
   rugCream: '#f6eee3',
   rugBeige: '#e2d0bc',
   rugRose: '#d29493',
@@ -247,7 +247,7 @@ export function buildWindowRoomWall(H, { x = 0, z = 0, w = 11.8, h = 7.9, seed =
   rodCard.position.set(winCx, rodY - 0.05, 0.29);
   group.add(rodCard);
 
-  // Small geometric botanical wall frame mounted to the left of the curtains (pure shapes, zero text!)
+  // Small geometric Bauhaus wall frame mounted to the left of the curtains (side-by-side offset bars, zero text/portrait!)
   const leftFrame = makeCard(rrectPts(-0.56, 0, 1.12, 1.42, 0.06), {
     ...print,
     seed: seed + 37,
@@ -256,14 +256,16 @@ export function buildWindowRoomWall(H, { x = 0, z = 0, w = 11.8, h = 7.9, seed =
       P.gradient(PALETTE.oakDark, PALETTE.oakMid, 0.4);
       P.felt(0.65);
       P.layer(rrectPts(-0.42, 0.14, 0.84, 1.14, 0.04), PALETTE.stock, { depth: 0.6 });
-      P.layer(
-        (g) => {
-          D.ell(g, 0, 0.56, 0.26, 0.26);
-          D.ell(g, 0, 0.94, 0.18, 0.22);
-        },
-        PALETTE.terracottaMid,
-        { lip: 0.65, shadow: 0.55, depth: 0.6 }
-      );
+      P.layer(rrectPts(-0.3, 0.26, 0.26, 0.88, 0.04), PALETTE.terracottaMid, {
+        lip: 0.65,
+        shadow: 0.55,
+        depth: 0.6,
+      });
+      P.layer(rrectPts(0.04, 0.44, 0.26, 0.7, 0.04), PALETTE.roseMid, {
+        lip: 0.65,
+        shadow: 0.55,
+        depth: 0.6,
+      });
     },
   });
   leftFrame.position.set(-w / 2 + 1.55, 5.15, 0.16);
@@ -349,8 +351,8 @@ export function buildVanityBackWall(H, { x = 0, z = 0, w = 11.8, h = 7.9, seed =
   });
   group.add(wallCard);
 
-  // Three raised walnut-framed geometric art prints (`khung tranh hình khối, không chữ` — D5 & D6):
-  // Pure Bauhaus arches, discs, and quarter-circles in terracotta, dusty rose, walnut & sage (ZERO text or symbols!)
+  // Three raised walnut-framed geometric art prints (`khung tranh hình khối, không chữ` — D1):
+  // Pure Bauhaus rectangular bars, overlapping ovals & corner quarter-circles (NO disc centered above a block/arch!)
   const frames = [
     {
       fx: -3.65,
@@ -360,23 +362,26 @@ export function buildVanityBackWall(H, { x = 0, z = 0, w = 11.8, h = 7.9, seed =
       sd: seed + 11,
       drawArt: (P) => {
         P.layer(rrectPts(-0.56, 0.16, 1.12, 1.56, 0.04), PALETTE.stock, { depth: 0.6 });
+        // Two opposing diagonal Bauhaus corner quarter-circles (bottom-left terracotta, top-right dusty-rose)
         P.layer(
           [
-            [-0.4, 0.28],
-            [0.4, 0.28],
-            [0.4, 0.92],
-            ...arcPts(0, 0.92, 0.4, 0.4, 0, PI, 14).slice(1, -1),
-            [-0.4, 0.92],
+            [-0.42, 0.28],
+            [0.36, 0.28],
+            ...arcPts(-0.42, 0.28, 0.78, 0.78, 0, PI / 2, 14).slice(1, -1),
+            [-0.42, 1.06],
           ],
           PALETTE.terracottaMid,
           { lip: 0.75, shadow: 0.65, depth: 0.7 }
         );
         P.layer(
-          (g) => {
-            D.ell(g, 0.12, 1.34, 0.23, 0.23);
-          },
-          PALETTE.oakDark,
-          { lip: 0.65, shadow: 0.55, depth: 0.6 }
+          [
+            [0.42, 1.56],
+            [-0.26, 1.56],
+            ...arcPts(0.42, 1.56, 0.68, 0.68, PI, 1.5 * PI, 14).slice(1, -1),
+            [0.42, 0.88],
+          ],
+          PALETTE.roseDeep,
+          { lip: 0.7, shadow: 0.6, depth: 0.65 }
         );
       },
     },
@@ -412,16 +417,24 @@ export function buildVanityBackWall(H, { x = 0, z = 0, w = 11.8, h = 7.9, seed =
       sd: seed + 23,
       drawArt: (P) => {
         P.layer(rrectPts(-0.46, 0.14, 0.92, 1.26, 0.04), PALETTE.stock, { depth: 0.6 });
-        P.layer(rrectPts(-0.32, 0.28, 0.64, 0.48, 0.06), PALETTE.copperAccent, {
+        // Two full-height side-by-side Bauhaus vertical bands + horizontal semicircle anchored on left edge at mid-height
+        P.layer(rrectPts(-0.34, 0.26, 0.32, 1.02, 0.04), PALETTE.copperAccent, {
+          lip: 0.65,
+          shadow: 0.55,
+          depth: 0.6,
+        });
+        P.layer(rrectPts(0.02, 0.26, 0.32, 1.02, 0.04), PALETTE.terracottaDeep, {
           lip: 0.65,
           shadow: 0.55,
           depth: 0.6,
         });
         P.layer(
-          (g) => {
-            D.ell(g, 0, 1.02, 0.24, 0.24);
-          },
-          PALETTE.terracottaDeep,
+          [
+            [-0.34, 0.47],
+            ...arcPts(-0.34, 0.77, 0.3, 0.3, -PI / 2, PI / 2, 14).slice(1, -1),
+            [-0.34, 1.07],
+          ],
+          PALETTE.foliageDeep,
           { lip: 0.65, shadow: 0.55, depth: 0.6 }
         );
       },
