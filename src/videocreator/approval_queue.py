@@ -24,6 +24,12 @@ def video_display_fields(row: dict[str, Any], product_map: dict[int, str]) -> di
 
 
 def _classify_broll_row(row: dict[str, Any]) -> tuple[bool, bool]:
+    meta = loads_or(row.get("meta_json"), {})
+    if isinstance(meta, dict):
+        if str(meta.get("source") or "").strip().lower() == "papercraft":
+            return False, False
+        if bool(meta.get("text_card")) or bool(meta.get("studio_backdrop")):
+            return False, False
     tags_str = str(row.get("tags_json") or "")
     meta_str = str(row.get("meta_json") or "")
     if "stock_broll" in tags_str or "stock_broll" in meta_str or "pexels" in meta_str or "pixabay" in meta_str:

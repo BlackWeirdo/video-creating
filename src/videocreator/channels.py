@@ -12,6 +12,7 @@ from videocreator.ai import AIProvider, get_provider
 from videocreator.db import get_write_conn, query_one, record_audit
 from videocreator.jsonutil import loads_or
 from videocreator.offers import get_offer, is_http_url
+from videocreator.papercraft.engine import WORLDS
 from videocreator.paths import AppPaths
 from videocreator.secrets_store import SecretsStore
 from videocreator.timeutil import utc_now_iso
@@ -55,6 +56,7 @@ ALLOWED_PATCH_KEYS: frozenset[str] = frozenset(
         "daily_post_cap",
         "bio_ctas",
         "presenter_character_id",
+        "papercraft_worlds",
     }
 )
 ALLOWED_STAGE_RULE_KEYS: frozenset[str] = frozenset({"min_posts", "min_followers"})
@@ -185,6 +187,42 @@ def _validate_bio_ctas(incoming: Any) -> list[dict[str, str]]:
     return out
 
 
+def _parse_stored_papercraft_worlds(raw: Any) -> list[str]:
+    parsed = loads_or(raw, []) if isinstance(raw, str) else raw
+    if not isinstance(parsed, list):
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in parsed:
+        if not isinstance(item, str):
+            continue
+        wid = item.strip()
+        if wid in WORLDS and wid not in seen:
+            seen.add(wid)
+            out.append(wid)
+    return out
+
+
+def _validate_papercraft_worlds(incoming: Any, *, content_policy: str) -> list[str]:
+    if not isinstance(incoming, list) or any(not isinstance(item, str) for item in incoming):
+        raise ValueError("Trường 'papercraft_worlds' phải là danh sách chuỗi ID thế giới giấy.")
+    valid_ids = ", ".join(WORLDS.keys())
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in incoming:
+        wid = item.strip()
+        if wid not in WORLDS:
+            raise ValueError(
+                f"Thế giới giấy không hợp lệ: '{item}'. Giá trị hợp lệ: {valid_ids}."
+            )
+        if wid not in seen:
+            seen.add(wid)
+            out.append(wid)
+    if out and content_policy != "full_ai":
+        raise ValueError("Cảnh giấy tự dựng chỉ dùng cho kênh Full AI.")
+    return out
+
+
 def _hydrate_profile(workspace_id: int, row: dict[str, Any] | None) -> dict[str, Any]:
     if row is None:
         goal_mix = _default_goal_mix()
@@ -201,6 +239,7 @@ def _hydrate_profile(workspace_id: int, row: dict[str, Any] | None) -> dict[str,
             "bio_published_at": None,
             "bio_ctas": [],
             "presenter_character_id": None,
+            "papercraft_worlds": [],
             "updated_at": "",
         }
 
@@ -212,6 +251,7 @@ def _hydrate_profile(workspace_id: int, row: dict[str, Any] | None) -> dict[str,
     goal_mix = _parse_stored_goal_mix(row.get("goal_mix_json"))
     stage_rules = _parse_stored_stage_rules(row.get("stage_rules_json"))
     bio_ctas = _parse_stored_bio_ctas(row.get("bio_ctas_json"))
+    papercraft_worlds = _parse_stored_papercraft_worlds(row.get("papercraft_worlds_json"))
     raw_pres_id = row.get("presenter_character_id")
     presenter_character_id = (
         int(raw_pres_id)
@@ -233,6 +273,7 @@ def _hydrate_profile(workspace_id: int, row: dict[str, Any] | None) -> dict[str,
         "bio_published_at": row.get("bio_published_at"),
         "bio_ctas": bio_ctas,
         "presenter_character_id": presenter_character_id,
+        "papercraft_worlds": papercraft_worlds,
         "updated_at": str(row.get("updated_at") or ""),
     }
 
@@ -355,7 +396,8 @@ def update_channel_profile(
 ) -> dict[str, Any]:
     """Validates and upserts `channel_profiles` for `workspace_id`."""
     ws_id = int(workspace_id)
-    require_workspace(db_file, ws_id)
+    ws = require_workspace(db_file, ws_id)
+    ws_policy = str(ws.get("content_policy") or "strict_footage")
     if not isinstance(patch, dict):
         raise ValueError("Dữ liệu cập nhật hồ sơ kênh phải là object JSON.")
     unknown_top = sorted(str(k) for k in patch.keys() if k not in ALLOWED_PATCH_KEYS)
@@ -413,6 +455,14 @@ def update_channel_profile(
                 raise ValueError("Nhân vật người dẫn không thuộc kênh này.")
             presenter_character_id = int(raw_pcid)
 
+    papercraft_worlds: list[str] = (
+        list(current.get("papercraft_worlds") or []) if ws_policy == "full_ai" else []
+    )
+    if "papercraft_worlds" in patch:
+        papercraft_worlds = _validate_papercraft_worlds(
+            patch["papercraft_worlds"], content_policy=ws_policy
+        )
+
     stage_suggestion = str(current["stage_suggestion"] or "")
     if stage_suggestion and VALID_STAGES.index(stage) >= VALID_STAGES.index(stage_suggestion):
         stage_suggestion = ""
@@ -422,15 +472,17 @@ def update_channel_profile(
     goal_mix_json = json.dumps(goal_mix, ensure_ascii=False)
     stage_rules_json = json.dumps(stage_rules, ensure_ascii=False)
     bio_ctas_json = json.dumps(bio_ctas, ensure_ascii=False)
+    papercraft_worlds_json = json.dumps(papercraft_worlds, ensure_ascii=False)
 
     with get_write_conn(db_file) as conn:
         conn.execute(
             """
             INSERT INTO channel_profiles (
                 workspace_id, stage, stage_suggestion, persona_json,
-                goal_mix_json, stage_rules_json, bio_ctas_json, presenter_character_id, daily_post_cap, updated_at
+                goal_mix_json, stage_rules_json, bio_ctas_json, presenter_character_id,
+                papercraft_worlds_json, daily_post_cap, updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(workspace_id) DO UPDATE SET
                 stage = excluded.stage,
                 stage_suggestion = excluded.stage_suggestion,
@@ -439,6 +491,7 @@ def update_channel_profile(
                 stage_rules_json = excluded.stage_rules_json,
                 bio_ctas_json = excluded.bio_ctas_json,
                 presenter_character_id = excluded.presenter_character_id,
+                papercraft_worlds_json = excluded.papercraft_worlds_json,
                 daily_post_cap = excluded.daily_post_cap,
                 updated_at = excluded.updated_at
             """,
@@ -451,6 +504,7 @@ def update_channel_profile(
                 stage_rules_json,
                 bio_ctas_json,
                 presenter_character_id,
+                papercraft_worlds_json,
                 daily_post_cap,
                 now_iso,
             ),
@@ -461,7 +515,7 @@ def update_channel_profile(
             action="channel.profile_updated",
             object_type="workspace",
             object_id=ws_id,
-            detail=f"stage={stage}, daily_post_cap={daily_post_cap}",
+            detail=f"stage={stage}, daily_post_cap={daily_post_cap}, papercraft_worlds={papercraft_worlds}",
         )
 
     return get_channel_profile(db_file, ws_id)

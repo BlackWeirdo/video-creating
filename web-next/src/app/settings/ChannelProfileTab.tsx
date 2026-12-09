@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ExternalLink,
   Globe,
+  Layers,
   Loader2,
   Radio,
   RefreshCw,
@@ -15,6 +16,7 @@ import {
 import { toast } from "sonner";
 import { apiFetch, useWorkspace } from "@/lib/api";
 import { useApiQuery } from "@/hooks/useApiQuery";
+import type { PapercraftStatus } from "@/app/footage/types";
 import type { Offer } from "@/app/offers/types";
 import { Card, SectionHeading } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -64,6 +66,7 @@ export interface ChannelProfileData {
   bio_published_at?: string | null;
   bio_ctas?: BioCtaItem[];
   presenter_character_id?: number | null;
+  papercraft_worlds?: string[];
   updated_at: string;
 }
 
@@ -155,6 +158,7 @@ export function ChannelProfileTab({ onMessage, onError }: ChannelProfileTabProps
   const [bioPublishedAt, setBioPublishedAt] = useState<string | null>(null);
   const [bioCtas, setBioCtas] = useState<BioCtaItem[]>([]);
   const [presenterCharacterId, setPresenterCharacterId] = useState("");
+  const [papercraftWorlds, setPapercraftWorlds] = useState<string[]>([]);
   const [publishingBio, setPublishingBio] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -190,7 +194,23 @@ export function ChannelProfileTab({ onMessage, onError }: ChannelProfileTabProps
     setPresenterCharacterId(
       p.presenter_character_id ? String(p.presenter_character_id) : ""
     );
+    setPapercraftWorlds(
+      Array.isArray(p.papercraft_worlds) ? p.papercraft_worlds : []
+    );
   };
+
+  const isFullAi = activeWorkspace?.content_policy === "full_ai";
+
+  const { data: papercraftStatus } = useApiQuery<PapercraftStatus | null>(
+    async (signal) => {
+      if (!isFullAi) {
+        return null;
+      }
+      return apiFetch<PapercraftStatus>("/api/v1/papercraft/status", { signal });
+    },
+    [isFullAi],
+    { fallbackError: "Không thể tải danh sách thế giới cảnh giấy" }
+  );
 
   const { data: workspaceCharacters } = useApiQuery<CharacterOption[]>(
     async (signal) => {
@@ -474,6 +494,7 @@ export function ChannelProfileTab({ onMessage, onError }: ChannelProfileTabProps
             presenter_character_id: presenterCharacterId
               ? Number(presenterCharacterId)
               : null,
+            ...(isFullAi ? { papercraft_worlds: papercraftWorlds } : {}),
             persona: {
               voice: voice.trim(),
               audience: audience.trim(),
@@ -834,6 +855,71 @@ export function ChannelProfileTab({ onMessage, onError }: ChannelProfileTabProps
               Khi kịch bản có nhịp người dẫn (presenter), Muse sẽ giữ đồng bộ ngoại hình theo ảnh nhân vật này.
             </p>
           </div>
+
+          {isFullAi && (
+            <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-3">
+              <div>
+                <div className="flex items-center gap-1.5 text-[13.5px] font-bold text-[var(--text-primary)]">
+                  <Layers className="w-4 h-4 text-[var(--c-icon)]" />
+                  <span>Cảnh giấy tự dựng</span>
+                </div>
+                <p className="text-[12px] text-[var(--text-muted)] mt-0.5">
+                  AI sẽ tự xếp tối đa 2 cảnh giấy mỗi video, không bao giờ ở cảnh mở đầu.
+                </p>
+              </div>
+
+              {papercraftStatus && !papercraftStatus.available && papercraftStatus.reason && (
+                <div
+                  role="alert"
+                  className="rounded-[9px] border border-[var(--st-amber-bd)] bg-[var(--st-amber-bg)] px-3 py-2 text-[12px] text-[var(--st-amber-tx)]"
+                >
+                  {papercraftStatus.reason}
+                </div>
+              )}
+
+              <div className="grid md:grid-cols-2 gap-2.5">
+                {(papercraftStatus?.worlds || []).map((w) => {
+                  const checked = papercraftWorlds.includes(w.id);
+                  return (
+                    <label
+                      key={w.id}
+                      className={`flex items-start gap-2.5 rounded-[9px] border p-2.5 cursor-pointer transition-colors ${
+                        checked
+                          ? "border-[var(--c-bd)] bg-[var(--c-soft)]"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--border-strong)]"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        className="mt-0.5 h-4 w-4 accent-[var(--c-solid)] cursor-pointer"
+                        checked={checked}
+                        onChange={(e) => {
+                          const on = e.target.checked;
+                          setPapercraftWorlds((prev) =>
+                            on
+                              ? prev.includes(w.id)
+                                ? prev
+                                : [...prev, w.id]
+                              : prev.filter((id) => id !== w.id)
+                          );
+                        }}
+                      />
+                      <div className="min-w-0">
+                        <div className="text-[13px] font-semibold text-[var(--text-primary)]">
+                          {w.label}
+                        </div>
+                        {w.description && (
+                          <p className="text-[11.5px] text-[var(--text-secondary)] mt-0.5 leading-snug">
+                            {w.description}
+                          </p>
+                        )}
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-3">
             <div className="flex flex-wrap items-center justify-between gap-2">

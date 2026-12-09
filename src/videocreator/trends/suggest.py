@@ -15,6 +15,11 @@ from videocreator.channels import channel_brief
 from videocreator.config import load_settings
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.offers import get_offer
+from videocreator.papercraft.planning import (
+    channel_papercraft_worlds,
+    normalize_papercraft_beats,
+    papercraft_prompt_block,
+)
 from videocreator.paths import AppPaths
 from videocreator.timeutil import local_day_start_utc_iso
 
@@ -51,9 +56,16 @@ class BeatPlan(BaseModel):
         ),
     )
     duration_s: float = Field(default=3.0, ge=0.5, le=30.0, description="Thời lượng nhịp (giây)")
-    visual_source: Literal["footage", "product_motion", "ai_broll", "presenter", "text_card"] = Field(
+    visual_source: Literal[
+        "footage",
+        "product_motion",
+        "ai_broll",
+        "presenter",
+        "text_card",
+        "papercraft",
+    ] = Field(
         default="footage",
-        description="Nguồn cảnh: footage | product_motion | ai_broll | presenter | text_card",
+        description="Nguồn cảnh: footage | product_motion | ai_broll | presenter | text_card | papercraft",
     )
     description: str = Field(default="", description="Mô tả hình ảnh/hành động cụ thể của nhịp")
     shot_id: int | None = Field(
@@ -63,6 +75,18 @@ class BeatPlan(BaseModel):
     product_visible: bool = Field(
         default=False,
         description="True nếu sản phẩm xuất hiện trực tiếp trong cảnh này",
+    )
+    papercraft_world: str | None = Field(
+        default=None,
+        description="ID thế giới giấy khi visual_source='papercraft'; để null với nguồn khác",
+    )
+    papercraft_preset: str | None = Field(
+        default=None,
+        description="ID kiểu quay cảnh giấy (rise | idle | glide) khi visual_source='papercraft'",
+    )
+    papercraft_mood: str | None = Field(
+        default=None,
+        description="ID bầu không khí của thế giới giấy khi visual_source='papercraft'",
     )
 
 
@@ -463,6 +487,7 @@ def make_suggestions(
     shot_block = (
         f"\nTÓM TẮT KHO SHOT HIỆN CÓ:\n{json.dumps(lib_summary, ensure_ascii=False)}"
     )
+    paper_block = papercraft_prompt_block(paths.db_file, scope_ws) if scope_ws is not None else ""
     prompt = (
         f"Bạn là đạo diễn nội dung video ngắn cho {ws_label}.\n"
         f"{kind_block}"
@@ -476,7 +501,7 @@ def make_suggestions(
         "- Chỉ điền `missing_shots` khi kho shot thực sự không đủ cảnh để dựng thành video hoàn chỉnh; nếu đã có đủ shot để dựng (`total_shots > 0` và `recommended_shot_ids` không rỗng) thì để `missing_shots` là chuỗi rỗng `\"\"`.\n\n"
         f"PHÂN TÍCH XU HƯỚNG:\n{json.dumps(trend_blocks, ensure_ascii=False)}\n"
         f"{perf_block}"
-        f"{shot_block}"
+        f"{shot_block}{paper_block}"
     )
 
     batch = wp.generate_json(prompt, SuggestionsBatchSchema)
@@ -484,6 +509,7 @@ def make_suggestions(
     auto_eligible_ids: list[int] = []
     ws_by_tid = {int(it["id"]): int(it.get("workspace_id") or 1) for it in analysed_items}
     ws_shots_cache: dict[int, set[int]] = {}
+    ws_paper_worlds_cache: dict[int, list[str]] = {}
 
     with get_conn(paths.db_file) as conn:
         for cand in batch.suggestions[:max_suggestions]:
@@ -499,15 +525,18 @@ def make_suggestions(
             ws_shot_ids = ws_shots_cache.setdefault(
                 sug_ws_id, _workspace_shot_ids(paths.db_file, sug_ws_id)
             )
+            ws_paper_worlds = ws_paper_worlds_cache.setdefault(
+                sug_ws_id, channel_papercraft_worlds(paths.db_file, sug_ws_id)
+            )
 
-            normalized_beats: list[dict[str, Any]] = []
+            raw_beats: list[dict[str, Any]] = []
             for bp in cand.beats:
                 clean_sid = (
                     int(bp.shot_id)
                     if bp.shot_id is not None and int(bp.shot_id) in ws_shot_ids
                     else None
                 )
-                normalized_beats.append(
+                raw_beats.append(
                     {
                         "role": bp.role.strip() or "closeup",
                         "duration_s": round(float(bp.duration_s), 2),
@@ -515,8 +544,12 @@ def make_suggestions(
                         "description": bp.description.strip(),
                         "shot_id": clean_sid,
                         "product_visible": bool(bp.product_visible),
+                        "papercraft_world": bp.papercraft_world,
+                        "papercraft_preset": bp.papercraft_preset,
+                        "papercraft_mood": bp.papercraft_mood,
                     }
                 )
+            normalized_beats = normalize_papercraft_beats(raw_beats, ws_paper_worlds)
 
             rec_shots = [int(sid) for sid in cand.recommended_shot_ids if int(sid) in ws_shot_ids]
             beat_map = [
