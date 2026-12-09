@@ -10,14 +10,13 @@ from videocreator.config import Settings
 from videocreator.paths import AppPaths
 from videocreator.pipeline.assembly import load_shot_source
 from videocreator.pipeline.ffmpeg import run_ffmpeg
-from videocreator.pipeline.probe import probe_duration, probe_video
+from videocreator.pipeline.probe import probe_video
 from videocreator.pipeline.render_inputs import build_segment_filter_args
 from videocreator.pipeline.subtitles import (
     FONTS_DIR,
     SubtitleEvent,
     build_ass,
     build_styled_ass,
-    parse_srt,
 )
 
 SUBTITLE_FILENAME = "sub.ass"
@@ -151,45 +150,6 @@ def concat_segments(seg_files: list[str], work_dir: Path) -> Path:
     return work_dir / "cut.mp4"
 
 
-def add_voice_over(
-    paths: AppPaths,
-    video_id: int,
-    *,
-    script_lines: list[str],
-    voice_lang: str,
-    work_dir: Path,
-    mpt_client: Any,
-    video_duration_s: float,
-) -> tuple[Any, list[SubtitleEvent] | None]:
-    """Step 3: optional voice-over (MoneyPrinterTurbo). With a voice, subtitles follow the voice
-    timing instead of the shot timing (`FR-REN-07`).
-
-    Returns `(voice_track, subtitle_events)`; both None when no voice could be made."""
-    from videocreator.engines.mpt_engine import add_quality_note, try_voice_with_mpt
-
-    voice_track = try_voice_with_mpt(
-        paths,
-        video_id,
-        script_lines=script_lines,
-        voice_lang=voice_lang,
-        work_dir=work_dir,
-        mpt_client=mpt_client,
-    )
-    if voice_track is None:
-        return None, None
-    sub_events = [
-        ev for ev in parse_srt(voice_track.srt_path.read_text(encoding="utf-8")) if ev.start_s < video_duration_s
-    ]
-    voice_dur = probe_duration(voice_track.audio_path)
-    if voice_dur > video_duration_s + 0.3:
-        add_quality_note(
-            paths,
-            video_id,
-            f"Lời đọc dài {voice_dur:.1f}s nhưng hình chỉ {video_duration_s:.1f}s: phần lời cuối bị cắt, nên rút lời hoặc thêm shot",
-        )
-    return voice_track, sub_events
-
-
 def _assign_word_timings_to_events(
     planned_shots: list[dict[str, Any]],
     word_timings: list[Any],
@@ -258,24 +218,27 @@ def add_internal_voice_over(
 ) -> tuple[Any, list[SubtitleEvent] | None, list[str]]:
     """Internal TTS step replacing MPT (`local` waveform / `edge-tts`) with word timings + atempo fit."""
     from videocreator.config import load_settings
+    from videocreator.pipeline.channel_voices import (
+        resolve_tts_voice,
+        resolve_voice_id_to_tts_spec,
+    )
     from videocreator.tts import TTSUnavailableError, synthesize_speech_segments
 
-    cfg = load_settings(paths.config_file)
-    if voice_lang == "en":
-        base_prov = voice_provider or cfg.voice.en_provider
-        raw_voice = voice_name or cfg.voice.en_voice
+    if voice_provider:
+        cfg = load_settings(paths.config_file)
+        raw_voice = voice_name or (
+            cfg.voice.en_voice if voice_lang == "en" else cfg.voice.vi_voice
+        )
+        chosen_prov, chosen_voice, ref_audio = resolve_voice_id_to_tts_spec(
+            paths,
+            raw_voice,
+            lang=voice_lang,
+            default_provider=voice_provider,
+        )
     else:
-        base_prov = voice_provider or cfg.voice.vi_provider
-        raw_voice = voice_name or cfg.voice.vi_voice
-
-    from videocreator.pipeline.channel_voices import resolve_voice_id_to_tts_spec
-
-    chosen_prov, chosen_voice, ref_audio = resolve_voice_id_to_tts_spec(
-        paths,
-        raw_voice,
-        lang=voice_lang,
-        default_provider=base_prov,
-    )
+        chosen_prov, chosen_voice, ref_audio = resolve_tts_voice(
+            paths, voice_lang, voice_name
+        )
 
     lines: list[tuple[str, float]] = []
     for ps in planned_shots:

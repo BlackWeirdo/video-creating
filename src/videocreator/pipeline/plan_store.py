@@ -326,7 +326,6 @@ def save_plan(
     ).fetchone()
     style_preset = str(ws_meta["style_preset"] or "tiktok_karaoke") if ws_meta else "tiktok_karaoke"
     aspect_ratio = str(ws_meta["default_aspect_ratio"] or "9:16") if ws_meta else "9:16"
-    default_engine = "mpt" if plan["voice_lang"] in ("vi", "en") else "ffmpeg"
     cur = conn.execute(
         """
         INSERT INTO videos (
@@ -334,13 +333,12 @@ def save_plan(
             voice_lang, caption_lang, captions_json, unsupported_claims_json,
             suggestion_id, auto_render, style_preset, aspect_ratio
         )
-        VALUES (?, ?, ?, ?, 'planned', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, 'ffmpeg', 'planned', ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             eff_ws,
             plan["footage_id"],
             product_ids_json,
-            default_engine,
             plan_json,
             plan["voice_lang"],
             plan["caption_lang"],

@@ -1,16 +1,17 @@
-"""Local tests for MPT-to-FFmpeg fallback and batch render queue (Phase 09, FR-REN-05, FR-REN-09)."""
+"""Local tests for legacy `engine='mpt'` internal TTS rendering and batch render queue (Phase 09, FR-REN-09)."""
 from __future__ import annotations
 
 import json
+import re
 import shutil
-import socket
+import subprocess
 from pathlib import Path
 
 import pytest
 
 from videocreator.config import load_settings, save_settings
 from videocreator.db import get_conn, migrate, query_all, query_one
-from videocreator.paths import get_paths
+from videocreator.paths import find_ffmpeg_binary, get_paths
 from videocreator.pipeline.probe import probe_video
 from videocreator.pipeline.render import render_video
 from videocreator.pipeline.render_batch import enqueue_batch_render
@@ -18,16 +19,40 @@ from videocreator.pipeline.render_batch import enqueue_batch_render
 SAMPLE_CLIP_1 = Path(__file__).parent / "samples" / "clip1_6s.mp4"
 
 
+def _mean_volume_db(media: Path) -> float:
+    proc = subprocess.run(
+        [
+            find_ffmpeg_binary("ffmpeg"),
+            "-hide_banner",
+            "-i",
+            str(media),
+            "-af",
+            "volumedetect",
+            "-vn",
+            "-f",
+            "null",
+            "-",
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=60,
+    )
+    match = re.search(r"mean_volume:\s*(-?[\d.]+)\s*dB", proc.stderr)
+    assert match is not None, f"volumedetect output missing mean_volume: {proc.stderr}"
+    return float(match.group(1))
+
+
 @pytest.mark.local
-def test_mpt_engine_offline_automatically_falls_back_to_ffmpeg(tmp_path: Path) -> None:
+def test_legacy_mpt_video_renders_with_internal_tts_and_batch_queue_enqueues_planned(
+    tmp_path: Path,
+) -> None:
     paths = get_paths(tmp_path)
     migrate(paths.db_file)
-    # Point the app at a port nothing listens on, so a real MPT running on the default port is not used.
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        closed_port = sock.getsockname()[1]
+
     cfg = load_settings(paths.config_file)
-    cfg.mpt.port = closed_port
+    cfg.voice.vi_provider = "local"
     save_settings(paths.config_file, cfg)
 
     rel_ftg = "footage/clip1.mp4"
@@ -37,7 +62,7 @@ def test_mpt_engine_offline_automatically_falls_back_to_ffmpeg(tmp_path: Path) -
 
     plan_payload = {
         "formula": "hook-first",
-        "title": "Thử nghiệm lùi về FFmpeg",
+        "title": "Thử nghiệm lồng tiếng nội bộ cho hàng engine=mpt",
         "voice_lang": "vi",
         "caption_lang": "vi",
         "shots": [
@@ -83,16 +108,17 @@ def test_mpt_engine_offline_automatically_falls_back_to_ffmpeg(tmp_path: Path) -
     jobs = query_all(paths.db_file, "SELECT * FROM jobs WHERE kind = 'render'")
     assert len(jobs) == 2
 
-    # Render Video #1 which requested engine='mpt' while MPT service is offline -> falls back to ffmpeg
+    # Legacy `engine='mpt'` row uses internal TTS (`vi_provider='local'`) without MPT fallback note
     render_video(paths, 1)
     v_row = query_one(paths.db_file, "SELECT * FROM videos WHERE id = 1")
     assert v_row is not None
     assert v_row["status"] == "pending_approval"
-    assert v_row["engine"] == "ffmpeg"
-    assert "Không lồng tiếng được" in str(v_row["quality_notes"] or "")
+    assert "Không lồng tiếng được" not in str(v_row["quality_notes"] or "")
 
     out_mp4 = paths.media_dir / str(v_row["output_path"])
     assert out_mp4.exists()
     info = probe_video(out_mp4)
     assert info.width == 1080
     assert info.height == 1920
+    assert info.has_audio
+    assert _mean_volume_db(out_mp4) > -60.0

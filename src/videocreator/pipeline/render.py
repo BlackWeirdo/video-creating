@@ -26,7 +26,6 @@ from videocreator.pipeline.render_status import claim_for_render, score_or_send_
 from videocreator.pipeline.render_steps import (
     SUBTITLE_FILENAME,
     add_internal_voice_over,
-    add_voice_over,
     concat_segments,
     cut_shot_segments,
     write_subtitle_file,
@@ -159,7 +158,6 @@ def _render_to_master(
     *,
     preset: str,
     music_asset_id: int | None,
-    mpt_client: Any,
     report_progress: bool = True,
 ) -> tuple[str, float]:
     """Runs the render steps and saves the output on the video row. Returns `(rel_out, duration_s)`."""
@@ -238,22 +236,9 @@ def _render_to_master(
     if report_progress:
         report_active_job_progress(0.45, f"Đang lồng tiếng & căn nhịp phụ đề video #{video_id}...")
 
-    engine_mode = str(video_row.get("engine") or "ffmpeg")
     voice_track = None
     tts_notes: list[str] = []
-    if engine_mode == "mpt" and voice_lang in ("vi", "en"):
-        voice_track, voice_sub_events = add_voice_over(
-            paths,
-            video_id,
-            script_lines=[str(ps.get("text") or "") for ps in planned_shots],
-            voice_lang=voice_lang,
-            work_dir=work_dir,
-            mpt_client=mpt_client,
-            video_duration_s=cut_duration_s,
-        )
-        if voice_sub_events:
-            sub_events = voice_sub_events
-    elif row_vlang in ("vi", "en"):
+    if row_vlang in ("vi", "en"):
         plan_voice_id = str(plan.get("voice_id") or "").strip() or None
         voice_track, voice_sub_events, tts_notes = add_internal_voice_over(
             paths,
@@ -355,13 +340,12 @@ def render_video(
     *,
     preset: str = "veryfast",
     music_asset_id: int | None = None,
-    mpt_client: Any = None,
     auto_score: bool = False,
     score_provider: Any = None,
     score_override: float | None = None,
     report_progress: bool = True,
 ) -> str:
-    """Executes the 5-step FFmpeg (or MPT + FFmpeg fallback) render pipeline for `video_id`."""
+    """Executes the 5-step FFmpeg + internal TTS render pipeline for `video_id`."""
     video_row = query_one(paths.db_file, "SELECT * FROM videos WHERE id = ?", (video_id,))
     if video_row is None:
         raise LookupError(f"Video #{video_id} not found")
@@ -380,7 +364,6 @@ def render_video(
                 work_dir,
                 preset=preset,
                 music_asset_id=music_asset_id,
-                mpt_client=mpt_client,
                 report_progress=report_progress,
             )
         finally:

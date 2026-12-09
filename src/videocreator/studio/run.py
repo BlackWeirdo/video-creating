@@ -9,7 +9,6 @@ from typing import Any
 from videocreator.ai.base import AIProvider
 from videocreator.config import Settings
 from videocreator.db import get_conn, query_one
-from videocreator.engines.mpt_client import MPTClient
 from videocreator.jsonutil import loads_or
 from videocreator.paths import AppPaths
 from videocreator.pipeline.plan_prompts import check_plan_facts
@@ -59,7 +58,6 @@ class StudioRun:
     brief: dict[str, Any]
     footage_files: dict[str, Path]
     generate: CodeGenerator | None
-    mpt_client: MPTClient | None
     checker_provider: AIProvider | None
     session_ref: str
     cost_usd: float = 0.0
@@ -102,7 +100,7 @@ class StudioRun:
         clips: list[Path | None] | None = None
         if not problems and self.voice_lang in ("vi", "en"):
             clips = synthesize_scene_voices(
-                self.paths, self.session_dir, scenes, self.voice_lang, mpt_client=self.mpt_client
+                self.paths, self.session_dir, scenes, self.voice_lang
             )
             if clips is not None:
                 problems = voice_fit_problems(scenes, clips)

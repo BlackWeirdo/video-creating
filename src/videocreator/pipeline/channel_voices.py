@@ -190,8 +190,11 @@ def resolve_voice_id_to_tts_spec(
     """Resolves a voice identifier (`edge`, `vieneu:<name>`, or `channel_voice:<id>`) to `(provider, voice, ref_audio)`."""
     clean = (raw_voice_id or "").strip()
     def_prov = (default_provider or "edge").strip().lower()
+    default_neural = "en-US-JennyNeural" if lang == "en" else "vi-VN-HoaiMyNeural"
     if def_prov in ("test_tone", "local"):
-        return def_prov, (clean or "vi-VN-HoaiMyNeural"), None
+        return def_prov, (clean or default_neural), None
+    if def_prov not in ("", "edge", "vieneu", "muse"):
+        return def_prov, (clean or default_neural), None
 
     # 1. Consented Channel Voice (`channel_voice:<id>`)
     if clean.startswith("channel_voice:"):
@@ -217,7 +220,7 @@ def resolve_voice_id_to_tts_spec(
             raw_m = clean.split(":", 1)[1].strip() if clean.startswith("muse:") else clean
             chosen_m = raw_m if raw_m in MUSE_VOICE_NAMES else (m_cfg.default_voice or "Glad Kite")
             return "muse", chosen_m, None
-        clean = "en-US-JennyNeural" if lang == "en" else "vi-VN-HoaiMyNeural"
+        clean = default_neural
 
     # 3. Explicit VieNeu CPU preset (`vieneu:Trúc Ly` or bare preset name)
     if clean.startswith("vieneu:"):
@@ -233,7 +236,30 @@ def resolve_voice_id_to_tts_spec(
             preset = clean if clean in VIENEU_PRESET_NAMES else "Minh Quân"
             return "vieneu", preset, None
 
-    # 3. Default Edge TTS neural voice
+    # 4. Default Edge TTS neural voice
     if not clean:
-        clean = "en-US-JennyNeural" if lang == "en" else "vi-VN-HoaiMyNeural"
+        clean = default_neural
     return "edge", clean, None
+
+
+def resolve_tts_voice(
+    paths: AppPaths,
+    voice_lang: str,
+    voice_name: str | None = None,
+) -> tuple[str, str, Path | None]:
+    """Resolves `(provider, voice, ref_audio)` from `[voice]` config for `voice_lang`, with optional `voice_name` override."""
+    from videocreator.config import load_settings
+
+    cfg = load_settings(paths.config_file)
+    if voice_lang == "en":
+        provider = cfg.voice.en_provider
+        raw_voice = voice_name or cfg.voice.en_voice
+    else:
+        provider = cfg.voice.vi_provider
+        raw_voice = voice_name or cfg.voice.vi_voice
+    return resolve_voice_id_to_tts_spec(
+        paths,
+        raw_voice,
+        lang=voice_lang,
+        default_provider=provider,
+    )

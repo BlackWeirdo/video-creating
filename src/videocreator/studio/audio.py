@@ -1,22 +1,22 @@
 """Studio audio: per-scene voice-over, cut-point sound effect, one mixed track (Phase 17, FR-STD-06).
 
-Remotion renders the picture only. The voice is synthesised per scene (MoneyPrinterTurbo, like Fast
-mode) so each line starts with its scene; music is added by the shared master export.
+Remotion renders the picture only. The voice is synthesised per scene via internal TTS so each line
+starts with its scene; music is added by the shared master export.
 """
 from __future__ import annotations
 
 import hashlib
 import logging
+import shutil
 from pathlib import Path
 from typing import Any
 
-from videocreator.config import load_settings
-from videocreator.engines.mpt_client import MPTClient, MPTClientError
-from videocreator.engines.mpt_engine import resolve_voice_for_lang
 from videocreator.paths import AppPaths
+from videocreator.pipeline.channel_voices import resolve_tts_voice
 from videocreator.pipeline.ffmpeg import run_ffmpeg
 from videocreator.pipeline.probe import probe_duration
 from videocreator.studio.plan import FPS
+from videocreator.tts import TTSUnavailableError, synthesize_speech_segments
 
 logger = logging.getLogger("videocreator.studio.audio")
 
@@ -29,28 +29,37 @@ def synthesize_scene_voices(
     session_dir: Path,
     scenes: list[dict[str, Any]],
     voice_lang: str,
-    *,
-    mpt_client: MPTClient | None = None,
 ) -> list[Path | None] | None:
-    """One voice clip per scene with text, cached by voice + text. Returns None when MPT is unavailable."""
-    settings = load_settings(paths.config_file)
-    language, voice_name = resolve_voice_for_lang(paths, voice_lang)
-    client = mpt_client or MPTClient(base_url=f"http://127.0.0.1:{settings.mpt.port}")
+    """One voice clip per scene with text, cached by provider + voice + text. Returns None when TTS is unavailable."""
+    provider, voice, ref = resolve_tts_voice(paths, voice_lang)
     clips: list[Path | None] = []
     for scene in scenes:
         text = str(scene.get("text") or "").strip()
         if not text:
             clips.append(None)
             continue
-        key = hashlib.sha1(f"{voice_name}|{text}".encode("utf-8")).hexdigest()[:16]
+        key = hashlib.sha1(f"{provider}|{voice}|{text}".encode("utf-8")).hexdigest()[:16]
         clip_dir = session_dir / "voice" / key
-        clip = clip_dir / "voice.mp3"
+        clip = clip_dir / "voice.wav"
         if not clip.exists():
+            clip_dir.mkdir(parents=True, exist_ok=True)
+            tts_work_dir = clip_dir / "tts"
             try:
-                client.synthesize_voice(script_text=text, voice_name=voice_name, language=language, dest_dir=clip_dir)
-            except MPTClientError as exc:
+                track, _ = synthesize_speech_segments(
+                    [(text, float(scene["duration_s"]))],
+                    lang=voice_lang,
+                    voice=voice,
+                    provider_name=provider,
+                    work_dir=tts_work_dir,
+                    ref_audio=ref,
+                    paths=paths,
+                )
+                shutil.copy2(track.audio_path, clip)
+            except TTSUnavailableError as exc:
                 logger.warning("Studio voice unavailable (%s)", exc)
                 return None
+            finally:
+                shutil.rmtree(tts_work_dir, ignore_errors=True)
         clips.append(clip)
     return clips
 

@@ -17,7 +17,6 @@ from videocreator.ai.base import AIProvider, ProviderQuotaExhausted
 from videocreator.ai.budget import check_budget
 from videocreator.config import load_settings
 from videocreator.db import get_conn, query_one, record_audit
-from videocreator.engines.mpt_client import MPTClient
 from videocreator.jobs import QuotaWaitRequested
 from videocreator.jsonutil import loads_or
 from videocreator.paths import AppPaths
@@ -38,7 +37,6 @@ def run_studio_job(
     session_id: int,
     *,
     code_generator: CodeGenerator | None = None,
-    mpt_client: MPTClient | None = None,
     checker_provider: AIProvider | None = None,
     vision_provider: AIProvider | None = None,
 ) -> dict[str, Any]:
@@ -52,7 +50,6 @@ def run_studio_job(
             paths,
             session_id,
             code_generator=code_generator,
-            mpt_client=mpt_client,
             checker_provider=checker_provider,
             vision_provider=vision_provider,
         )
@@ -91,7 +88,6 @@ def _prepare_run(
     session: dict[str, Any],
     *,
     code_generator: CodeGenerator | None,
-    mpt_client: MPTClient | None,
     checker_provider: AIProvider | None,
 ) -> StudioRun:
     """Checks budget and tooling, collects the brief, and scaffolds the session project."""
@@ -130,7 +126,6 @@ def _prepare_run(
         brief=brief,
         footage_files=footage_files,
         generate=generate,
-        mpt_client=mpt_client,
         checker_provider=checker_provider,
         session_ref=str(session.get("session_ref") or ""),
     )
@@ -190,7 +185,6 @@ def _run_stages(
     session_id: int,
     *,
     code_generator: CodeGenerator | None,
-    mpt_client: MPTClient | None,
     checker_provider: AIProvider | None,
     vision_provider: AIProvider | None = None,
 ) -> dict[str, Any]:
@@ -203,7 +197,7 @@ def _run_stages(
     versions = loads_or(session.get("versions_json"), [])
 
     run = _prepare_run(
-        paths, session, code_generator=code_generator, mpt_client=mpt_client, checker_provider=checker_provider
+        paths, session, code_generator=code_generator, checker_provider=checker_provider
     )
     video_id = run.video_id
 
