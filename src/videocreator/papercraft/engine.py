@@ -72,6 +72,19 @@ WORLDS: dict[str, dict[str, Any]] = {
             "night": "Đèn bàn buổi tối",
         },
     },
+    "lantern_street": {
+        "label": "Phố đèn lồng",
+        "description": (
+            "Một đoạn phố cổ bằng giấy: nhà tường vàng mái ngói âm dương, cửa chớp gỗ, "
+            "ban công hoa giấy, hàng đèn lồng tròn giăng ngang phố, bờ kè đá và mép sông nhỏ"
+        ),
+        "presets": ("rise", "idle", "glide"),
+        "moods": {
+            "day": "Ban ngày",
+            "dusk": "Hoàng hôn, đèn lồng bật",
+            "night": "Đêm, đèn lồng sáng",
+        },
+    },
 }
 
 PRESETS: dict[str, str] = {

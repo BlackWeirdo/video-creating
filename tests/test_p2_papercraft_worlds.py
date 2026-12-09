@@ -137,6 +137,7 @@ def test_papercraft_api_nested_world_options_and_world_scoped_rejection(
             "silver_night_garden",
             "gift_shop",
             "vanity_corner",
+            "lantern_street",
         ]
 
         countryside = status_data["worlds"][0]
@@ -163,6 +164,20 @@ def test_papercraft_api_nested_world_options_and_world_scoped_rejection(
             {"id": "day", "label": "Nắng sớm qua cửa sổ"},
             {"id": "golden", "label": "Nắng chiều"},
             {"id": "night", "label": "Đèn bàn buổi tối"},
+        ]
+
+        lantern_street = status_data["worlds"][4]
+        assert lantern_street["id"] == "lantern_street"
+        assert lantern_street["label"] == "Phố đèn lồng"
+        assert lantern_street["presets"] == [
+            {"id": "rise", "label": "Dựng lên từ mặt giấy"},
+            {"id": "idle", "label": "Thế giới đã dựng, chuyển động nhẹ"},
+            {"id": "glide", "label": "Camera lướt chậm qua cảnh"},
+        ]
+        assert lantern_street["moods"] == [
+            {"id": "day", "label": "Ban ngày"},
+            {"id": "dusk", "label": "Hoàng hôn, đèn lồng bật"},
+            {"id": "night", "label": "Đêm, đèn lồng sáng"},
         ]
 
         resp_glide = client.post(
@@ -194,6 +209,21 @@ def test_papercraft_api_nested_world_options_and_world_scoped_rejection(
         vanity_detail = resp_vanity_dusk.json()["detail"]
         assert "'dusk'" in vanity_detail
         assert "day, golden, night" in vanity_detail
+
+        resp_lantern_golden = client.post(
+            "/api/v1/papercraft/renders",
+            json={
+                "workspace_id": full_ai_ws,
+                "world": "lantern_street",
+                "preset": "glide",
+                "mood": "golden",
+                "duration_s": 8,
+            },
+        )
+        assert resp_lantern_golden.status_code == 400
+        lantern_detail = resp_lantern_golden.json()["detail"]
+        assert "'golden'" in lantern_detail
+        assert "day, dusk, night" in lantern_detail
 
         assert query_all(paths.db_file, "SELECT id FROM papercraft_renders") == []
         assert (
@@ -378,6 +408,87 @@ def test_vanity_corner_metadata_and_capture_commands(tmp_path: Path) -> None:
         )
 
 
+def test_lantern_street_metadata_and_capture_commands(tmp_path: Path) -> None:
+    desc_lower = str(WORLDS["lantern_street"]["description"]).lower()
+    for forbidden_place in ("hội an", "hoi an", "thu bồn", "chùa cầu"):
+        assert forbidden_place not in desc_lower
+
+    assert WORLDS["lantern_street"]["label"] == "Phố đèn lồng"
+    assert world_presets("lantern_street") == ("rise", "idle", "glide")
+    assert world_moods("lantern_street") == {
+        "day": "Ban ngày",
+        "dusk": "Hoàng hôn, đèn lồng bật",
+        "night": "Đêm, đèn lồng sáng",
+    }
+
+    site = tmp_path / "site"
+    out_dir = tmp_path / "out"
+
+    expected_glide_night = [
+        find_python_runtime(),
+        "-I",
+        "-X",
+        "utf8",
+        str(VENDOR_DIR / "scripts" / "capture.py"),
+        str(site),
+        "clip:timeline=8,30,3.2",
+        "--page",
+        "world/index.html?cam=glide&dur=8&mood=night",
+        "--size",
+        "reel",
+        "--out",
+        str(out_dir),
+    ]
+    assert (
+        build_capture_command(
+            site,
+            out_dir,
+            world="lantern_street",
+            preset="glide",
+            mood="night",
+            duration_s=8,
+        )
+        == expected_glide_night
+    )
+
+    expected_rise_dusk = [
+        find_python_runtime(),
+        "-I",
+        "-X",
+        "utf8",
+        str(VENDOR_DIR / "scripts" / "capture.py"),
+        str(site),
+        "clip:video=8,30",
+        "--page",
+        "world/index.html?mood=dusk",
+        "--size",
+        "reel",
+        "--out",
+        str(out_dir),
+    ]
+    assert (
+        build_capture_command(
+            site,
+            out_dir,
+            world="lantern_street",
+            preset="rise",
+            mood="dusk",
+            duration_s=8,
+        )
+        == expected_rise_dusk
+    )
+
+    with pytest.raises(ValueError, match="Bầu không khí không hợp lệ: 'golden'"):
+        build_capture_command(
+            site,
+            out_dir,
+            world="lantern_street",
+            preset="glide",
+            mood="golden",
+            duration_s=8,
+        )
+
+
 def _extract_js_import_specifiers(js_source: str) -> list[str]:
     stripped = re.sub(r"//[^\n]*", "", js_source)
     stripped = re.sub(r"/\*.*?\*/", "", stripped, flags=re.DOTALL)
@@ -480,6 +591,7 @@ def _ffprobe_nb_frames(mp4: Path) -> int:
         ("silver_night_garden", "night"),
         ("gift_shop", "night"),
         ("vanity_corner", "golden"),
+        ("lantern_street", "night"),
     ],
 )
 def test_custom_world_real_gpu_glide_render_4s(
