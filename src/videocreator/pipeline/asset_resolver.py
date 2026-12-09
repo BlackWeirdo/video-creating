@@ -23,6 +23,15 @@ from videocreator.muse_gateway.dispatcher import (
 from videocreator.muse_gateway.errors import MuseGatewayError
 from videocreator.muse_gateway.refs import validate_muse_refs_policy
 from videocreator.muse_gateway.store import create_muse_task, get_muse_task
+from videocreator.papercraft.job import PAPERCRAFT_JOB_KIND
+from videocreator.papercraft.planning import (
+    MAX_PAPERCRAFT_BEATS,
+    channel_papercraft_worlds,
+    find_or_queue_papercraft_clip,
+    papercraft_beat_label,
+    resolve_papercraft_preset_and_mood,
+)
+from videocreator.papercraft.store import get_papercraft_render
 from videocreator.paths import AppPaths
 from videocreator.pipeline.assembly import ensure_full_ai_canvas_shot, render_text_card_shot
 from videocreator.pipeline.fidelity import check_product_fidelity
@@ -127,7 +136,9 @@ def plan_missing_beats(paths: AppPaths, suggestion_id: int) -> list[dict[str, An
         and any(isinstance(b, dict) and "visual_source" in b for b in structured_beats)
     ):
         missing_structured: list[dict[str, Any]] = []
+        allowed_paper_worlds = set(channel_papercraft_worlds(paths.db_file, ws_id))
         muse_count = 0
+        paper_count = 0
         for idx, raw_b in enumerate(structured_beats):
             if not isinstance(raw_b, dict):
                 continue
@@ -188,6 +199,48 @@ def plan_missing_beats(paths: AppPaths, suggestion_id: int) -> list[dict[str, An
                         "visual_tags": vtags[:8],
                     }
                 )
+            elif vsrc == "papercraft":
+                world = str(raw_b.get("papercraft_world") or "").strip()
+                if (
+                    idx > 0
+                    and world in allowed_paper_worlds
+                    and paper_count < MAX_PAPERCRAFT_BEATS
+                ):
+                    preset, mood = resolve_papercraft_preset_and_mood(
+                        world,
+                        raw_b.get("papercraft_preset"),
+                        raw_b.get("papercraft_mood"),
+                    )
+                    paper_count += 1
+                    missing_structured.append(
+                        {
+                            "beat_idx": idx,
+                            "role": role[:40],
+                            "what": desc[:260],
+                            "duration_s": dur_sec,
+                            "visual_source": "papercraft",
+                            "papercraft_world": world,
+                            "papercraft_preset": preset,
+                            "papercraft_mood": mood,
+                            "product_visible": False,
+                            "visual_tags": vtags[:8],
+                        }
+                    )
+                else:
+                    if muse_count >= MAX_GENERATED_SCENES_PER_SUGGESTION:
+                        continue
+                    muse_count += 1
+                    missing_structured.append(
+                        {
+                            "beat_idx": idx,
+                            "role": role[:40],
+                            "what": desc[:260],
+                            "duration_s": dur_sec,
+                            "visual_source": "ai_broll",
+                            "product_visible": prod_vis,
+                            "visual_tags": vtags[:8],
+                        }
+                    )
             elif vsrc == "text_card":
                 missing_structured.append(
                     {
@@ -564,7 +617,36 @@ def request_assets(
         sug.get("content_kind") or formula_obj.get("content_kind") or "promo"
     ).strip().lower()
 
-    muse_beats = [b for b in missing if b.get("visual_source") != "text_card"]
+    paper_resolutions: dict[int, tuple[int | None, int, str]] = {}
+    for beat in missing:
+        if beat.get("visual_source") != "papercraft":
+            continue
+        b_idx = int(beat["beat_idx"])
+        p_world = str(beat.get("papercraft_world") or "").strip()
+        p_preset = str(beat.get("papercraft_preset") or "").strip()
+        p_mood = str(beat.get("papercraft_mood") or "").strip()
+        p_shot_id, p_render_id = find_or_queue_papercraft_clip(
+            paths,
+            ws_id,
+            world=p_world,
+            preset=p_preset,
+            mood=p_mood,
+        )
+        if p_render_id is None:
+            beat["visual_source"] = "ai_broll"
+            beat.pop("papercraft_world", None)
+            beat.pop("papercraft_preset", None)
+            beat.pop("papercraft_mood", None)
+        else:
+            paper_resolutions[b_idx] = (
+                p_shot_id,
+                int(p_render_id),
+                papercraft_beat_label(p_world, p_preset, p_mood),
+            )
+
+    muse_beats = [
+        b for b in missing if b.get("visual_source") not in ("text_card", "papercraft")
+    ]
     prof = get_channel_profile(paths.db_file, ws_id)
     persona_voice = str((prof.get("persona") or {}).get("voice") or "").strip()
     raw_pres_id = prof.get("presenter_character_id")
@@ -667,6 +749,68 @@ def request_assets(
                     object_id=req_id,
                     detail=f"suggestion={suggestion_id} beat={b_idx} shot={tc_shot_id}",
                 )
+            continue
+
+        if beat.get("visual_source") == "papercraft":
+            p_shot_id, p_render_id, p_label = paper_resolutions[b_idx]
+            if p_shot_id is not None:
+                with get_conn(paths.db_file) as conn:
+                    cur = conn.execute(
+                        """
+                        INSERT INTO asset_requests (
+                            workspace_id, suggestion_id, beat_idx, role, prompt,
+                            product_id, muse_task_id, papercraft_render_id, shot_id, status, attempts
+                        )
+                        VALUES (?, ?, ?, ?, ?, NULL, NULL, ?, ?, 'ready', 0)
+                        """,
+                        (
+                            ws_id,
+                            int(suggestion_id),
+                            b_idx,
+                            role,
+                            p_label[:500],
+                            p_render_id,
+                            int(p_shot_id),
+                        ),
+                    )
+                    req_id = int(cur.lastrowid or 0)
+                    record_audit(
+                        conn,
+                        actor=actor,
+                        action="asset_resolver.papercraft_reused",
+                        object_type="asset_request",
+                        object_id=req_id,
+                        detail=f"suggestion={suggestion_id} beat={b_idx} render={p_render_id} shot={p_shot_id}",
+                    )
+            else:
+                with get_conn(paths.db_file) as conn:
+                    cur = conn.execute(
+                        """
+                        INSERT INTO asset_requests (
+                            workspace_id, suggestion_id, beat_idx, role, prompt,
+                            product_id, muse_task_id, papercraft_render_id, shot_id, status, attempts
+                        )
+                        VALUES (?, ?, ?, ?, ?, NULL, NULL, ?, NULL, 'generating', 1)
+                        """,
+                        (
+                            ws_id,
+                            int(suggestion_id),
+                            b_idx,
+                            role,
+                            p_label[:500],
+                            p_render_id,
+                        ),
+                    )
+                    req_id = int(cur.lastrowid or 0)
+                    record_audit(
+                        conn,
+                        actor=actor,
+                        action="asset_resolver.papercraft_queued",
+                        object_type="asset_request",
+                        object_id=req_id,
+                        detail=f"suggestion={suggestion_id} beat={b_idx} render={p_render_id}",
+                    )
+                created += 1
             continue
 
         prompt = prompt_map[b_idx]
@@ -1208,6 +1352,109 @@ def reconcile_stale_asset_requests(paths: AppPaths, task_ids: list[int]) -> int:
     return processed
 
 
+def on_papercraft_render_finished(paths: AppPaths, render_id: int) -> None:
+    """Updates all `generating` `asset_requests` attached to `render_id` and finalizes affected suggestions (D9)."""
+    rid = int(render_id or 0)
+    if rid <= 0:
+        return
+
+    reqs = query_all(
+        paths.db_file,
+        """
+        SELECT id, suggestion_id
+        FROM asset_requests
+        WHERE papercraft_render_id = ? AND status = 'generating'
+        ORDER BY id ASC
+        """,
+        (rid,),
+    )
+    if not reqs:
+        return
+
+    render = get_papercraft_render(paths.db_file, rid)
+    r_status = str((render or {}).get("status") or "")
+    raw_shot_id = (render or {}).get("shot_id")
+
+    if r_status == "succeeded" and raw_shot_id is not None:
+        shot_id = int(raw_shot_id)
+        with get_conn(paths.db_file) as conn:
+            conn.execute(
+                """
+                UPDATE asset_requests
+                SET shot_id = ?, status = 'ready', error = NULL
+                WHERE papercraft_render_id = ? AND status = 'generating'
+                """,
+                (shot_id, rid),
+            )
+    else:
+        raw_err = str((render or {}).get("error") or "").strip()
+        err = (raw_err or f"Lượt cảnh giấy #{rid} không thành công")[:500]
+        with get_conn(paths.db_file) as conn:
+            conn.execute(
+                """
+                UPDATE asset_requests
+                SET status = 'failed', error = ?
+                WHERE papercraft_render_id = ? AND status = 'generating'
+                """,
+                (err, rid),
+            )
+
+    affected_suggestions = list(dict.fromkeys(int(r["suggestion_id"]) for r in reqs))
+    for sug_id in affected_suggestions:
+        _finalize_suggestion_assets_into_plan(paths, sug_id)
+
+
+def list_stale_papercraft_render_ids(db_file: Path) -> list[int]:
+    """Returns papercraft render IDs referenced by `generating` requests whose render is terminal or lacks an active job (D10)."""
+    rows = query_all(
+        db_file,
+        """
+        SELECT DISTINCT ar.papercraft_render_id AS render_id
+        FROM asset_requests ar
+        LEFT JOIN papercraft_renders pr ON pr.id = ar.papercraft_render_id
+        WHERE ar.status = 'generating'
+          AND ar.papercraft_render_id IS NOT NULL
+          AND (
+              pr.id IS NULL
+              OR pr.status IN ('succeeded', 'failed')
+              OR NOT EXISTS (
+                  SELECT 1
+                  FROM jobs j
+                  WHERE j.kind = ?
+                    AND j.ref_id = ar.papercraft_render_id
+                    AND j.status IN ('queued', 'running', 'waiting_quota')
+              )
+          )
+        ORDER BY ar.papercraft_render_id ASC
+        """,
+        (PAPERCRAFT_JOB_KIND,),
+    )
+    return [int(r["render_id"]) for r in rows if r.get("render_id") is not None]
+
+
+def reconcile_stale_papercraft_requests(paths: AppPaths, render_ids: list[int]) -> int:
+    """Re-runs `on_papercraft_render_finished` for stale papercraft renders still referenced by `generating` requests (D10)."""
+    if not render_ids:
+        return 0
+    currently_stale = set(list_stale_papercraft_render_ids(paths.db_file))
+    processed = 0
+    for raw_rid in render_ids:
+        rid = int(raw_rid)
+        if rid not in currently_stale:
+            continue
+        try:
+            on_papercraft_render_finished(paths, rid)
+            processed += 1
+        except Exception as exc:
+            logger.error(
+                "Failed to reconcile stale papercraft asset request(s) for render #%d: %s",
+                rid,
+                exc,
+                exc_info=True,
+            )
+    return processed
+
+
 def list_suggestion_asset_requests(db_file: Path, suggestion_id: int) -> list[dict[str, Any]]:
     """Lists `asset_requests` for `suggestion_id` enriched with each shot's `media_url`."""
     rows = query_all(
@@ -1236,6 +1483,11 @@ def list_suggestion_asset_requests(db_file: Path, suggestion_id: int) -> list[di
                 "prompt": str(r.get("prompt") or ""),
                 "product_id": int(r["product_id"]) if r.get("product_id") is not None else None,
                 "muse_task_id": int(r["muse_task_id"]) if r.get("muse_task_id") is not None else None,
+                "papercraft_render_id": (
+                    int(r["papercraft_render_id"])
+                    if r.get("papercraft_render_id") is not None
+                    else None
+                ),
                 "shot_id": int(r["shot_id"]) if r.get("shot_id") is not None else None,
                 "status": str(r.get("status") or "pending"),
                 "attempts": int(r.get("attempts") or 0),
@@ -1296,10 +1548,13 @@ __all__ = [
     "build_beat_prompts",
     "is_muse_gateway_online",
     "list_stale_asset_request_task_ids",
+    "list_stale_papercraft_render_ids",
     "list_suggestion_asset_requests",
     "on_muse_task_finished",
+    "on_papercraft_render_finished",
     "plan_missing_beats",
     "reconcile_stale_asset_requests",
+    "reconcile_stale_papercraft_requests",
     "request_assets",
     "run_resolve_assets_job",
     "save_pending_plan_options",

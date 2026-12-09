@@ -1,6 +1,8 @@
 """Registers the handler of every job kind with the job registry."""
 from __future__ import annotations
 
+import logging
+
 from videocreator.autopilot import run_autopilot_tick
 from videocreator.jobs import JobRegistry
 from videocreator.models_manager import run_download_model_job
@@ -12,6 +14,7 @@ from videocreator.papercraft.job import PAPERCRAFT_JOB_KIND, run_papercraft_rend
 from videocreator.paths import AppPaths
 from videocreator.pipeline.asset_resolver import (
     RESOLVE_ASSETS_JOB_KIND,
+    on_papercraft_render_finished,
     run_resolve_assets_job,
 )
 from videocreator.pipeline.broll_suggest import BROLL_SUGGEST_JOB_KIND, run_broll_suggest_job
@@ -35,6 +38,22 @@ from videocreator.trends.analyse_queue import ANALYSE_TREND_JOB_KIND
 from videocreator.trends.auto_hunter import AUTO_SCAN_JOB_KIND, run_auto_scan_trends_job
 from videocreator.trends.links import run_analyse_trend_job
 from videocreator.trends.scan_job import run_scan_and_suggest_job
+
+
+logger = logging.getLogger("videocreator.job_handlers")
+
+
+def _run_papercraft_render_with_hook(paths: AppPaths, render_id: int) -> str:
+    try:
+        return run_papercraft_render_job(paths, render_id)
+    finally:
+        try:
+            on_papercraft_render_finished(paths, render_id)
+        except Exception:
+            logger.exception(
+                "Failed to run on_papercraft_render_finished hook for render #%d",
+                render_id,
+            )
 
 
 def register_job_handlers(job_registry: JobRegistry, paths: AppPaths) -> None:
@@ -136,7 +155,7 @@ def register_job_handlers(job_registry: JobRegistry, paths: AppPaths) -> None:
     )
     job_registry.register(
         PAPERCRAFT_JOB_KIND,
-        lambda ref_id: run_papercraft_render_job(paths, int(ref_id or 0)),
+        lambda ref_id: _run_papercraft_render_with_hook(paths, int(ref_id or 0)),
     )
     job_registry.register(
         "autopilot_tick",

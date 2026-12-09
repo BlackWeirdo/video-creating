@@ -30,7 +30,9 @@ from videocreator.muse_gateway.store import recover_interrupted_muse_imports
 from videocreator.paths import AppPaths, get_paths
 from videocreator.pipeline.asset_resolver import (
     list_stale_asset_request_task_ids,
+    list_stale_papercraft_render_ids,
     reconcile_stale_asset_requests,
+    reconcile_stale_papercraft_requests,
 )
 from videocreator.scheduler import AppScheduler
 from videocreator.secrets_store import SecretsStore
@@ -91,6 +93,7 @@ def create_app(
             import asyncio
 
             stale_ids = list_stale_asset_request_task_ids(paths.db_file)
+            stale_paper_ids = list_stale_papercraft_render_ids(paths.db_file)
             if (
                 current_settings.muse_gateway.enabled
                 and current_settings.muse_gateway.mode == "local_sidecar"
@@ -109,15 +112,24 @@ def create_app(
 
             worker.start()
             scheduler.start()
-            if stale_ids:
+            if stale_ids or stale_paper_ids:
                 async def _reconcile_stale_assets_bg() -> None:
-                    done = await asyncio.to_thread(
-                        reconcile_stale_asset_requests, paths, stale_ids
-                    )
-                    logger.info(
-                        "Reconciled %d stale Muse asset request task(s) on startup",
-                        done,
-                    )
+                    if stale_ids:
+                        done = await asyncio.to_thread(
+                            reconcile_stale_asset_requests, paths, stale_ids
+                        )
+                        logger.info(
+                            "Reconciled %d stale Muse asset request task(s) on startup",
+                            done,
+                        )
+                    if stale_paper_ids:
+                        done_paper = await asyncio.to_thread(
+                            reconcile_stale_papercraft_requests, paths, stale_paper_ids
+                        )
+                        logger.info(
+                            "Reconciled %d stale papercraft asset request render(s) on startup",
+                            done_paper,
+                        )
 
                 reconcile_task = asyncio.create_task(
                     _reconcile_stale_assets_bg(),

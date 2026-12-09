@@ -5,15 +5,20 @@ import json
 from pathlib import Path
 from typing import Any
 
-from videocreator.db import query_one
+from videocreator.db import query_all, query_one
+from videocreator.jobs import enqueue_job
 from videocreator.jsonutil import loads_or
 from videocreator.papercraft.engine import (
     DEFAULT_DURATION_S,
     PRESETS,
     WORLDS,
+    probe_papercraft_gpu,
     world_moods,
     world_presets,
 )
+from videocreator.papercraft.job import PAPERCRAFT_JOB_KIND
+from videocreator.papercraft.store import create_papercraft_render
+from videocreator.paths import AppPaths
 
 PAPERCRAFT_CLIP_S = DEFAULT_DURATION_S
 MAX_PAPERCRAFT_BEATS = 2
@@ -94,6 +99,41 @@ def papercraft_prompt_block(db_file: Path, workspace_id: int | None) -> str:
     )
 
 
+def resolve_papercraft_preset_and_mood(
+    world: str,
+    raw_preset: Any,
+    raw_mood: Any,
+) -> tuple[str, str]:
+    """Resolves valid `(preset, mood)` for `world`, falling back per D5 (`glide` -> first preset; `day` -> first mood)."""
+    presets = world_presets(world)
+    cand_preset = str(raw_preset or "").strip()
+    if cand_preset in presets:
+        preset = cand_preset
+    elif "glide" in presets:
+        preset = "glide"
+    else:
+        preset = presets[0]
+
+    moods = world_moods(world)
+    cand_mood = str(raw_mood or "").strip()
+    if cand_mood in moods:
+        mood = cand_mood
+    elif "day" in moods:
+        mood = "day"
+    else:
+        mood = next(iter(moods))
+    return preset, mood
+
+
+def papercraft_beat_label(world: str, preset: str, mood: str) -> str:
+    """Formats the Vietnamese `asset_requests.prompt` label for a papercraft beat (D8)."""
+    preset_id, mood_id = resolve_papercraft_preset_and_mood(world, preset, mood)
+    world_label = WORLDS[world]["label"]
+    preset_label = PRESETS[preset_id]
+    mood_label = world_moods(world)[mood_id].lower()
+    return f"Cảnh giấy: {world_label} — {preset_label}, {mood_label}"
+
+
 def normalize_papercraft_beats(
     beats: list[dict[str, Any]],
     allowed_worlds: list[str] | tuple[str, ...] | set[str],
@@ -130,23 +170,11 @@ def normalize_papercraft_beats(
             out.append(b)
             continue
 
-        presets = world_presets(world)
-        raw_preset = str(b.get("papercraft_preset") or "").strip()
-        if raw_preset in presets:
-            preset = raw_preset
-        elif "glide" in presets:
-            preset = "glide"
-        else:
-            preset = presets[0]
-
-        moods = world_moods(world)
-        raw_mood = str(b.get("papercraft_mood") or "").strip()
-        if raw_mood in moods:
-            mood = raw_mood
-        elif "day" in moods:
-            mood = "day"
-        else:
-            mood = next(iter(moods))
+        preset, mood = resolve_papercraft_preset_and_mood(
+            world,
+            b.get("papercraft_preset"),
+            b.get("papercraft_mood"),
+        )
 
         b["visual_source"] = "papercraft"
         b["papercraft_world"] = world
@@ -158,3 +186,95 @@ def normalize_papercraft_beats(
         out.append(b)
 
     return out
+
+
+def find_or_queue_papercraft_clip(
+    paths: AppPaths,
+    workspace_id: int,
+    *,
+    world: str,
+    preset: str,
+    mood: str,
+) -> tuple[int | None, int | None]:
+    """Reuses an existing 8s paper clip, attaches to an active render, or queues a new render if GPU is available (D6)."""
+    ws_id = int(workspace_id)
+    world_id = str(world or "").strip()
+    if ws_id <= 0 or world_id not in WORLDS:
+        return None, None
+    preset_id, mood_id = resolve_papercraft_preset_and_mood(world_id, preset, mood)
+    clip_dur = float(PAPERCRAFT_CLIP_S)
+
+    # (a) Reuse an existing succeeded 8s clip in the same workspace whose shot & media file still exist
+    succeeded_rows = query_all(
+        paths.db_file,
+        """
+        SELECT r.id AS render_id, r.shot_id, COALESCE(f.path, a.path) AS rel_path
+        FROM papercraft_renders r
+        JOIN shots s ON s.id = r.shot_id
+        LEFT JOIN footage f ON s.footage_id = f.id
+        LEFT JOIN assets a ON s.asset_id = a.id
+        WHERE r.workspace_id = ?
+          AND r.world = ?
+          AND r.preset = ?
+          AND r.mood = ?
+          AND ABS(r.duration_s - ?) < 1e-6
+          AND r.status = 'succeeded'
+          AND r.shot_id IS NOT NULL
+        ORDER BY r.id DESC
+        """,
+        (ws_id, world_id, preset_id, mood_id, clip_dur),
+    )
+    for row in succeeded_rows:
+        rel_path = row.get("rel_path")
+        if rel_path and (paths.media_dir / str(rel_path)).is_file():
+            return int(row["shot_id"]), int(row["render_id"])
+
+    # (b) Attach to an already queued/running render that still has an active papercraft_render job
+    active_row = query_one(
+        paths.db_file,
+        """
+        SELECT r.id AS render_id
+        FROM papercraft_renders r
+        WHERE r.workspace_id = ?
+          AND r.world = ?
+          AND r.preset = ?
+          AND r.mood = ?
+          AND ABS(r.duration_s - ?) < 1e-6
+          AND r.status IN ('queued', 'running')
+          AND EXISTS (
+              SELECT 1
+              FROM jobs j
+              WHERE j.kind = ?
+                AND j.ref_id = r.id
+                AND j.status IN ('queued', 'running', 'waiting_quota')
+          )
+        ORDER BY r.id DESC
+        LIMIT 1
+        """,
+        (ws_id, world_id, preset_id, mood_id, clip_dur, PAPERCRAFT_JOB_KIND),
+    )
+    if active_row is not None:
+        return None, int(active_row["render_id"])
+
+    # (c) Queue a fresh 8s render when Chrome GPU is available
+    gpu = probe_papercraft_gpu()
+    if not bool(gpu.get("available")):
+        return None, None
+
+    new_render = create_papercraft_render(
+        paths.db_file,
+        workspace_id=ws_id,
+        world=world_id,
+        preset=preset_id,
+        mood=mood_id,
+        duration_s=clip_dur,
+    )
+    new_render_id = int(new_render["id"])
+    enqueue_job(
+        paths.db_file,
+        PAPERCRAFT_JOB_KIND,
+        ref_id=new_render_id,
+        workspace_id=ws_id,
+        dedupe_active=True,
+    )
+    return None, new_render_id

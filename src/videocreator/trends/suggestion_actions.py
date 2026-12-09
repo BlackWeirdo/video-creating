@@ -8,6 +8,7 @@ from typing import Any, Literal
 from videocreator.config import Settings, load_settings
 from videocreator.db import get_conn, query_all, query_one, record_audit
 from videocreator.jobs import enqueue_job
+from videocreator.papercraft.engine import probe_papercraft_gpu
 from videocreator.paths import REPO_ROOT, AppPaths
 from videocreator.pipeline.asset_resolver import (
     RESOLVE_ASSETS_JOB_KIND,
@@ -172,11 +173,18 @@ def accept_suggestion(
     use_asset_resolver = False
     if ws_policy in ("hybrid_remix", "full_ai"):
         missing_beats = plan_missing_beats(paths, suggestion_id)
-        has_only_text_cards = bool(missing_beats) and all(
-            b.get("visual_source") == "text_card" for b in missing_beats
-        )
-        if missing_beats and (has_only_text_cards or is_muse_gateway_online(paths)):
-            use_asset_resolver = True
+        if missing_beats:
+            has_paper = any(b.get("visual_source") == "papercraft" for b in missing_beats)
+            paper_gpu_ok = (
+                bool(probe_papercraft_gpu().get("available")) if has_paper else False
+            )
+            doable_without_muse = all(
+                b.get("visual_source") == "text_card"
+                or (b.get("visual_source") == "papercraft" and paper_gpu_ok)
+                for b in missing_beats
+            )
+            if doable_without_muse or is_muse_gateway_online(paths):
+                use_asset_resolver = True
 
     if not shots_ok and not use_asset_resolver:
         if ws_policy in ("hybrid_remix", "full_ai"):
