@@ -143,6 +143,25 @@ export default function ApprovalAndPublishingPage() {
     }
   };
 
+  const singleRevoice = async (id: number) => {
+    setErr("");
+    try {
+      const res = await apiFetch<{ mode: string; job_id: number; video_id: number }>(
+        `/api/v1/videos/${id}/revoice`,
+        {
+          method: "POST",
+        }
+      );
+      const m = `Đã đưa Video #${id} vào hàng đợi lồng tiếng lại (#${res.job_id}).`;
+      setMsg(m);
+      toast.success(m);
+    } catch (e) {
+      const m = e instanceof Error ? e.message : "Lồng tiếng lại thất bại";
+      setErr(m);
+      toast.error(m);
+    }
+  };
+
   const handleBulkApprove = async () => {
     if (selectedIds.length === 0) return;
     setErr("");
@@ -236,6 +255,7 @@ export default function ApprovalAndPublishingPage() {
         onApprove={singleApprove}
         onReject={singleReject}
         onRedo={singleRedo}
+        onRevoice={singleRevoice}
       />
 
       <ChannelsAndOAuthPanel

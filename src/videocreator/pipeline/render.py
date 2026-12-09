@@ -148,6 +148,29 @@ def _resolve_video_style_row(paths: AppPaths, video_row: dict[str, Any]) -> dict
     return resolve_style_preset(paths.db_file, ws_style)
 
 
+def resolve_export_look(
+    paths: AppPaths,
+    video_row: dict[str, Any],
+    plan: dict[str, Any],
+) -> tuple[dict[str, Any] | None, str]:
+    """Resolves `(export_style_row, hook_layout)` for burning subtitles onto a master export."""
+    style_row = _resolve_video_style_row(paths, video_row)
+    blueprint = _load_trend_blueprint_for_render(paths, video_row, plan)
+    hook_layout = (
+        str(blueprint.get("hook_layout") or plan.get("hook_layout") or "clean_bottom").strip()
+        or "clean_bottom"
+    )
+    use_style_row = (
+        None
+        if (
+            hook_layout in ("big_center_title", "top_banner", "kinetic_words")
+            and not str(video_row.get("style_preset") or "").strip()
+        )
+        else style_row
+    )
+    return use_style_row, hook_layout
+
+
 _save_render_cache = save_render_cache
 
 
@@ -179,12 +202,12 @@ def _render_to_master(
     ).strip() or "9:16"
     width, height = resolve_canvas_dimensions(aspect_ratio)
     style_row = _resolve_video_style_row(paths, video_row)
+    use_style_row, hook_layout = resolve_export_look(paths, video_row, plan)
 
     blueprint = _load_trend_blueprint_for_render(paths, video_row, plan)
     music_mood = str(blueprint.get("music_mood") or plan.get("music_mood") or "").strip() or None
     energy_level = str(blueprint.get("energy_level") or plan.get("energy_level") or "").strip() or None
     audio_mode = str(blueprint.get("audio_mode") or plan.get("audio_mode") or "").strip()
-    hook_layout = str(blueprint.get("hook_layout") or plan.get("hook_layout") or "clean_bottom").strip()
 
     music_rec = pick_music_asset_record(
         paths,
@@ -254,7 +277,6 @@ def _render_to_master(
 
     voice_file = voice_track.audio_path if voice_track is not None else None
     music_file = music_rec["path"] if music_rec is not None else None
-    use_style_row = None if (hook_layout in ("big_center_title", "top_banner", "kinetic_words") and not str(video_row.get("style_preset") or "").strip()) else style_row
 
     if report_progress:
         report_active_job_progress(0.75, f"Đang xuất master -14 LUFS & kiểm định QC video #{video_id}...")

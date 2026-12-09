@@ -17,6 +17,7 @@ from videocreator.paths import AppPaths
 from videocreator.pipeline.qc import run_video_qc
 from videocreator.pipeline.render import render_video
 from videocreator.pipeline.restyle import restyle_video
+from videocreator.pipeline.revoice import REVOICE_JOB_KIND, revoice_reason
 from videocreator.pipeline.styles import get_style_preset
 from videocreator.posting.captions import build_manual_bundle_zip
 from videocreator.products import product_name_map
@@ -325,6 +326,27 @@ async def api_v1_restyle_video(
         )
     job_id = enqueue_job(
         paths.db_file, "restyle_video", ref_id=video_id, lane="compute", workspace_id=ws_id
+    )
+    return JSONResponse({"mode": "queued", "job_id": job_id, "video_id": video_id})
+
+
+@router.post("/videos/{video_id}/revoice")
+def api_v1_revoice_video(request: Request, video_id: int) -> JSONResponse:
+    paths: AppPaths = request.app.state.paths
+    row = query_one(paths.db_file, "SELECT * FROM videos WHERE id = ?", (video_id,))
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"Video #{video_id} not found")
+    reason = revoice_reason(paths, row)
+    if reason is not None:
+        raise HTTPException(status_code=400, detail=reason)
+    ws_id = int(row.get("workspace_id") or 1)
+    job_id = enqueue_job(
+        paths.db_file,
+        REVOICE_JOB_KIND,
+        ref_id=video_id,
+        lane="compute",
+        workspace_id=ws_id,
+        dedupe_active=True,
     )
     return JSONResponse({"mode": "queued", "job_id": job_id, "video_id": video_id})
 

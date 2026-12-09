@@ -72,6 +72,7 @@ COMPUTE_JOB_KINDS: frozenset[str] = frozenset(
     {
         "render",
         "restyle_video",
+        "revoice_video",
         "analyse",
         "analyse_trend",
         "studio",
@@ -149,6 +150,7 @@ USER_FACING_KINDS = frozenset(
         "render",
         "replan",
         "restyle_video",
+        "revoice_video",
         "studio",
         "analyse",
         "describe",

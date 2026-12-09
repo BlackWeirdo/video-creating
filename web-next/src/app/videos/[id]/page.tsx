@@ -8,6 +8,7 @@ import {
   Clapperboard,
   Download,
   Info,
+  Mic,
   Play,
   RefreshCw,
   Save,
@@ -45,6 +46,7 @@ interface SyllableEntry {
 interface VideoDetail {
   id: number;
   workspace_id: number;
+  engine?: string;
   status: string;
   style_preset: string;
   aspect_ratio: "9:16" | "16:9" | "1:1";
@@ -117,6 +119,7 @@ export default function VideoDetailPage() {
   const [voiceLang, setVoiceLang] = useState<"none" | "vi" | "en">("vi");
   const [ttsAudioUrl, setTtsAudioUrl] = useState<string | null>(null);
   const [activeJobId, setActiveJobId] = useState<number | null>(null);
+  const [revoicing, setRevoicing] = useState(false);
   const [msg, setMsg] = useState("");
 
   const { error: err, setError: setErr, reload: load } = useApiQuery<{
@@ -259,6 +262,28 @@ export default function VideoDetailPage() {
     }
   };
 
+  const handleRevoice = async () => {
+    setErr("");
+    setMsg("");
+    setRevoicing(true);
+    try {
+      const res = await apiFetch<{ job_id?: number; mode: string }>(
+        `/api/v1/videos/${videoId}/revoice`,
+        { method: "POST" }
+      );
+      if (res.job_id) setActiveJobId(res.job_id);
+      const m = `Đã đưa tác vụ lồng tiếng lại vào hàng đợi xử lý (#${res.job_id}).`;
+      setMsg(m);
+      toast.info(m);
+    } catch (e) {
+      const m = e instanceof Error ? e.message : "Không thể lồng tiếng lại";
+      setErr(m);
+      toast.error(m);
+    } finally {
+      setRevoicing(false);
+    }
+  };
+
   if (!video) {
     return (
       <div className="max-w-5xl mx-auto py-8 text-[14px] text-[var(--text-muted)]">
@@ -266,6 +291,11 @@ export default function VideoDetailPage() {
       </div>
     );
   }
+
+  const canRevoice =
+    (video.status === "pending_approval" || video.status === "approved") &&
+    video.engine !== "studio" &&
+    (video.voice_lang === "vi" || video.voice_lang === "en");
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
@@ -307,6 +337,18 @@ export default function VideoDetailPage() {
             >
               <RefreshCw className="w-3.5 h-3.5" /> Đổi Phong cách
             </Button>
+            {canRevoice && (
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={revoicing}
+                onClick={() => void handleRevoice()}
+              >
+                <Mic className="w-3.5 h-3.5" />{" "}
+                {revoicing ? "Đang gửi…" : "Lồng tiếng lại"}
+              </Button>
+            )}
             {video.output_url && (
               <Button asChild size="sm" variant="emerald">
                 <a href={`/api/v1/videos/${video.id}/publish-pack`}>

@@ -32,6 +32,7 @@ from videocreator.pipeline.plan_request import run_plan_footage
 from videocreator.pipeline.render import render_video
 from videocreator.pipeline.replan import replan_video
 from videocreator.pipeline.restyle import run_restyle_job
+from videocreator.pipeline.revoice import REVOICE_JOB_KIND, run_revoice_job
 from videocreator.studio.agent import run_studio_job
 from videocreator.studio.session import STUDIO_JOB_KIND
 from videocreator.trends.analyse_queue import ANALYSE_TREND_JOB_KIND
@@ -84,6 +85,10 @@ def register_job_handlers(job_registry: JobRegistry, paths: AppPaths) -> None:
     job_registry.register(
         "restyle_video",
         lambda ref_id: run_restyle_job(paths, int(ref_id or 0)),
+    )
+    job_registry.register(
+        REVOICE_JOB_KIND,
+        lambda ref_id: run_revoice_job(paths, int(ref_id or 0)),
     )
     job_registry.register(
         "scan_trends",

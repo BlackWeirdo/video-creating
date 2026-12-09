@@ -6,6 +6,7 @@ import {
   Check,
   CheckCircle2,
   Download,
+  Mic,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
@@ -31,6 +32,7 @@ export function ApprovalQueueGrid({
   onApprove,
   onReject,
   onRedo,
+  onRevoice,
 }: {
   pending: ApprovalVideo[];
   selectedIds: number[];
@@ -39,12 +41,14 @@ export function ApprovalQueueGrid({
   onApprove: (id: number) => Promise<void>;
   onReject: (id: number, reasonCode: RejectReasonCode, note: string) => Promise<void>;
   onRedo: (id: number) => Promise<void>;
+  onRevoice: (id: number) => Promise<void>;
 }) {
   const [rejectingId, setRejectingId] = useState<number | null>(null);
   const [selectedCode, setSelectedCode] = useState<RejectReasonCode>("boring_hook");
   const [rejectNote, setRejectNote] = useState("");
   const [submittingReject, setSubmittingReject] = useState(false);
   const [redoingId, setRedoingId] = useState<number | null>(null);
+  const [revoicingId, setRevoicingId] = useState<number | null>(null);
 
   const handleRedo = async (id: number) => {
     setRedoingId(id);
@@ -52,6 +56,15 @@ export function ApprovalQueueGrid({
       await onRedo(id);
     } finally {
       setRedoingId(null);
+    }
+  };
+
+  const handleRevoice = async (id: number) => {
+    setRevoicingId(id);
+    try {
+      await onRevoice(id);
+    } finally {
+      setRevoicingId(null);
     }
   };
 
@@ -189,16 +202,28 @@ export function ApprovalQueueGrid({
                     <X className="w-3.5 h-3.5" /> Từ chối
                   </Button>
                   {v.engine !== "studio" && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      disabled={redoingId === v.id}
-                      onClick={() => void handleRedo(v.id)}
-                    >
-                      <RefreshCw className="w-3.5 h-3.5" />{" "}
-                      {redoingId === v.id ? "Đang gửi…" : "Làm lại"}
-                    </Button>
+                    <>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        disabled={redoingId === v.id}
+                        onClick={() => void handleRedo(v.id)}
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />{" "}
+                        {redoingId === v.id ? "Đang gửi…" : "Làm lại"}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        disabled={revoicingId === v.id}
+                        onClick={() => void handleRevoice(v.id)}
+                      >
+                        <Mic className="w-3.5 h-3.5" />{" "}
+                        {revoicingId === v.id ? "Đang gửi…" : "Lồng tiếng lại"}
+                      </Button>
+                    </>
                   )}
                   {v.output_url && (
                     <Button asChild size="sm" variant="secondary">

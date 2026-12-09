@@ -37,6 +37,7 @@ JOB_KIND_TO_ROUTE: dict[str, str] = {
     "plan": "/videos",
     "replan": "/videos",
     "render": "/videos",
+    "revoice_video": "/videos",
     "videogen": "/videos",
     "batch_run": "/batch",
     "workflow_run": "/workflows",

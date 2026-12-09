@@ -31,6 +31,7 @@ export const JOB_KIND_LABELS: Record<string, string> = {
   lipsync_render: "Xuất Lip-sync",
   editor_render: "Xuất Trình dựng",
   restyle_video: "Đổi phong cách video",
+  revoice_video: "Lồng tiếng lại video",
   workflow_run: "Quy trình tự động",
   download_model: "Tải mô hình AI",
   autopilot_tick: "Autopilot",
