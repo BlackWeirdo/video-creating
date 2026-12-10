@@ -245,6 +245,109 @@ def create_offer(
     return created
 
 
+def _resolve_updated_product_fields(
+    existing: dict[str, Any],
+    patch: dict[str, Any],
+    *,
+    price: float | None,
+    currency: str,
+) -> tuple[str, str, dict[str, Any], bool]:
+    prod = existing.get("product") or {}
+    prod_name = str(prod.get("name") or existing.get("name") or "")
+    prod_material = str(prod.get("material") or "")
+    prod_facts: dict[str, Any] = dict(prod.get("facts") or {})
+    product_dirty = False
+
+    if "name" in patch and patch["name"] is not None:
+        if not isinstance(patch["name"], str) or not patch["name"].strip():
+            raise ValueError("Tên offer/sản phẩm không được để trống.")
+        prod_name = patch["name"].strip()
+        product_dirty = True
+
+    if "material" in patch and patch["material"] is not None:
+        if not isinstance(patch["material"], str):
+            raise ValueError("Trường 'material' phải là chuỗi văn bản.")
+        prod_material = patch["material"]
+        product_dirty = True
+
+    if "facts" in patch and patch["facts"] is not None:
+        if not isinstance(patch["facts"], dict):
+            raise ValueError("Trường 'facts' phải là object JSON.")
+        prod_facts = dict(patch["facts"])
+        product_dirty = True
+    elif "price" in patch and "facts" not in patch:
+        if price is not None:
+            prod_facts["price"] = format_price_fact(price, currency)
+        else:
+            prod_facts.pop("price", None)
+        product_dirty = True
+
+    return prod_name, prod_material, prod_facts, product_dirty
+
+
+def _persist_offer_update(
+    db_file: Path,
+    *,
+    oid: int,
+    existing: dict[str, Any],
+    product_dirty: bool,
+    prod_name: str,
+    prod_material: str,
+    prod_facts: dict[str, Any],
+    kind: str,
+    clean_source_url: str,
+    clean_affiliate_url: str,
+    network: str,
+    price: float | None,
+    currency: str,
+    commission_pct: float | None,
+    profile_json: str,
+    status: str,
+    last_checked_at: str | None,
+    actor: str,
+) -> None:
+    with get_write_conn(db_file) as conn:
+        if product_dirty and existing.get("product") is not None:
+            update_product_in_tx(
+                conn,
+                int(existing["product_id"]),
+                name=prod_name,
+                material=prod_material,
+                facts=prod_facts,
+                actor=actor,
+            )
+        conn.execute(
+            """
+            UPDATE offers
+            SET kind = ?, source_url = ?, affiliate_url = ?, network = ?,
+                price = ?, currency = ?, commission_pct = ?, profile_json = ?,
+                status = ?, last_checked_at = ?, checked_at = NULL, check_json = '{}'
+            WHERE id = ?
+            """,
+            (
+                kind,
+                clean_source_url,
+                clean_affiliate_url,
+                network,
+                price,
+                currency,
+                commission_pct,
+                profile_json,
+                status,
+                last_checked_at,
+                oid,
+            ),
+        )
+        record_audit(
+            conn,
+            actor=actor,
+            action="offer.updated",
+            object_type="offer",
+            object_id=oid,
+            detail=f"kind={kind}, status={status}",
+        )
+
+
 def update_offer(
     db_file: Path,
     offer_id: int,
@@ -287,9 +390,7 @@ def update_offer(
             raise ValueError("affiliate_url phải là chuỗi URL.")
         affiliate_url = patch["affiliate_url"]
 
-    clean_source_url, clean_affiliate_url = validate_offer_urls(
-        kind, source_url, affiliate_url
-    )
+    clean_source_url, clean_affiliate_url = validate_offer_urls(kind, source_url, affiliate_url)
 
     network = str(existing["network"])
     if "network" in patch and patch["network"] is not None:
@@ -303,22 +404,26 @@ def update_offer(
             raise ValueError("currency phải là mã tiền tệ hợp lệ.")
         currency = patch["currency"].strip().upper()[:16]
 
-    price = existing["price"]
-    if "price" in patch:
-        price = validate_number_or_none(patch["price"], field_label="Giá bán (price)", min_val=0.0)
-
-    commission_pct = existing["commission_pct"]
-    if "commission_pct" in patch:
-        commission_pct = validate_number_or_none(
+    price = (
+        validate_number_or_none(patch["price"], field_label="Giá bán (price)", min_val=0.0)
+        if "price" in patch
+        else existing["price"]
+    )
+    commission_pct = (
+        validate_number_or_none(
             patch["commission_pct"],
             field_label="Hoa hồng (commission_pct)",
             min_val=0.0,
             max_val=100.0,
         )
-
-    profile = existing["profile"]
-    if "profile" in patch and patch["profile"] is not None:
-        profile = validate_and_merge_profile(profile, patch["profile"])
+        if "commission_pct" in patch
+        else existing["commission_pct"]
+    )
+    profile = (
+        validate_and_merge_profile(existing["profile"], patch["profile"])
+        if ("profile" in patch and patch["profile"] is not None)
+        else existing["profile"]
+    )
 
     last_checked_at = existing.get("last_checked_at")
     if "last_checked_at" in patch:
@@ -327,79 +432,29 @@ def update_offer(
             raise ValueError("last_checked_at phải là chuỗi ISO hoặc null.")
         last_checked_at = raw_lca.strip() if isinstance(raw_lca, str) and raw_lca.strip() else None
 
-    prod = existing.get("product") or {}
-    prod_name = str(prod.get("name") or existing.get("name") or "")
-    prod_material = str(prod.get("material") or "")
-    prod_facts: dict[str, Any] = dict(prod.get("facts") or {})
-    product_dirty = False
-
-    if "name" in patch and patch["name"] is not None:
-        if not isinstance(patch["name"], str) or not patch["name"].strip():
-            raise ValueError("Tên offer/sản phẩm không được để trống.")
-        prod_name = patch["name"].strip()
-        product_dirty = True
-
-    if "material" in patch and patch["material"] is not None:
-        if not isinstance(patch["material"], str):
-            raise ValueError("Trường 'material' phải là chuỗi văn bản.")
-        prod_material = patch["material"]
-        product_dirty = True
-
-    if "facts" in patch and patch["facts"] is not None:
-        if not isinstance(patch["facts"], dict):
-            raise ValueError("Trường 'facts' phải là object JSON.")
-        prod_facts = dict(patch["facts"])
-        product_dirty = True
-    elif "price" in patch and "facts" not in patch:
-        if price is not None:
-            prod_facts["price"] = format_price_fact(price, currency)
-        else:
-            prod_facts.pop("price", None)
-        product_dirty = True
-
-    profile_json = json.dumps(profile, ensure_ascii=False)
-
-    with get_write_conn(db_file) as conn:
-        if product_dirty and existing.get("product") is not None:
-            update_product_in_tx(
-                conn,
-                int(existing["product_id"]),
-                name=prod_name,
-                material=prod_material,
-                facts=prod_facts,
-                actor=actor,
-            )
-        conn.execute(
-            """
-            UPDATE offers
-            SET kind = ?, source_url = ?, affiliate_url = ?, network = ?,
-                price = ?, currency = ?, commission_pct = ?, profile_json = ?,
-                status = ?, last_checked_at = ?, checked_at = NULL, check_json = '{}'
-            WHERE id = ?
-            """,
-            (
-                kind,
-                clean_source_url,
-                clean_affiliate_url,
-                network,
-                price,
-                currency,
-                commission_pct,
-                profile_json,
-                status,
-                last_checked_at,
-                oid,
-            ),
-        )
-        record_audit(
-            conn,
-            actor=actor,
-            action="offer.updated",
-            object_type="offer",
-            object_id=oid,
-            detail=f"kind={kind}, status={status}",
-        )
-
+    prod_name, prod_material, prod_facts, product_dirty = _resolve_updated_product_fields(
+        existing, patch, price=price, currency=currency
+    )
+    _persist_offer_update(
+        db_file,
+        oid=oid,
+        existing=existing,
+        product_dirty=product_dirty,
+        prod_name=prod_name,
+        prod_material=prod_material,
+        prod_facts=prod_facts,
+        kind=kind,
+        clean_source_url=clean_source_url,
+        clean_affiliate_url=clean_affiliate_url,
+        network=network,
+        price=price,
+        currency=currency,
+        commission_pct=commission_pct,
+        profile_json=json.dumps(profile, ensure_ascii=False),
+        status=status,
+        last_checked_at=last_checked_at,
+        actor=actor,
+    )
     updated = get_offer(db_file, oid)
     assert updated is not None
     return updated

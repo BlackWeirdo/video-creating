@@ -197,79 +197,17 @@ def score_all_offer_candidates(
     return total
 
 
-def import_offer_candidates_csv(
-    paths: AppPaths,
-    workspace_id: int,
-    raw: bytes,
+def _upsert_offer_candidate_rows(
+    db_file: Path,
     *,
-    network: str,
-    mapping: dict[str, Any],
-) -> dict[str, int]:
-    """Imports product feed candidates from CSV, upserting on `(workspace_id, url)` preserving status (D16)."""
-    ws_id = int(workspace_id)
-    require_workspace(paths.db_file, ws_id)
-
-    clean_network = str(network or "").strip()[:64]
-    required_scout_keys = {
-        "name": "Tên sản phẩm (name)",
-        "url": "Link sản phẩm (url)",
-    }
-    clean_map = clean_csv_mapping(
-        mapping,
-        allowed_keys=ALLOWED_SCOUT_MAPPING_KEYS,
-        required_keys=required_scout_keys,
-    )
-
-    rows_to_upsert: list[dict[str, Any]] = []
-    skipped_rows = 0
-
-    for line_no, _cell in read_mapped_csv(
-        raw,
-        clean_map,
-        allowed_keys=ALLOWED_SCOUT_MAPPING_KEYS,
-        required_keys=required_scout_keys,
-    ):
-        name_val = _cell("name")
-        url_val = _cell("url")
-        aff_val = _cell("affiliate_url")
-        if not name_val or not is_http_url(url_val) or (aff_val and not is_http_url(aff_val)):
-            skipped_rows += 1
-            continue
-
-        def _opt_num(field: str) -> float | None:
-            raw_cell = _cell(field)
-            if not raw_cell:
-                return None
-            try:
-                return parse_number(raw_cell)
-            except ValueError as exc:
-                raise ValueError(
-                    f"Dòng {line_no}, cột '{clean_map[field]}': {exc}"
-                ) from exc
-
-        price_val = _opt_num("price")
-        comm_val = _opt_num("commission_pct")
-        rating_val = _opt_num("rating")
-        rev_raw = _opt_num("reviews")
-        reviews_val = int(round(rev_raw)) if rev_raw is not None else None
-
-        rows_to_upsert.append(
-            {
-                "name": name_val[:200],
-                "url": url_val,
-                "affiliate_url": aff_val,
-                "has_aff_col": "affiliate_url" in clean_map,
-                "price": price_val,
-                "commission_pct": comm_val,
-                "rating": rating_val,
-                "reviews": reviews_val,
-            }
-        )
-
+    ws_id: int,
+    clean_network: str,
+    rows_to_upsert: list[dict[str, Any]],
+) -> tuple[int, int]:
     imported = 0
     updated = 0
     now_iso = utc_now_iso()
-    with get_write_conn(paths.db_file) as conn:
+    with get_write_conn(db_file) as conn:
         for item in rows_to_upsert:
             existing = conn.execute(
                 "SELECT id, affiliate_url FROM offer_candidates WHERE workspace_id = ? AND url = ?",
@@ -326,7 +264,79 @@ def import_offer_candidates_csv(
                     ),
                 )
                 updated += 1
+    return imported, updated
 
+
+def import_offer_candidates_csv(
+    paths: AppPaths,
+    workspace_id: int,
+    raw: bytes,
+    *,
+    network: str,
+    mapping: dict[str, Any],
+) -> dict[str, int]:
+    """Imports product feed candidates from CSV, upserting on `(workspace_id, url)` preserving status (D16)."""
+    ws_id = int(workspace_id)
+    require_workspace(paths.db_file, ws_id)
+
+    clean_network = str(network or "").strip()[:64]
+    required_scout_keys = {
+        "name": "Tên sản phẩm (name)",
+        "url": "Link sản phẩm (url)",
+    }
+    clean_map = clean_csv_mapping(
+        mapping,
+        allowed_keys=ALLOWED_SCOUT_MAPPING_KEYS,
+        required_keys=required_scout_keys,
+    )
+
+    rows_to_upsert: list[dict[str, Any]] = []
+    skipped_rows = 0
+
+    for line_no, _cell in read_mapped_csv(
+        raw,
+        clean_map,
+        allowed_keys=ALLOWED_SCOUT_MAPPING_KEYS,
+        required_keys=required_scout_keys,
+    ):
+        name_val = _cell("name")
+        url_val = _cell("url")
+        aff_val = _cell("affiliate_url")
+        if not name_val or not is_http_url(url_val) or (aff_val and not is_http_url(aff_val)):
+            skipped_rows += 1
+            continue
+
+        def _opt_num(field: str) -> float | None:
+            raw_cell = _cell(field)
+            if not raw_cell:
+                return None
+            try:
+                return parse_number(raw_cell)
+            except ValueError as exc:
+                raise ValueError(
+                    f"Dòng {line_no}, cột '{clean_map[field]}': {exc}"
+                ) from exc
+
+        rev_raw = _opt_num("reviews")
+        rows_to_upsert.append(
+            {
+                "name": name_val[:200],
+                "url": url_val,
+                "affiliate_url": aff_val,
+                "has_aff_col": "affiliate_url" in clean_map,
+                "price": _opt_num("price"),
+                "commission_pct": _opt_num("commission_pct"),
+                "rating": _opt_num("rating"),
+                "reviews": int(round(rev_raw)) if rev_raw is not None else None,
+            }
+        )
+
+    imported, updated = _upsert_offer_candidate_rows(
+        paths.db_file,
+        ws_id=ws_id,
+        clean_network=clean_network,
+        rows_to_upsert=rows_to_upsert,
+    )
     score_offer_candidates(paths.db_file, ws_id)
     return {
         "imported": imported,

@@ -185,6 +185,40 @@ def _download_offer_image_to_temp(
     raise ValueError("Không thể tải ảnh sản phẩm.")
 
 
+def _attach_downloaded_offer_images(
+    paths: AppPaths,
+    *,
+    product_id: int,
+    image_urls: list[str],
+    url_check: Callable[[str], bool],
+    warnings: list[str],
+    actor: str,
+) -> None:
+    downloaded_count = 0
+    work_dir = paths.work_dir / "offer_intake"
+    for img_url in image_urls[:MAX_PRODUCT_IMAGES]:
+        try:
+            tmp_file, orig_name = _download_offer_image_to_temp(
+                img_url,
+                work_dir,
+                url_check=url_check,
+            )
+            add_product_image(
+                paths,
+                product_id,
+                temp_file=tmp_file,
+                original_filename=orig_name,
+                actor=actor,
+            )
+            downloaded_count += 1
+        except Exception as exc:
+            logger.warning("Skipping offer image %s: %s", img_url, exc)
+            warnings.append(f"Bỏ qua 1 ảnh không tải được ({exc}).")
+
+    if downloaded_count == 0:
+        warnings.append("Chưa tải được ảnh sản phẩm tự động; bạn có thể tải ảnh lên thủ công.")
+
+
 def import_offer_from_url(
     paths: AppPaths,
     workspace_id: int,
@@ -231,22 +265,13 @@ def import_offer_from_url(
         "aggregate_rating": parsed["aggregate_rating"],
         "visible_text": parsed["visible_text"],
     }
-    extracted = _extract_with_writer(
-        paths,
-        untrusted_payload,
-        writer_provider=writer_provider,
-    )
+    extracted = _extract_with_writer(paths, untrusted_payload, writer_provider=writer_provider)
 
     final_name = (
-        parsed["name"]
-        or extracted.name.strip()
-        or parsed["og_title"]
-        or parsed["title"]
+        parsed["name"] or extracted.name.strip() or parsed["og_title"] or parsed["title"]
     ).strip()
     if not final_name:
-        raise ValueError(
-            "Không đọc được tên sản phẩm từ trang này; hãy chuyển sang tab Nhập tay."
-        )
+        raise ValueError("Không đọc được tên sản phẩm từ trang này; hãy chuyển sang tab Nhập tay.")
 
     final_material = (extracted.material.strip() or parsed["material"]).strip()
     final_price = parsed["price"]
@@ -286,32 +311,14 @@ def import_offer_from_url(
         profile=extracted.profile.model_dump(),
         actor=actor,
     )
-
-    product_id = int(created["product_id"])
-    downloaded_count = 0
-    work_dir = paths.work_dir / "offer_intake"
-    for img_url in parsed["images"][:MAX_PRODUCT_IMAGES]:
-        try:
-            tmp_file, orig_name = _download_offer_image_to_temp(
-                img_url,
-                work_dir,
-                url_check=url_check,
-            )
-            add_product_image(
-                paths,
-                product_id,
-                temp_file=tmp_file,
-                original_filename=orig_name,
-                actor=actor,
-            )
-            downloaded_count += 1
-        except Exception as exc:
-            logger.warning("Skipping offer image %s: %s", img_url, exc)
-            warnings.append(f"Bỏ qua 1 ảnh không tải được ({exc}).")
-
-    if downloaded_count == 0:
-        warnings.append("Chưa tải được ảnh sản phẩm tự động; bạn có thể tải ảnh lên thủ công.")
-
+    _attach_downloaded_offer_images(
+        paths,
+        product_id=int(created["product_id"]),
+        image_urls=parsed["images"],
+        url_check=url_check,
+        warnings=warnings,
+        actor=actor,
+    )
     refreshed = get_offer(paths.db_file, int(created["id"]))
     assert refreshed is not None
     return {"offer": refreshed, "warnings": warnings}

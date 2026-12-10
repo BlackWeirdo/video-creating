@@ -251,81 +251,93 @@ def _extract_images_from_jsonld(raw_image: Any) -> list[str]:
     return urls
 
 
-def parse_offer_page_html(html_text: str, *, base_url: str = "") -> dict[str, Any]:
-    """Parses OpenGraph tags, JSON-LD `Product` metadata, images, and visible text from HTML."""
-    parser = _OfferHTMLParser()
-    parser.feed(html_text or "")
-    parser.close()
-
-    product_ld: dict[str, Any] | None = None
-    for raw_script in parser.jsonld_blocks:
+def _find_first_product_jsonld(jsonld_blocks: list[str]) -> dict[str, Any] | None:
+    for raw_script in jsonld_blocks:
         try:
             data = json.loads(raw_script)
         except json.JSONDecodeError:
             continue
         for obj in _iter_jsonld_objects(data):
             if _is_product_type(obj.get("@type")):
-                product_ld = obj
-                break
-        if product_ld is not None:
-            break
+                return obj
+    return None
 
-    ld_name = ""
-    ld_desc = ""
-    ld_material = ""
-    ld_brand = ""
+
+def _parse_product_jsonld_metadata(product_ld: dict[str, Any] | None) -> dict[str, Any]:
+    if product_ld is None:
+        return {
+            "name": "",
+            "description": "",
+            "material": "",
+            "brand": "",
+            "price": None,
+            "currency": "",
+            "availability": "",
+            "rating": "",
+            "images": [],
+        }
+
+    brand_raw = product_ld.get("brand")
+    if isinstance(brand_raw, dict):
+        ld_brand = str(brand_raw.get("name") or "").strip()
+    elif isinstance(brand_raw, str):
+        ld_brand = brand_raw.strip()
+    else:
+        ld_brand = ""
+
+    offers_raw = product_ld.get("offers")
+    offer_objs: list[dict[str, Any]] = []
+    if isinstance(offers_raw, dict):
+        offer_objs.append(offers_raw)
+    elif isinstance(offers_raw, list):
+        offer_objs.extend(x for x in offers_raw if isinstance(x, dict))
+
+    ld_availability = str(offer_objs[0].get("availability") or "").strip() if offer_objs else ""
     ld_price: float | None = None
     ld_currency = ""
-    ld_availability = ""
+    for off in offer_objs:
+        p = _parse_float_price(off.get("price"))
+        if p is None:
+            p = _parse_float_price(off.get("lowPrice"))
+        if p is not None and ld_price is None:
+            ld_price = p
+        cur = str(off.get("priceCurrency") or "").strip().upper()
+        if cur and not ld_currency:
+            ld_currency = cur
+
     ld_rating = ""
-    ld_images: list[str] = []
+    agg = product_ld.get("aggregateRating")
+    if isinstance(agg, dict):
+        rv = str(agg.get("ratingValue") or "").strip()
+        rc = str(agg.get("reviewCount") or agg.get("ratingCount") or "").strip()
+        if rv and rc:
+            ld_rating = f"Đánh giá {rv}/5 ({rc} lượt)"
+        elif rv:
+            ld_rating = f"Đánh giá {rv}/5"
 
-    if product_ld is not None:
-        ld_name = str(product_ld.get("name") or "").strip()
-        ld_desc = str(product_ld.get("description") or "").strip()
-        ld_material = str(product_ld.get("material") or "").strip()
-        brand_raw = product_ld.get("brand")
-        if isinstance(brand_raw, dict):
-            ld_brand = str(brand_raw.get("name") or "").strip()
-        elif isinstance(brand_raw, str):
-            ld_brand = brand_raw.strip()
+    return {
+        "name": str(product_ld.get("name") or "").strip(),
+        "description": str(product_ld.get("description") or "").strip(),
+        "material": str(product_ld.get("material") or "").strip(),
+        "brand": ld_brand,
+        "price": ld_price,
+        "currency": ld_currency,
+        "availability": ld_availability,
+        "rating": ld_rating,
+        "images": _extract_images_from_jsonld(product_ld.get("image")),
+    }
 
-        ld_images = _extract_images_from_jsonld(product_ld.get("image"))
 
-        offers_raw = product_ld.get("offers")
-        offer_objs: list[dict[str, Any]] = []
-        if isinstance(offers_raw, dict):
-            offer_objs.append(offers_raw)
-        elif isinstance(offers_raw, list):
-            offer_objs.extend(x for x in offers_raw if isinstance(x, dict))
+def parse_offer_page_html(html_text: str, *, base_url: str = "") -> dict[str, Any]:
+    """Parses OpenGraph tags, JSON-LD `Product` metadata, images, and visible text from HTML."""
+    parser = _OfferHTMLParser()
+    parser.feed(html_text or "")
+    parser.close()
 
-        if offer_objs:
-            ld_availability = str(offer_objs[0].get("availability") or "").strip()
+    product_ld = _find_first_product_jsonld(parser.jsonld_blocks)
+    ld = _parse_product_jsonld_metadata(product_ld)
 
-        for off in offer_objs:
-            p = _parse_float_price(off.get("price"))
-            if p is None:
-                p = _parse_float_price(off.get("lowPrice"))
-            if p is not None and ld_price is None:
-                ld_price = p
-            cur = str(off.get("priceCurrency") or "").strip().upper()
-            if cur and not ld_currency:
-                ld_currency = cur
-
-        agg = product_ld.get("aggregateRating")
-        if isinstance(agg, dict):
-            rv = str(agg.get("ratingValue") or "").strip()
-            rc = str(agg.get("reviewCount") or agg.get("ratingCount") or "").strip()
-            if rv and rc:
-                ld_rating = f"Đánh giá {rv}/5 ({rc} lượt)"
-            elif rv:
-                ld_rating = f"Đánh giá {rv}/5"
-
-    og_title = (
-        parser.meta.get("og:title")
-        or parser.meta.get("twitter:title")
-        or ""
-    ).strip()
+    og_title = (parser.meta.get("og:title") or parser.meta.get("twitter:title") or "").strip()
     og_desc = (
         parser.meta.get("og:description")
         or parser.meta.get("description")
@@ -336,22 +348,17 @@ def parse_offer_page_html(html_text: str, *, base_url: str = "") -> dict[str, An
         parser.meta.get("product:price:amount") or parser.meta.get("og:price:amount")
     )
     og_currency = (
-        parser.meta.get("product:price:currency")
-        or parser.meta.get("og:price:currency")
-        or ""
+        parser.meta.get("product:price:currency") or parser.meta.get("og:price:currency") or ""
     ).strip().upper()
     og_availability = (
-        parser.meta.get("product:availability")
-        or parser.meta.get("og:availability")
-        or ""
+        parser.meta.get("product:availability") or parser.meta.get("og:availability") or ""
     ).strip()
 
     dedup_images: list[str] = []
     seen_imgs: set[str] = set()
-    for raw_img in [*ld_images, *parser.og_images]:
+    for raw_img in [*ld["images"], *parser.og_images]:
         resolved = urljoin(base_url, raw_img) if base_url else raw_img
-        scheme = urlsplit(resolved).scheme.lower()
-        if scheme not in ("http", "https"):
+        if urlsplit(resolved).scheme.lower() not in ("http", "https"):
             continue
         if resolved not in seen_imgs:
             seen_imgs.add(resolved)
@@ -361,14 +368,14 @@ def parse_offer_page_html(html_text: str, *, base_url: str = "") -> dict[str, An
 
     return {
         "has_jsonld_product": product_ld is not None,
-        "name": ld_name or og_title or parser.title_text,
-        "description": ld_desc or og_desc,
-        "material": ld_material,
-        "brand": ld_brand,
-        "price": ld_price if ld_price is not None else og_price,
-        "currency": ld_currency or og_currency or "VND",
-        "availability": ld_availability or og_availability,
-        "aggregate_rating": ld_rating,
+        "name": ld["name"] or og_title or parser.title_text,
+        "description": ld["description"] or og_desc,
+        "material": ld["material"],
+        "brand": ld["brand"],
+        "price": ld["price"] if ld["price"] is not None else og_price,
+        "currency": ld["currency"] or og_currency or "VND",
+        "availability": ld["availability"] or og_availability,
+        "aggregate_rating": ld["rating"],
         "images": dedup_images,
         "og_title": og_title,
         "og_description": og_desc,
