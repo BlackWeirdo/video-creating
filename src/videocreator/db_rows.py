@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import copy
-import json
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -13,13 +12,8 @@ def parse_json_list(raw: Any) -> list[Any]:
     """Parses a JSON array column (or returns `raw` if already a `list`); `[]` on invalid input."""
     if isinstance(raw, list):
         return list(raw)
-    if not raw:
-        return []
-    try:
-        parsed = json.loads(str(raw))
-        return parsed if isinstance(parsed, list) else []
-    except Exception:
-        return []
+    parsed = loads_or(raw, [])
+    return parsed if isinstance(parsed, list) else []
 
 
 def file_media_url(rel_path: Any, *, empty: str | None = "") -> str | None:

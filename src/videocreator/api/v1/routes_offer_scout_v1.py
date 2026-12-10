@@ -2,14 +2,13 @@
 from __future__ import annotations
 
 import asyncio
-import json
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse
 
 from videocreator.ai import AIError, BudgetExceeded
 from videocreator.api.v1.deps import resolve_workspace_id
-from videocreator.api.v1.uploads import read_upload_bytes_checked
+from videocreator.api.v1.uploads import parse_csv_mapping_form, read_csv_upload_bytes
 from videocreator.jobs import QuotaWaitRequested
 from videocreator.offer_scout import (
     MAX_OFFER_SCOUT_CSV_BYTES,
@@ -22,21 +21,17 @@ from videocreator.paths import AppPaths
 from videocreator.tracking.conversions import preview_csv
 
 router = APIRouter()
-
-_ALLOWED_CSV_EXTENSIONS = frozenset({".csv", ".txt", ".tsv"})
+_INVALID_FEED_EXT_MSG = "Chỉ chấp nhận file feed sản phẩm định dạng .csv"
 
 
 @router.post("/offer-candidates/preview")
 async def api_v1_preview_offer_candidates_csv(
     file: UploadFile = File(...),
 ) -> JSONResponse:
-    raw_bytes, _ = await read_upload_bytes_checked(
+    raw_bytes = await read_csv_upload_bytes(
         file,
-        allowed_extensions=_ALLOWED_CSV_EXTENSIONS,
-        default_ext=".csv",
         max_bytes=MAX_OFFER_SCOUT_CSV_BYTES,
-        invalid_ext_message="Chỉ chấp nhận file feed sản phẩm định dạng .csv",
-        empty_message="File CSV tải lên rỗng.",
+        invalid_ext_message=_INVALID_FEED_EXT_MSG,
     )
     try:
         preview = await asyncio.to_thread(preview_csv, raw_bytes)
@@ -55,24 +50,12 @@ async def api_v1_import_offer_candidates_csv(
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
     ws_id = resolve_workspace_id(paths.db_file, workspace_id, require_active=True)
-    raw_bytes, _ = await read_upload_bytes_checked(
+    raw_bytes = await read_csv_upload_bytes(
         file,
-        allowed_extensions=_ALLOWED_CSV_EXTENSIONS,
-        default_ext=".csv",
         max_bytes=MAX_OFFER_SCOUT_CSV_BYTES,
-        invalid_ext_message="Chỉ chấp nhận file feed sản phẩm định dạng .csv",
-        empty_message="File CSV tải lên rỗng.",
+        invalid_ext_message=_INVALID_FEED_EXT_MSG,
     )
-    try:
-        mapping_obj = json.loads(mapping)
-    except json.JSONDecodeError as exc:
-        raise HTTPException(
-            status_code=400, detail="Trường mapping phải là chuỗi JSON hợp lệ."
-        ) from exc
-    if not isinstance(mapping_obj, dict):
-        raise HTTPException(
-            status_code=400, detail="Trường mapping phải là object JSON."
-        )
+    mapping_obj = parse_csv_mapping_form(mapping)
 
     try:
         result = await asyncio.to_thread(

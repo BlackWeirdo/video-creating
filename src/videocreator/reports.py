@@ -1,12 +1,12 @@
 """Daily and weekly operational reports, token expiry checks, nightly DB backup, and disk retention (Phase 10 & Phase 15)."""
 from __future__ import annotations
-import json
 import logging
 from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from videocreator.config import load_settings
 from videocreator.db import query_all, query_one
+from videocreator.jsonutil import loads_or
 from videocreator.paths import AppPaths
 from videocreator.timeutil import UTC_ISO_FORMAT, local_day, utc_now
 
@@ -177,11 +177,9 @@ def weekly_summary(
     for r in metric_rows:
         v_count = int(r["views"])
         formula = "hook-first"
-        try:
-            plan = json.loads(str(r.get("plan_json") or "{}"))
+        plan = loads_or(r.get("plan_json"), {})
+        if isinstance(plan, dict):
             formula = str(plan.get("formula") or "hook-first")
-        except Exception:
-            pass
         by_formula.setdefault(formula, []).append(v_count)
         if r.get("suggestion_id"):
             trend_views.append(v_count)

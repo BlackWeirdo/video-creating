@@ -8,6 +8,7 @@ from typing import Any, Literal
 from urllib.parse import urlencode
 
 from videocreator.db import get_conn
+from videocreator.jsonutil import loads_or
 from videocreator.paths import AppPaths
 from videocreator.secrets_store import SecretsStore
 from videocreator.timeutil import UTC_ISO_FORMAT, parse_iso_utc, utc_now
@@ -64,10 +65,8 @@ def build_authorize_url(
         ).fetchall()
         expired_keys: list[str] = []
         for row in existing:
-            try:
-                exp = parse_iso_utc(json.loads(str(row["value"])).get("expires_at"))
-            except Exception:
-                exp = None
+            state_obj = loads_or(row["value"], {})
+            exp = parse_iso_utc(state_obj.get("expires_at")) if isinstance(state_obj, dict) else None
             if exp is None or base_utc > exp:
                 expired_keys.append(str(row["key"]))
         if expired_keys:

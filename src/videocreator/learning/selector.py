@@ -5,12 +5,8 @@ import random
 from pathlib import Path
 from typing import Any
 
-from videocreator.db import query_all, query_one
+from videocreator.db import as_db_file, query_all, query_one
 from videocreator.paths import AppPaths
-
-
-def _resolve_db_file(db: Path | AppPaths) -> Path:
-    return db.db_file if isinstance(db, AppPaths) else Path(db)
 
 
 def choose_format_and_angle(
@@ -32,7 +28,7 @@ def choose_format_and_angle(
     """
     from videocreator.trends.suggest import VALID_PROMO_ANGLES
 
-    db_file = _resolve_db_file(db)
+    db_file = as_db_file(db)
     ws_id = int(workspace_id)
     clean_kind = str(content_kind or "promo").strip().lower()
 

@@ -31,12 +31,9 @@ _parse_hhmm = parse_hhmm
 
 def account_slot_override(account_row: dict | None) -> list[str]:
     """Valid `HH:MM` slots of the account's own `slots_json`; empty when it has none."""
-    if not account_row or not account_row.get("slots_json"):
+    if not account_row:
         return []
-    try:
-        parsed = json.loads(str(account_row["slots_json"]))
-    except Exception:
-        return []
+    parsed = loads_or(account_row.get("slots_json"), [])
     if not isinstance(parsed, list):
         return []
     return [str(s).strip() for s in parsed if parse_hhmm(str(s)) is not None]

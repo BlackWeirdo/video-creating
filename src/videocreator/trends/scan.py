@@ -9,6 +9,7 @@ from typing import Any
 
 from videocreator.db import get_write_conn, query_all
 from videocreator.job_store import report_active_job_progress
+from videocreator.jsonutil import loads_or
 from videocreator.logging_setup import redact_text
 from videocreator.paths import AppPaths
 from videocreator.secrets_store import SecretsStore
@@ -91,14 +92,8 @@ def upsert_trend_item_with_flag(
             (ws_id, item.source, item.external_id),
         ).fetchone()
         is_new = existing is None
-        prev_metrics: dict[str, Any] = {}
-        if existing and existing["metrics_json"]:
-            try:
-                parsed_prev = json.loads(str(existing["metrics_json"]))
-                if isinstance(parsed_prev, dict):
-                    prev_metrics = parsed_prev
-            except Exception:
-                prev_metrics = {}
+        parsed_prev = loads_or(existing["metrics_json"] if existing else None, {})
+        prev_metrics: dict[str, Any] = parsed_prev if isinstance(parsed_prev, dict) else {}
         if prev_metrics.get("pinned") and "pinned" not in metrics_dict:
             metrics_dict["pinned"] = True
 
@@ -141,9 +136,9 @@ def upsert_trend_item_with_flag(
                 base_velocities: list[float] = []
                 for pr in peer_rows:
                     pscore = float(pr["score"] or 0.0)
+                    pm = loads_or(pr["metrics_json"], {})
                     pmult = 1.0
                     try:
-                        pm = json.loads(str(pr["metrics_json"] or "{}"))
                         if isinstance(pm, dict) and float(pm.get("outlier_mult") or 1.0) > 0:
                             pmult = float(pm.get("outlier_mult") or 1.0)
                     except Exception:

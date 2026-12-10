@@ -6,13 +6,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from videocreator.db import get_write_conn, query_all
+from videocreator.db import as_db_file, get_write_conn, query_all
 from videocreator.paths import AppPaths
 from videocreator.timeutil import utc_now, utc_now_iso
-
-
-def _resolve_db_file(db: Path | AppPaths) -> Path:
-    return db.db_file if isinstance(db, AppPaths) else Path(db)
 
 
 def refresh_format_stats(
@@ -23,7 +19,7 @@ def refresh_format_stats(
 
     Returns the number of `(workspace_id, format_id, angle, content_kind)` rows written.
     """
-    db_file = _resolve_db_file(db)
+    db_file = as_db_file(db)
     updated_iso = utc_now_iso(utc_now(now_dt))
 
     with get_write_conn(db_file) as conn:
@@ -163,7 +159,7 @@ def top_format_stats(
     """Returns up to `limit` highest-scoring `format_stats` groups for `workspace_id` (joined with format name)."""
     if workspace_id is None or int(workspace_id) <= 0:
         return []
-    db_file = _resolve_db_file(db)
+    db_file = as_db_file(db)
     rows = query_all(
         db_file,
         """

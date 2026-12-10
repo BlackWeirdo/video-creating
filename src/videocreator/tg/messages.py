@@ -1,6 +1,5 @@
 """Pure message and inline-keyboard builders for the Telegram Control Center (Phase 16)."""
 from __future__ import annotations
-import json
 from typing import Any
 
 from videocreator.jsonutil import loads_or
@@ -35,20 +34,15 @@ def build_trend_suggestion_message(
         lines.append(f"• Nguồn: {src} — {author}")
         if url:
             lines.append(f"• Link: {url}")
-        try:
-            m = json.loads(str(trend_item.get("metrics_json") or "{}"))
+        m = loads_or(trend_item.get("metrics_json"), {})
+        if isinstance(m, dict):
             if m.get("days_running"):
                 lines.append(f"• Quảng cáo chạy: {m['days_running']} ngày (EU reach: {m.get('eu_reach', 0)})")
             elif m:
                 lines.append(f"• Số liệu: 👁 {m.get('views', 0)} | ❤️ {m.get('likes', 0)} | 💬 {m.get('comments', 0)}")
-        except Exception:
-            pass
-        try:
-            an = json.loads(str(trend_item.get("analysis_json") or "{}"))
-            if an.get("why_it_works"):
-                lines.append(f"• Vì sao hiệu quả: {str(str(an['why_it_works']))}")
-        except Exception:
-            pass
+        an = loads_or(trend_item.get("analysis_json"), {})
+        if isinstance(an, dict) and an.get("why_it_works"):
+            lines.append(f"• Vì sao hiệu quả: {str(str(an['why_it_works']))}")
 
     lines.append(f"• Công thức: {formula_name}")
     lines.append(f"• Ý tưởng: {text}")

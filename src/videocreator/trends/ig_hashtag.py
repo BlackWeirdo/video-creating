@@ -7,6 +7,7 @@ from pathlib import Path
 import httpx
 
 from videocreator.db import get_conn, query_one
+from videocreator.jsonutil import loads_or
 from videocreator.posting.meta_auth import GRAPH_BASE_URL
 from videocreator.timeutil import UTC_ISO_FORMAT, utc_now
 from videocreator.trends.base import TrendItem, WatchItem
@@ -24,12 +25,8 @@ def check_and_record_hashtag_quota(
     clean_tag = hashtag.strip().lstrip("#").lower()
 
     row = query_one(db_file, "SELECT value FROM settings WHERE key = 'ig_hashtag_7d'")
-    entries: dict[str, str] = {}
-    if row and row.get("value"):
-        try:
-            entries = json.loads(str(row["value"]))
-        except Exception:
-            entries = {}
+    raw_entries = loads_or(row.get("value") if row else None, {})
+    entries: dict[str, str] = raw_entries if isinstance(raw_entries, dict) else {}
 
     # Prune entries older than 7 days
     active: dict[str, str] = {}

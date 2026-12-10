@@ -13,6 +13,7 @@ from videocreator.ai import AIProvider, get_provider
 from videocreator.localday import local_day_window_utc
 from videocreator.channels import channel_brief
 from videocreator.db import get_conn, query_all, query_one
+from videocreator.jsonutil import parse_str_list
 from videocreator.offers import get_offer
 from videocreator.papercraft.planning import (
     channel_papercraft_worlds,
@@ -171,12 +172,7 @@ def summarize_shot_library(db_file: Path, workspace_id: int | None = None) -> di
     for r in rows:
         if int(r.get("has_product") or 0) == 1:
             product_shot_count += 1
-        tags: list[str] = []
-        if r.get("tags_json"):
-            try:
-                tags = [str(t) for t in json.loads(str(r["tags_json"]))]
-            except Exception:
-                tags = []
+        tags = parse_str_list(r.get("tags_json"))
         for t in tags:
             tag_counts[t] = tag_counts.get(t, 0) + 1
         shot_summaries.append(

@@ -2,17 +2,54 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 from collections.abc import Collection
 from pathlib import Path
+from typing import Any
 
 from fastapi import HTTPException, UploadFile
 
+from videocreator.csv_mapping import MAX_CSV_BYTES
 from videocreator.safe_paths import validated_extension
 
 MAX_FOOTAGE_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024  # 2 GB
 MAX_LOCALIZE_UPLOAD_BYTES = 1024 * 1024 * 1024  # 1 GB
 MAX_IMAGE_OR_VOICE_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB
+ALLOWED_CSV_UPLOAD_EXTENSIONS = frozenset({".csv", ".txt", ".tsv"})
+
+
+async def read_csv_upload_bytes(
+    file: UploadFile,
+    *,
+    invalid_ext_message: str,
+    max_bytes: int = MAX_CSV_BYTES,
+) -> bytes:
+    """Reads and validates an uploaded `.csv`/`.txt`/`.tsv` file within `max_bytes`."""
+    raw_bytes, _ = await read_upload_bytes_checked(
+        file,
+        allowed_extensions=ALLOWED_CSV_UPLOAD_EXTENSIONS,
+        default_ext=".csv",
+        max_bytes=max_bytes,
+        invalid_ext_message=invalid_ext_message,
+        empty_message="File CSV tải lên rỗng.",
+    )
+    return raw_bytes
+
+
+def parse_csv_mapping_form(mapping: str) -> dict[str, Any]:
+    """Parses the multipart `mapping` JSON form string into a dict or raises HTTP 400."""
+    try:
+        mapping_obj = json.loads(mapping)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(
+            status_code=400, detail="Trường mapping phải là chuỗi JSON hợp lệ."
+        ) from exc
+    if not isinstance(mapping_obj, dict):
+        raise HTTPException(
+            status_code=400, detail="Trường mapping phải là object JSON."
+        )
+    return mapping_obj
 
 
 async def save_upload_to_temp(

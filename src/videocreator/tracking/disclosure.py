@@ -5,20 +5,16 @@ from pathlib import Path
 from typing import Any
 
 from videocreator.config import load_settings
-from videocreator.db import query_all, query_one
+from videocreator.db import as_db_file, query_all, query_one
 from videocreator.jsonutil import loads_or
 from videocreator.offers import get_offer
 from videocreator.paths import AppPaths
 from videocreator.tracking.links import video_offer_id
 
 
-def _resolve_db_file(db: Path | AppPaths) -> Path:
-    return db.db_file if isinstance(db, AppPaths) else Path(db)
-
-
 def video_uses_ai_visuals(db: Path | AppPaths, video_id: int) -> bool:
     """Returns True when `video_id` uses AI-generated visuals per D24 (excluding `studio_backdrop` & `text_card`)."""
-    db_file = _resolve_db_file(db)
+    db_file = as_db_file(db)
     row = query_one(db_file, "SELECT plan_json FROM videos WHERE id = ?", (int(video_id),))
     if row is None:
         return False

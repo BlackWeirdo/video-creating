@@ -7,9 +7,14 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from videocreator.paths import PACKAGE_DIR
+from videocreator.paths import AppPaths, PACKAGE_DIR
 
 DEFAULT_MIGRATIONS_DIR = PACKAGE_DIR / "migrations"
+
+
+def as_db_file(db: Path | AppPaths) -> Path:
+    """Normalizes either an `AppPaths` instance or a direct `db_file` path into a `Path`."""
+    return db.db_file if isinstance(db, AppPaths) else Path(db)
 
 
 def connect(db_file: Path) -> sqlite3.Connection:

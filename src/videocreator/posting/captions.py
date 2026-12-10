@@ -1,7 +1,6 @@
 """Per-platform caption text of a video and the manual-posting bundle built from it."""
 from __future__ import annotations
 
-import json
 import zipfile
 from collections.abc import Sequence
 from pathlib import Path
@@ -9,27 +8,17 @@ from typing import Any
 
 from videocreator.config import Settings, load_settings
 from videocreator.db import query_one
+from videocreator.jsonutil import loads_or
 from videocreator.paths import AppPaths
 
 
 def _extract_caption_parts(video_row: dict[str, Any], platform: str) -> tuple[str, list[str]]:
-    plan_caps: dict[str, Any] = {}
-    if video_row.get("plan_json"):
-        try:
-            raw_plan_caps = json.loads(str(video_row["plan_json"])).get("captions")
-            if isinstance(raw_plan_caps, dict):
-                plan_caps = raw_plan_caps
-        except Exception:
-            plan_caps = {}
+    raw_plan = loads_or(video_row.get("plan_json"), {})
+    raw_plan_caps = raw_plan.get("captions") if isinstance(raw_plan, dict) else None
+    plan_caps: dict[str, Any] = raw_plan_caps if isinstance(raw_plan_caps, dict) else {}
 
-    override_caps: dict[str, Any] = {}
-    if video_row.get("captions_json"):
-        try:
-            raw_override = json.loads(str(video_row["captions_json"]))
-            if isinstance(raw_override, dict):
-                override_caps = raw_override
-        except Exception:
-            override_caps = {}
+    raw_override = loads_or(video_row.get("captions_json"), {})
+    override_caps: dict[str, Any] = raw_override if isinstance(raw_override, dict) else {}
 
     captions = {**plan_caps, **override_caps}
     plat_obj = captions.get(platform)
@@ -50,19 +39,19 @@ def format_platform_caption(video_row: dict[str, Any], platform: str) -> str:
     return text
 
 
-def _extract_series_title(db_file: Path, video_row: dict[str, Any]) -> str:
+def _load_video_suggestion_formula(db_file: Path, video_row: dict[str, Any]) -> dict[str, Any]:
     sid = video_row.get("suggestion_id")
     if sid is None:
-        return ""
+        return {}
     sug = query_one(db_file, "SELECT formula_json FROM suggestions WHERE id = ?", (int(sid),))
     if not sug or not sug.get("formula_json"):
-        return ""
-    try:
-        formula = json.loads(str(sug["formula_json"]))
-    except Exception:
-        return ""
-    if not isinstance(formula, dict):
-        return ""
+        return {}
+    formula = loads_or(sug["formula_json"], {})
+    return formula if isinstance(formula, dict) else {}
+
+
+def _extract_series_title(db_file: Path, video_row: dict[str, Any]) -> str:
+    formula = _load_video_suggestion_formula(db_file, video_row)
     series_obj = formula.get("series")
     if not isinstance(series_obj, dict):
         return ""
@@ -85,18 +74,7 @@ def _cross_promo_caption_line(
     *,
     clickable_platforms: set[str],
 ) -> str:
-    sid = video_row.get("suggestion_id")
-    if sid is None:
-        return ""
-    sug = query_one(db_file, "SELECT formula_json FROM suggestions WHERE id = ?", (int(sid),))
-    if not sug or not sug.get("formula_json"):
-        return ""
-    try:
-        formula = json.loads(str(sug["formula_json"]))
-    except Exception:
-        return ""
-    if not isinstance(formula, dict):
-        return ""
+    formula = _load_video_suggestion_formula(db_file, video_row)
     cp = formula.get("cross_promo")
     if not isinstance(cp, dict):
         return ""

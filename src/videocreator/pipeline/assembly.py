@@ -92,40 +92,30 @@ def save_render_cache(
     }
 
 
-def ensure_full_ai_canvas_shot(paths: AppPaths, workspace_id: int, aspect_ratio: str) -> int:
-    """Ensure a clean dark-studio animated backdrop shot exists for `full_ai`/`hybrid_remix` studios."""
-    existing = query_one(
-        paths.db_file,
-        """
-        SELECT s.id, a.path
-        FROM shots s
-        JOIN assets a ON s.asset_id = a.id
-        WHERE a.workspace_id = ?
-          AND a.kind = 'broll'
-          AND COALESCE(json_extract(a.meta_json, '$.fidelity_rejected'), 0) != 1
-        ORDER BY s.id ASC LIMIT 1
-        """,
-        (int(workspace_id),),
-    )
-    if existing and existing.get("path") and (paths.media_dir / str(existing["path"])).exists():
-        return int(existing["id"])
+def _canvas_dimensions(aspect_ratio: str) -> tuple[int, int]:
+    if aspect_ratio == "16:9":
+        return (960, 540)
+    if aspect_ratio == "1:1":
+        return (720, 720)
+    return (540, 960)
 
-    ratio_tag = aspect_ratio.replace(":", "x")
-    w, h = (
-        (960, 540)
-        if aspect_ratio == "16:9"
-        else ((720, 720) if aspect_ratio == "1:1" else (540, 960))
-    )
-    rel_path = f"assets/ai_canvas_ws{workspace_id}_{ratio_tag}.mp4"
-    dest = paths.media_dir / rel_path
-    dest.parent.mkdir(parents=True, exist_ok=True)
 
-    still_png = dest.with_suffix(".backdrop.png")
+def _encode_zoompan_still_mp4(
+    dest: Path,
+    *,
+    still_suffix: str,
+    w: int,
+    h: int,
+    seed: int,
+    zoom_step: str,
+    zoom_max: str,
+) -> None:
+    still_png = dest.with_suffix(still_suffix)
     try:
-        render_styled_still_png(still_png, w=w, h=h, seed=int(workspace_id) + 7)
+        render_styled_still_png(still_png, w=w, h=h, seed=seed)
         frames = 168  # 5.6s at 30fps
         zp = (
-            f"zoompan=z='min(zoom+0.0018,1.22)':d={frames}:"
+            f"zoompan=z='min(zoom+{zoom_step},{zoom_max})':d={frames}:"
             f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={w}x{h}:fps=30,format=yuv420p"
         )
         run_ffmpeg(
@@ -150,20 +140,74 @@ def ensure_full_ai_canvas_shot(paths: AppPaths, workspace_id: int, aspect_ratio:
     finally:
         still_png.unlink(missing_ok=True)
 
-    with get_conn(paths.db_file) as conn:
+
+def _insert_broll_shot(
+    db_file: Path,
+    *,
+    workspace_id: int,
+    rel_path: str,
+    meta_json: str,
+    description: str,
+    quality: int,
+) -> int:
+    with get_conn(db_file) as conn:
         a_id = int(
             conn.execute(
-                "INSERT INTO assets (workspace_id, kind, path, duration_s, meta_json) VALUES (?, 'broll', ?, 5.6, '{\"studio_backdrop\": true}')",
-                (int(workspace_id), rel_path),
+                "INSERT INTO assets (workspace_id, kind, path, duration_s, meta_json) VALUES (?, 'broll', ?, 5.6, ?)",
+                (int(workspace_id), rel_path, meta_json),
             ).lastrowid
+            or 0
         )
-        s_id = int(
+        return int(
             conn.execute(
-                "INSERT INTO shots (asset_id, idx, start_s, end_s, description, has_product, quality) VALUES (?, 0, 0.0, 5.4, 'Nền Studio Chuyển Động (Chưa có footage thật)', 0, 4)",
-                (a_id,),
+                "INSERT INTO shots (asset_id, idx, start_s, end_s, description, has_product, quality) VALUES (?, 0, 0.0, 5.4, ?, 0, ?)",
+                (a_id, description, int(quality)),
             ).lastrowid
+            or 0
         )
-    return s_id
+
+
+def ensure_full_ai_canvas_shot(paths: AppPaths, workspace_id: int, aspect_ratio: str) -> int:
+    """Ensure a clean dark-studio animated backdrop shot exists for `full_ai`/`hybrid_remix` studios."""
+    existing = query_one(
+        paths.db_file,
+        """
+        SELECT s.id, a.path
+        FROM shots s
+        JOIN assets a ON s.asset_id = a.id
+        WHERE a.workspace_id = ?
+          AND a.kind = 'broll'
+          AND COALESCE(json_extract(a.meta_json, '$.fidelity_rejected'), 0) != 1
+        ORDER BY s.id ASC LIMIT 1
+        """,
+        (int(workspace_id),),
+    )
+    if existing and existing.get("path") and (paths.media_dir / str(existing["path"])).exists():
+        return int(existing["id"])
+
+    ratio_tag = aspect_ratio.replace(":", "x")
+    w, h = _canvas_dimensions(aspect_ratio)
+    rel_path = f"assets/ai_canvas_ws{workspace_id}_{ratio_tag}.mp4"
+    dest = paths.media_dir / rel_path
+    dest.parent.mkdir(parents=True, exist_ok=True)
+
+    _encode_zoompan_still_mp4(
+        dest,
+        still_suffix=".backdrop.png",
+        w=w,
+        h=h,
+        seed=int(workspace_id) + 7,
+        zoom_step="0.0018",
+        zoom_max="1.22",
+    )
+    return _insert_broll_shot(
+        paths.db_file,
+        workspace_id=int(workspace_id),
+        rel_path=rel_path,
+        meta_json='{"studio_backdrop": true}',
+        description="Nền Studio Chuyển Động (Chưa có footage thật)",
+        quality=4,
+    )
 
 
 def _find_real_workspace_video(paths: AppPaths, workspace_id: int) -> Path | None:
@@ -199,11 +243,7 @@ def render_text_card_shot(
     ws_id = int(workspace_id)
     seed_tag = abs(int(seed))
     ratio_tag = str(aspect_ratio or "9:16").replace(":", "x")
-    w, h = (
-        (960, 540)
-        if aspect_ratio == "16:9"
-        else ((720, 720) if aspect_ratio == "1:1" else (540, 960))
-    )
+    w, h = _canvas_dimensions(aspect_ratio)
     rel_path = f"assets/text_card_ws{ws_id}_{ratio_tag}_s{seed_tag}.mp4"
 
     existing = query_one(
@@ -257,52 +297,24 @@ def render_text_card_shot(
             real_bg = None
 
     if real_bg is None:
-        still_png = dest.with_suffix(".textcard.png")
-        try:
-            render_styled_still_png(still_png, w=w, h=h, seed=seed_tag)
-            frames = 168  # 5.6s at 30fps
-            zp = (
-                f"zoompan=z='min(zoom+0.0015,1.18)':d={frames}:"
-                f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={w}x{h}:fps=30,format=yuv420p"
-            )
-            run_ffmpeg(
-                [
-                    "-i",
-                    str(still_png.resolve()),
-                    "-vf",
-                    zp,
-                    "-t",
-                    "5.60",
-                    "-c:v",
-                    "libx264",
-                    "-preset",
-                    "veryfast",
-                    "-pix_fmt",
-                    "yuv420p",
-                    "-an",
-                    str(dest.resolve()),
-                ],
-                allow_creative_filters=True,
-            )
-        finally:
-            still_png.unlink(missing_ok=True)
+        _encode_zoompan_still_mp4(
+            dest,
+            still_suffix=".textcard.png",
+            w=w,
+            h=h,
+            seed=seed_tag,
+            zoom_step="0.0015",
+            zoom_max="1.18",
+        )
 
-    with get_conn(paths.db_file) as conn:
-        a_id = int(
-            conn.execute(
-                "INSERT INTO assets (workspace_id, kind, path, duration_s, meta_json) VALUES (?, 'broll', ?, 5.6, '{\"text_card\": true}')",
-                (ws_id, rel_path),
-            ).lastrowid
-            or 0
-        )
-        s_id = int(
-            conn.execute(
-                "INSERT INTO shots (asset_id, idx, start_s, end_s, description, has_product, quality) VALUES (?, 0, 0.0, 5.4, 'Thẻ chữ chuyển động (Text Card)', 0, 6)",
-                (a_id,),
-            ).lastrowid
-            or 0
-        )
-    return s_id
+    return _insert_broll_shot(
+        paths.db_file,
+        workspace_id=ws_id,
+        rel_path=rel_path,
+        meta_json='{"text_card": true}',
+        description="Thẻ chữ chuyển động (Text Card)",
+        quality=6,
+    )
 
 
 def render_styled_still_png(

@@ -1,6 +1,8 @@
 """Workspace-scoped Offer CRUD endpoints for `/api/v1` (WP-1.2)."""
 from __future__ import annotations
 
+from collections.abc import Callable, Collection
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Body, HTTPException, Query, Request
@@ -21,6 +23,45 @@ from videocreator.offers_intake import import_offer_from_text, import_offer_from
 from videocreator.paths import AppPaths
 
 router = APIRouter()
+
+
+def _parse_offer_body_ws(
+    db_file: Path,
+    body: Any,
+    *,
+    allowed: Collection[str],
+    action_label: str,
+) -> int:
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="Body phải là object JSON.")
+    raw_ws = body.get("workspace_id")
+    if raw_ws is not None and (isinstance(raw_ws, bool) or not isinstance(raw_ws, int)):
+        raise HTTPException(status_code=400, detail="workspace_id phải là số nguyên.")
+    ws_id = resolve_workspace_id(db_file, raw_ws, require_active=True)
+    unknown = sorted(str(k) for k in body.keys() if k not in allowed)
+    if unknown:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Trường không hợp lệ khi {action_label}: {', '.join(unknown)}",
+        )
+    return ws_id
+
+
+def _run_offer_intake(fn: Callable[[], dict[str, Any]]) -> JSONResponse:
+    try:
+        result = fn()
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except QuotaWaitRequested as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="AI đang tạm hết hạn mức; hãy thử lại sau ít phút.",
+        ) from exc
+    except AIError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return JSONResponse(result, status_code=201)
 
 
 @router.get("/offers")
@@ -44,34 +85,26 @@ def api_v1_create_offer(
     body: dict[str, Any] = Body(...),
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
-    if not isinstance(body, dict):
-        raise HTTPException(status_code=400, detail="Body phải là object JSON.")
-    raw_ws = body.get("workspace_id")
-    if raw_ws is not None and (isinstance(raw_ws, bool) or not isinstance(raw_ws, int)):
-        raise HTTPException(status_code=400, detail="workspace_id phải là số nguyên.")
-    ws_id = resolve_workspace_id(paths.db_file, raw_ws, require_active=True)
-
-    allowed = {
-        "workspace_id",
-        "name",
-        "kind",
-        "material",
-        "facts",
-        "source_url",
-        "affiliate_url",
-        "network",
-        "price",
-        "currency",
-        "commission_pct",
-        "profile",
-        "status",
-    }
-    unknown = sorted(str(k) for k in body.keys() if k not in allowed)
-    if unknown:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Trường không hợp lệ khi tạo offer: {', '.join(unknown)}",
-        )
+    ws_id = _parse_offer_body_ws(
+        paths.db_file,
+        body,
+        allowed={
+            "workspace_id",
+            "name",
+            "kind",
+            "material",
+            "facts",
+            "source_url",
+            "affiliate_url",
+            "network",
+            "price",
+            "currency",
+            "commission_pct",
+            "profile",
+            "status",
+        },
+        action_label="tạo offer",
+    )
 
     try:
         offer = create_offer(
@@ -140,30 +173,21 @@ def api_v1_import_offer_url(
     body: dict[str, Any] = Body(...),
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
-    if not isinstance(body, dict):
-        raise HTTPException(status_code=400, detail="Body phải là object JSON.")
-    raw_ws = body.get("workspace_id")
-    if raw_ws is not None and (isinstance(raw_ws, bool) or not isinstance(raw_ws, int)):
-        raise HTTPException(status_code=400, detail="workspace_id phải là số nguyên.")
-    ws_id = resolve_workspace_id(paths.db_file, raw_ws, require_active=True)
-
-    allowed = {
-        "workspace_id",
-        "url",
-        "kind",
-        "affiliate_url",
-        "network",
-        "commission_pct",
-    }
-    unknown = sorted(str(k) for k in body.keys() if k not in allowed)
-    if unknown:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Trường không hợp lệ khi nhập offer từ link: {', '.join(unknown)}",
-        )
-
-    try:
-        result = import_offer_from_url(
+    ws_id = _parse_offer_body_ws(
+        paths.db_file,
+        body,
+        allowed={
+            "workspace_id",
+            "url",
+            "kind",
+            "affiliate_url",
+            "network",
+            "commission_pct",
+        },
+        action_label="nhập offer từ link",
+    )
+    return _run_offer_intake(
+        lambda: import_offer_from_url(
             paths,
             ws_id,
             str(body.get("url") or ""),
@@ -177,18 +201,7 @@ def api_v1_import_offer_url(
             ),
             actor="api",
         )
-    except LookupError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except QuotaWaitRequested as exc:
-        raise HTTPException(
-            status_code=503,
-            detail="AI đang tạm hết hạn mức; hãy thử lại sau ít phút.",
-        ) from exc
-    except AIError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    return JSONResponse(result, status_code=201)
+    )
 
 
 @router.post("/offers/import-text", status_code=201)
@@ -197,34 +210,25 @@ def api_v1_import_offer_text(
     body: dict[str, Any] = Body(...),
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
-    if not isinstance(body, dict):
-        raise HTTPException(status_code=400, detail="Body phải là object JSON.")
-    raw_ws = body.get("workspace_id")
-    if raw_ws is not None and (isinstance(raw_ws, bool) or not isinstance(raw_ws, int)):
-        raise HTTPException(status_code=400, detail="workspace_id phải là số nguyên.")
-    ws_id = resolve_workspace_id(paths.db_file, raw_ws, require_active=True)
-
-    allowed = {
-        "workspace_id",
-        "name",
-        "description",
-        "kind",
-        "source_url",
-        "affiliate_url",
-        "network",
-        "price",
-        "currency",
-        "commission_pct",
-    }
-    unknown = sorted(str(k) for k in body.keys() if k not in allowed)
-    if unknown:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Trường không hợp lệ khi nhập offer từ mô tả: {', '.join(unknown)}",
-        )
-
-    try:
-        result = import_offer_from_text(
+    ws_id = _parse_offer_body_ws(
+        paths.db_file,
+        body,
+        allowed={
+            "workspace_id",
+            "name",
+            "description",
+            "kind",
+            "source_url",
+            "affiliate_url",
+            "network",
+            "price",
+            "currency",
+            "commission_pct",
+        },
+        action_label="nhập offer từ mô tả",
+    )
+    return _run_offer_intake(
+        lambda: import_offer_from_text(
             paths,
             ws_id,
             name=str(body.get("name") or ""),
@@ -239,16 +243,5 @@ def api_v1_import_offer_text(
             writer_provider=getattr(request.app.state, "writer_provider", None),
             actor="api",
         )
-    except LookupError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except QuotaWaitRequested as exc:
-        raise HTTPException(
-            status_code=503,
-            detail="AI đang tạm hết hạn mức; hãy thử lại sau ít phút.",
-        ) from exc
-    except AIError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    return JSONResponse(result, status_code=201)
+    )
 

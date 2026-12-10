@@ -30,10 +30,7 @@ def has_active_studio_session(db_file: Path, *, exclude_id: int | None = None) -
 
 def session_options(sess: dict[str, Any]) -> dict[str, Any]:
     """Options of a session: `voice_lang`, `music_asset_id`, `sfx_asset_id`, `shot_ids`, `auto_run`, `template_id`."""
-    try:
-        options = json.loads(str(sess.get("options_json") or "{}"))
-    except ValueError:
-        return {}
+    options = loads_or(sess.get("options_json"), {})
     return options if isinstance(options, dict) else {}
 
 

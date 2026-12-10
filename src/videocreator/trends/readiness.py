@@ -17,6 +17,7 @@ from videocreator.ai.cli_base import find_claude_binary
 from videocreator.ai.key_pool import list_pooled_keys
 from videocreator.config import load_settings
 from videocreator.db import get_setting, query_all, query_one, set_setting
+from videocreator.jsonutil import loads_or
 from videocreator.paths import AppPaths, find_yt_dlp_command
 from videocreator.posting.meta_auth import GRAPH_BASE_URL
 from videocreator.secrets_store import SecretsStore
@@ -157,13 +158,7 @@ def _load_connection_check(
 ) -> dict[str, Any] | None:
     if not expected_fp:
         return None
-    raw = get_setting(db_file, _conn_check_key(source_name), "")
-    if not raw:
-        return None
-    try:
-        data = json.loads(raw)
-    except Exception:
-        return None
+    data = loads_or(get_setting(db_file, _conn_check_key(source_name), ""), None)
     if not isinstance(data, dict) or str(data.get("fingerprint") or "") != expected_fp:
         return None
     return data
@@ -240,13 +235,7 @@ def _ig_hashtag_quota_info(
     """Returns `(active_count_7d, earliest_reopen_local_label)`."""
     base_utc = utc_now(now_dt)
     cutoff = base_utc - timedelta(days=7)
-    raw = get_setting(db_file, "ig_hashtag_7d", "")
-    if not raw:
-        return 0, None
-    try:
-        entries = json.loads(raw)
-    except Exception:
-        return 0, None
+    entries = loads_or(get_setting(db_file, "ig_hashtag_7d", ""), None)
     if not isinstance(entries, dict):
         return 0, None
     active_dts: list[datetime] = []
