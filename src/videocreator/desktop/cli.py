@@ -7,6 +7,7 @@ import os
 import secrets as _secrets
 import sys
 import webbrowser
+from pathlib import Path
 
 import uvicorn
 
@@ -67,6 +68,46 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _handle_existing_instance(
+    args: argparse.Namespace,
+    instance_info_path: Path,
+    lock: SingleInstanceLock,
+    *,
+    url_host: str,
+    port: int,
+) -> bool:
+    """Focuses or opens an already-running instance. Returns False only when a zombie was reclaimed."""
+    if not args.headless and focus_existing_desktop_window("Video Creator V2"):
+        print("Video Creator V2 desktop window is already open; focused existing window.")
+        return True
+    if not args.headless and reclaim_zombie_desktop_instance(instance_info_path, lock):
+        print("Recovered stuck background instance; launching fresh desktop window...")
+        return False
+
+    open_url = ""
+    if instance_info_path.is_file():
+        try:
+            saved = json.loads(instance_info_path.read_text(encoding="utf-8"))
+            cand_api = str(saved.get("api_url") or "")
+            cand_ui = str(saved.get("display_url") or "")
+            if cand_ui and cand_api and wait_for_health(f"{cand_api}/health", timeout_s=2.0):
+                open_url = cand_ui
+        except (OSError, ValueError, TypeError):
+            open_url = ""
+    if not open_url:
+        cand_ui = f"http://{url_host}:{args.ui_port}"
+        fallback_url = (
+            f"http://{url_host}:{port}"
+            if args.classic_ui
+            else f"http://{url_host}:{port}/ui-unavailable"
+        )
+        open_url = cand_ui if verify_videocreator_ui(cand_ui, timeout_s=1.5) else fallback_url
+    print(f"Video Creator V2 is already running. Opening {open_url} ...")
+    if not args.headless:
+        webbrowser.open(open_url)
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
     windowless = sys.stdout is None or sys.stderr is None
     if sys.stdout is None:
@@ -99,33 +140,9 @@ def main(argv: list[str] | None = None) -> int:
     instance_info_path = paths.data_dir / "instance_url.json"
     lock = SingleInstanceLock(paths.lock_file)
     if not lock.acquire():
-        if not args.headless and focus_existing_desktop_window("Video Creator V2"):
-            print("Video Creator V2 desktop window is already open; focused existing window.")
-            return 0
-        if not args.headless and reclaim_zombie_desktop_instance(instance_info_path, lock):
-            print("Recovered stuck background instance; launching fresh desktop window...")
-        else:
-            open_url = ""
-            if instance_info_path.is_file():
-                try:
-                    saved = json.loads(instance_info_path.read_text(encoding="utf-8"))
-                    cand_api = str(saved.get("api_url") or "")
-                    cand_ui = str(saved.get("display_url") or "")
-                    if cand_ui and cand_api and wait_for_health(f"{cand_api}/health", timeout_s=2.0):
-                        open_url = cand_ui
-                except (OSError, ValueError, TypeError):
-                    open_url = ""
-            if not open_url:
-                cand_ui = f"http://{url_host}:{args.ui_port}"
-                fallback_url = (
-                    f"http://{url_host}:{port}"
-                    if args.classic_ui
-                    else f"http://{url_host}:{port}/ui-unavailable"
-                )
-                open_url = cand_ui if verify_videocreator_ui(cand_ui, timeout_s=1.5) else fallback_url
-            print(f"Video Creator V2 is already running. Opening {open_url} ...")
-            if not args.headless:
-                webbrowser.open(open_url)
+        if _handle_existing_instance(
+            args, instance_info_path, lock, url_host=url_host, port=port
+        ):
             return 0
 
     if args.port is None and not is_port_available(local_host, port):
