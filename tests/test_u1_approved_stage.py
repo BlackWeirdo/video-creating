@@ -5,11 +5,14 @@ import shutil
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Type, TypeVar
 
 import pytest
+from pydantic import BaseModel
 
+from videocreator.ai.base import AIProvider
 from videocreator.campaigns.conductor import run_conductor_tick
-from videocreator.campaigns.crud import create_campaign
+from videocreator.campaigns.crud import create_campaign, pause_campaign, update_campaign
 from videocreator.config import load_settings, save_settings
 from videocreator.db import DEFAULT_MIGRATIONS_DIR, get_conn, migrate, query_all, query_one
 from videocreator.paths import get_paths
@@ -17,6 +20,25 @@ from videocreator.pipeline.ffmpeg import run_ffmpeg
 from videocreator.workspaces import create_workspace
 
 pytestmark = pytest.mark.local
+
+T = TypeVar("T", bound=BaseModel)
+
+
+class _ForbidWriter(AIProvider):
+    """Deterministic AIProvider asserting the writer is never invoked."""
+
+    name = "forbid_writer"
+
+    def is_available(self) -> tuple[bool, str | None]:
+        return True, None
+
+    def generate_json(self, prompt: str, schema: Type[T], *, max_tokens: int = 4096) -> T:
+        raise AssertionError("writer must not be called")
+
+    def describe_video(
+        self, video_path: Path, prompt: str, schema: Type[T], *, max_tokens: int = 4096
+    ) -> T:
+        raise AssertionError("vision must not be called")
 
 
 def _make_sample_video(dest: Path) -> Path:
@@ -187,7 +209,7 @@ def test_conductor_shows_approved_without_posts_and_schedules_once_account_exist
 
     ws_id = create_workspace(paths.db_file, name="Kênh U1", content_policy="full_ai")
     _seed_real_shot(paths, ws_id)
-    camp = create_campaign(paths.db_file, ws_id, name="Chiến dịch U1", status="paused")
+    camp = create_campaign(paths.db_file, ws_id, name="Chiến dịch U1")
     cid = int(camp["id"])
 
     with get_conn(paths.db_file) as conn:
@@ -213,9 +235,11 @@ def test_conductor_shows_approved_without_posts_and_schedules_once_account_exist
         )
 
     fixed_now = datetime(2026, 12, 10, 3, 0, tzinfo=timezone.utc)
+    forbid_writer = _ForbidWriter()
 
     # 1. Tick without any account: item moves to 'approved', 0 posts, auto_scheduled == 0
-    stats1 = run_conductor_tick(paths, now_dt=fixed_now)
+    stats1 = run_conductor_tick(paths, now_dt=fixed_now, writer_provider=forbid_writer)
+    assert stats1["created"] == 0
     item1 = query_one(paths.db_file, "SELECT stage FROM content_items WHERE id = ?", (iid,))
     assert item1 is not None and item1["stage"] == "approved"
     assert query_all(paths.db_file, "SELECT id FROM posts") == []
@@ -235,32 +259,45 @@ def test_conductor_shows_approved_without_posts_and_schedules_once_account_exist
             (ws_id,),
         )
 
-    stats2 = run_conductor_tick(paths, now_dt=fixed_now)
+    stats2 = run_conductor_tick(paths, now_dt=fixed_now, writer_provider=forbid_writer)
+    assert stats2["created"] == 0
     item2 = query_one(paths.db_file, "SELECT stage FROM content_items WHERE id = ?", (iid,))
     assert item2 is not None and item2["stage"] == "approved"
     assert query_all(paths.db_file, "SELECT id FROM posts") == []
     assert stats2["auto_scheduled"] == 0
 
-    # 3. schedule.auto = True -> 1 scheduled post, video 'scheduled', item 'scheduled', auto_scheduled == 1
+    # 3. schedule.auto = True, but campaign is paused -> still 'approved', 0 posts, auto_scheduled == 0
     cfg = load_settings(paths.config_file)
     cfg.schedule.auto = True
     save_settings(paths.config_file, cfg)
+    pause_campaign(paths.db_file, cid)
 
-    stats3 = run_conductor_tick(paths, now_dt=fixed_now)
-    posts3 = query_all(
+    stats3 = run_conductor_tick(paths, now_dt=fixed_now, writer_provider=forbid_writer)
+    assert stats3["created"] == 0
+    item3 = query_one(paths.db_file, "SELECT stage FROM content_items WHERE id = ?", (iid,))
+    assert item3 is not None and item3["stage"] == "approved"
+    assert query_all(paths.db_file, "SELECT id FROM posts") == []
+    assert stats3["auto_scheduled"] == 0
+
+    # 4. Resume campaign to 'active' -> 1 scheduled post, video 'scheduled', item 'scheduled', auto_scheduled == 1
+    update_campaign(paths.db_file, cid, {"status": "active"})
+    stats4 = run_conductor_tick(paths, now_dt=fixed_now, writer_provider=forbid_writer)
+    assert stats4["created"] == 0
+    posts4 = query_all(
         paths.db_file, "SELECT id, status, scheduled_at FROM posts WHERE video_id = ?", (vid,)
     )
-    assert len(posts3) == 1
-    assert posts3[0]["status"] == "scheduled"
-    assert posts3[0]["scheduled_at"] is not None
-    v3 = query_one(paths.db_file, "SELECT status FROM videos WHERE id = ?", (vid,))
-    assert v3 is not None and v3["status"] == "scheduled"
-    item3 = query_one(paths.db_file, "SELECT stage FROM content_items WHERE id = ?", (iid,))
-    assert item3 is not None and item3["stage"] == "scheduled"
-    assert stats3["auto_scheduled"] == 1
-
-    # 4. Tick again -> idempotent (still 1 post, auto_scheduled == 0)
-    stats4 = run_conductor_tick(paths, now_dt=fixed_now)
-    posts4 = query_all(paths.db_file, "SELECT id FROM posts WHERE video_id = ?", (vid,))
     assert len(posts4) == 1
-    assert stats4["auto_scheduled"] == 0
+    assert posts4[0]["status"] == "scheduled"
+    assert posts4[0]["scheduled_at"] is not None
+    v4 = query_one(paths.db_file, "SELECT status FROM videos WHERE id = ?", (vid,))
+    assert v4 is not None and v4["status"] == "scheduled"
+    item4 = query_one(paths.db_file, "SELECT stage FROM content_items WHERE id = ?", (iid,))
+    assert item4 is not None and item4["stage"] == "scheduled"
+    assert stats4["auto_scheduled"] == 1
+
+    # 5. Tick again -> idempotent (still 1 post, auto_scheduled == 0)
+    stats5 = run_conductor_tick(paths, now_dt=fixed_now, writer_provider=forbid_writer)
+    assert stats5["created"] == 0
+    posts5 = query_all(paths.db_file, "SELECT id FROM posts WHERE video_id = ?", (vid,))
+    assert len(posts5) == 1
+    assert stats5["auto_scheduled"] == 0

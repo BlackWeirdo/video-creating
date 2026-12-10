@@ -423,7 +423,12 @@ def _run_conductor_tick_locked(
                 plan_job_status = str(p_job["status"])
                 plan_job_error = str(p_job["error"]) if p_job.get("error") else None
 
-        if video_row is not None and video_status == "approved" and schedule_auto:
+        if (
+            video_row is not None
+            and video_status == "approved"
+            and schedule_auto
+            and str(item.get("campaign_status") or "") == "active"
+        ):
             if assign_auto_slots_for_video(
                 paths.db_file,
                 int(video_row["id"]),
