@@ -1,8 +1,6 @@
 """Offer Scout: CSV product feed intake, deterministic opportunity scoring, and safe offer creation (WP-3.4, D16, D17)."""
 from __future__ import annotations
 
-import csv
-import io
 import json
 import math
 import re
@@ -12,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from videocreator.ai import AIProvider
-from videocreator.csv_mapping import decode_csv_text
+from videocreator.csv_mapping import clean_csv_mapping, read_mapped_csv
 from videocreator.db import get_conn, get_write_conn, query_all, query_one, record_audit
 from videocreator.jsonutil import loads_or
 from videocreator.offers import create_offer, get_offer, is_http_url
@@ -211,56 +209,25 @@ def import_offer_candidates_csv(
     require_workspace(paths.db_file, ws_id)
 
     clean_network = str(network or "").strip()[:64]
-    if not isinstance(mapping, dict):
-        raise ValueError("mapping phải là object JSON.")
-    unknown_keys = sorted(
-        str(k) for k in mapping.keys() if k not in ALLOWED_SCOUT_MAPPING_KEYS
+    required_scout_keys = {
+        "name": "Tên sản phẩm (name)",
+        "url": "Link sản phẩm (url)",
+    }
+    clean_map = clean_csv_mapping(
+        mapping,
+        allowed_keys=ALLOWED_SCOUT_MAPPING_KEYS,
+        required_keys=required_scout_keys,
     )
-    if unknown_keys:
-        raise ValueError(f"Khóa ánh xạ cột không hợp lệ: {', '.join(unknown_keys)}.")
 
-    clean_map: dict[str, str] = {}
-    for k, v in mapping.items():
-        if v is None:
-            continue
-        col_name = str(v).strip()
-        if col_name:
-            clean_map[str(k)] = col_name
-
-    if "name" not in clean_map or "url" not in clean_map:
-        raise ValueError("Bắt buộc chọn cột ánh xạ cho Tên sản phẩm (name) và Link sản phẩm (url).")
-
-    text, delimiter = decode_csv_text(raw)
-    reader = csv.reader(io.StringIO(text), delimiter=delimiter)
-
-    columns: list[str] | None = None
-    col_idx: dict[str, int] = {}
     rows_to_upsert: list[dict[str, Any]] = []
     skipped_rows = 0
 
-    for line_no, raw_row in enumerate(reader, start=1):
-        if not raw_row or not any(str(cell).strip() for cell in raw_row):
-            continue
-        cells = [str(cell).strip() for cell in raw_row]
-        if columns is None:
-            columns = cells
-            for idx, col in enumerate(columns):
-                if col and col not in col_idx:
-                    col_idx[col] = idx
-            for field_name, mapped_col in clean_map.items():
-                if mapped_col not in col_idx:
-                    raise ValueError(
-                        f"Cột '{mapped_col}' (ánh xạ cho '{field_name}') không tồn tại trong file CSV."
-                    )
-            continue
-
-        def _cell(field: str) -> str:
-            cname = clean_map.get(field)
-            if not cname:
-                return ""
-            i = col_idx[cname]
-            return cells[i] if i < len(cells) else ""
-
+    for line_no, _cell in read_mapped_csv(
+        raw,
+        clean_map,
+        allowed_keys=ALLOWED_SCOUT_MAPPING_KEYS,
+        required_keys=required_scout_keys,
+    ):
         name_val = _cell("name")
         url_val = _cell("url")
         aff_val = _cell("affiliate_url")
@@ -297,9 +264,6 @@ def import_offer_candidates_csv(
                 "reviews": reviews_val,
             }
         )
-
-    if columns is None:
-        raise ValueError("File CSV rỗng hoặc không có dòng tiêu đề cột.")
 
     imported = 0
     updated = 0

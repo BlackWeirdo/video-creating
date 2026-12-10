@@ -2,54 +2,17 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any
 
 import httpx
 
-from videocreator.db import query_one
-from videocreator.paths import AppPaths
 from videocreator.posting.meta_auth import GRAPH_BASE_URL
-from videocreator.secrets_store import SecretsStore
 from videocreator.trends.base import TrendItem, WatchItem
+from videocreator.trends.ig_common import IGGraphSource
 
 
-class IGBusinessDiscoverySource:
+class IGBusinessDiscoverySource(IGGraphSource):
     name = "ig_discovery"
     kinds = ("account",)
-
-    def __init__(
-        self,
-        paths: AppPaths,
-        secrets_store: SecretsStore | None = None,
-        *,
-        http_client: Any = None,
-    ) -> None:
-        self.paths = paths
-        self.secrets = secrets_store or SecretsStore(paths.secrets_file)
-        self._http_client = http_client
-
-    def _get_ig_account_and_token(self) -> tuple[str, str] | None:
-        row = query_one(
-            self.paths.db_file,
-            """
-            SELECT external_id, secret_key
-            FROM accounts
-            WHERE platform = 'instagram' AND enabled = 1
-            ORDER BY id ASC LIMIT 1
-            """,
-        )
-        if row is None:
-            return None
-        tok = self.secrets.get(str(row["secret_key"]))
-        if not tok:
-            return None
-        return str(row["external_id"]), tok
-
-    def status(self) -> tuple[bool, str | None]:
-        creds = self._get_ig_account_and_token()
-        if creds is None:
-            return False, "chưa bật: chưa kết nối tài khoản Instagram Business"
-        return True, None
 
     def fetch(self, watch: WatchItem) -> list[TrendItem]:
         creds = self._get_ig_account_and_token()

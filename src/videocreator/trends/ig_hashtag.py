@@ -3,16 +3,14 @@ from __future__ import annotations
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
 
 import httpx
 
 from videocreator.db import get_conn, query_one
-from videocreator.paths import AppPaths
 from videocreator.posting.meta_auth import GRAPH_BASE_URL
-from videocreator.secrets_store import SecretsStore
 from videocreator.timeutil import UTC_ISO_FORMAT, utc_now
 from videocreator.trends.base import TrendItem, WatchItem
+from videocreator.trends.ig_common import IGGraphSource
 
 MAX_HASHTAGS_PER_7_DAYS = 30
 
@@ -59,42 +57,9 @@ def check_and_record_hashtag_quota(
     return True, len(active)
 
 
-class IGHashtagSource:
+class IGHashtagSource(IGGraphSource):
     name = "ig_hashtag"
     kinds = ("hashtag",)
-
-    def __init__(
-        self,
-        paths: AppPaths,
-        secrets_store: SecretsStore | None = None,
-        *,
-        http_client: Any = None,
-    ) -> None:
-        self.paths = paths
-        self.secrets = secrets_store or SecretsStore(paths.secrets_file)
-        self._http_client = http_client
-
-    def _get_ig_account_and_token(self) -> tuple[str, str] | None:
-        row = query_one(
-            self.paths.db_file,
-            """
-            SELECT external_id, secret_key
-            FROM accounts
-            WHERE platform = 'instagram' AND enabled = 1
-            ORDER BY id ASC LIMIT 1
-            """,
-        )
-        if row is None:
-            return None
-        tok = self.secrets.get(str(row["secret_key"]))
-        if not tok:
-            return None
-        return str(row["external_id"]), tok
-
-    def status(self) -> tuple[bool, str | None]:
-        if self._get_ig_account_and_token() is None:
-            return False, "chưa bật: chưa kết nối tài khoản Instagram Business"
-        return True, None
 
     def fetch(self, watch: WatchItem) -> list[TrendItem]:
         creds = self._get_ig_account_and_token()

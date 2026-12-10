@@ -8,12 +8,11 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse
 from starlette.background import BackgroundTask
 
-from videocreator.config import load_settings
 from videocreator.paths import AppPaths
+from videocreator.services.config_import import import_bundle_pausing_worker
 from videocreator.transfer import (
     ExportPasswordError,
     export_config_bundle,
-    import_config_bundle,
 )
 
 router = APIRouter()
@@ -63,34 +62,9 @@ async def import_settings_route(
                         detail="File cấu hình (.vcx) vượt quá giới hạn 512 MB",
                     )
                 out_f.write(chunk)
-        worker = getattr(request.app.state, "worker", None)
-        was_paused = bool(worker.is_paused) if worker is not None else False
-        if worker is not None and not was_paused:
-            worker.pause()
-            await worker.wait_until_idle(timeout_s=10.0)
-        try:
-            await asyncio.to_thread(
-                import_config_bundle,
-                paths,
-                tmp_vcx,
-                password,
-                as_server=as_server,
-                secrets_store=request.app.state.secrets,
-            )
-        except Exception:
-            if worker is not None and not was_paused:
-                worker.resume()
-            raise
-        new_role = load_settings(paths.config_file).role
-        if new_role == "client":
-            for svc_attr in ("scheduler", "tg_service", "worker"):
-                svc = getattr(request.app.state, svc_attr, None)
-                if svc is not None:
-                    stop_fn = getattr(svc, "stop", None)
-                    if callable(stop_fn):
-                        res = stop_fn()
-                        if asyncio.iscoroutine(res):
-                            await res
+        await import_bundle_pausing_worker(
+            request.app, paths, tmp_vcx, password, as_server=as_server
+        )
     except (ExportPasswordError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     finally:

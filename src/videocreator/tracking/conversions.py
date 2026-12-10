@@ -7,7 +7,12 @@ import re
 from datetime import date
 from typing import Any
 
-from videocreator.csv_mapping import MAX_CSV_BYTES, decode_csv_text
+from videocreator.csv_mapping import (
+    MAX_CSV_BYTES,
+    clean_csv_mapping,
+    decode_csv_text,
+    read_mapped_csv,
+)
 from videocreator.db import get_write_conn, query_all
 from videocreator.paths import AppPaths
 from videocreator.workspaces import require_workspace
@@ -172,22 +177,12 @@ def import_conversions_csv(
     if not clean_source:
         raise ValueError("Nguồn báo cáo (source) không được để trống.")
 
-    if not isinstance(mapping, dict):
-        raise ValueError("mapping phải là object JSON.")
-    unknown_keys = sorted(str(k) for k in mapping.keys() if k not in ALLOWED_MAPPING_KEYS)
-    if unknown_keys:
-        raise ValueError(f"Khóa ánh xạ cột không hợp lệ: {', '.join(unknown_keys)}.")
-
-    clean_map: dict[str, str] = {}
-    for k, v in mapping.items():
-        if v is None:
-            continue
-        col_name = str(v).strip()
-        if col_name:
-            clean_map[str(k)] = col_name
-
-    if "sub_id" not in clean_map:
-        raise ValueError("Bắt buộc chọn cột ánh xạ cho mã sub_id.")
+    required_conv_keys = {"sub_id": "mã sub_id"}
+    clean_map = clean_csv_mapping(
+        mapping,
+        allowed_keys=ALLOWED_MAPPING_KEYS,
+        required_keys=required_conv_keys,
+    )
 
     has_date_col = "date" in clean_map
     fixed_start = ""
@@ -202,37 +197,15 @@ def import_conversions_csv(
         if fixed_start > fixed_end:
             raise ValueError("Từ ngày (period_start) không được lớn hơn Đến ngày (period_end).")
 
-    text, delimiter = decode_csv_text(raw)
-    reader = csv.reader(io.StringIO(text), delimiter=delimiter)
-
-    columns: list[str] | None = None
-    col_idx: dict[str, int] = {}
     grouped: dict[tuple[str, str, str], dict[str, float | int]] = {}
     skipped_rows = 0
 
-    for line_no, raw_row in enumerate(reader, start=1):
-        if not raw_row or not any(str(cell).strip() for cell in raw_row):
-            continue
-        cells = [str(cell).strip() for cell in raw_row]
-        if columns is None:
-            columns = cells
-            for idx, col in enumerate(columns):
-                if col and col not in col_idx:
-                    col_idx[col] = idx
-            for field_name, mapped_col in clean_map.items():
-                if mapped_col not in col_idx:
-                    raise ValueError(
-                        f"Cột '{mapped_col}' (ánh xạ cho '{field_name}') không tồn tại trong file CSV."
-                    )
-            continue
-
-        def _cell(field: str) -> str:
-            cname = clean_map.get(field)
-            if not cname:
-                return ""
-            i = col_idx[cname]
-            return cells[i] if i < len(cells) else ""
-
+    for line_no, _cell in read_mapped_csv(
+        raw,
+        clean_map,
+        allowed_keys=ALLOWED_MAPPING_KEYS,
+        required_keys=required_conv_keys,
+    ):
         raw_sub = _cell("sub_id")
         match_sub = SUB_ID_EXTRACT_RE.search(raw_sub)
         if match_sub is None:
@@ -278,9 +251,6 @@ def import_conversions_csv(
             bucket["orders"] = int(bucket["orders"]) + orders
             bucket["revenue"] = float(bucket["revenue"]) + revenue
             bucket["commission"] = float(bucket["commission"]) + commission
-
-    if columns is None:
-        raise ValueError("File CSV rỗng hoặc không có dòng tiêu đề cột.")
 
     unique_subs = sorted({sub for sub, _, _ in grouped.keys()})
     tracked_by_sub: dict[str, dict[str, int]] = {}
