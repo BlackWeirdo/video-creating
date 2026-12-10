@@ -10,7 +10,7 @@
 
 | Bước | Nội dung | Tài liệu |
 |---|---|---|
-| S0 | Sửa 4 lỗi sau review U1–U4 (3 commit) | [../261210-publish-unblock/HANDOFF_FIXES_FOR_GEMINI.md](../261210-publish-unblock/HANDOFF_FIXES_FOR_GEMINI.md) |
+| S0 | **Đã xong, không làm lại:** `6359a18`, `9a2d0a1`, `3b1647f`, `5553df3` (đã review ở phiên khác). Chỉ cần gắn tag `rf-s0` tại `5553df3` | [../261210-publish-unblock/HANDOFF_FIXES_FOR_GEMINI.md](../261210-publish-unblock/HANDOFF_FIXES_FOR_GEMINI.md) |
 | R0 | Đo baseline (WP-0.3). **Không** làm WP-0.1 và WP-0.2: Claude và người dùng làm sau | [phase-r0-baseline.md](phase-r0-baseline.md) |
 | R1 | Xóa 4 nhóm phần thừa và tàn dư MoneyPrinterTurbo (WP-1.1 → 1.4) | [phase-r1-remove-unused.md](phase-r1-remove-unused.md) |
 | R2 | Gọn phụ thuộc, model, FFmpeg, bộ cài | [phase-r2-slim-deps.md](phase-r2-slim-deps.md) |
