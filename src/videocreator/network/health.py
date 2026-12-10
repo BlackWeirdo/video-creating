@@ -8,7 +8,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from videocreator.ai.budget import app_timezone
+from videocreator.localday import app_timezone
 from videocreator.channels import current_mix, get_channel_profile
 from videocreator.db import get_setting, get_write_conn, query_all, query_one, set_setting
 from videocreator.network.followers import fetch_follower_count

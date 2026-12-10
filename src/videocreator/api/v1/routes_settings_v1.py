@@ -10,7 +10,8 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationError
 
-from videocreator.ai.budget import budget_day, get_daily_api_spend
+from videocreator.ai.budget import get_daily_api_spend
+from videocreator.localday import budget_day
 from videocreator.api.v1.deps import resolve_workspace_id
 from videocreator.services.secret_keys import KNOWN_SECRET_KEYS
 from videocreator.config import Settings, load_settings, save_settings

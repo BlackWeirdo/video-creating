@@ -118,7 +118,7 @@ def test_settings_blocks_gateway_entry_mutation_validates_urls_and_filters_usage
         )
         assert r_ok.status_code == 200
 
-        from videocreator.ai.budget import budget_day
+        from videocreator.localday import budget_day
 
         today = budget_day(paths.db_file)
         old_day = (datetime.strptime(today, "%Y-%m-%d") - timedelta(days=15)).strftime("%Y-%m-%d")

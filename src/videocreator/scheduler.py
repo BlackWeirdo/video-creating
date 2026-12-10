@@ -200,7 +200,7 @@ class AppScheduler:
         try:
             from datetime import datetime, timedelta
 
-            from videocreator.ai.budget import app_timezone
+            from videocreator.localday import app_timezone
             from videocreator.network.health import collect_channel_stats
             from videocreator.timeutil import local_day
 

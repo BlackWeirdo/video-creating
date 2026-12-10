@@ -8,7 +8,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from videocreator.ai.base import AIError
-from videocreator.ai.budget import app_timezone
+from videocreator.localday import app_timezone
 from videocreator.db import get_conn, query_all, query_one, record_audit
 from videocreator.job_store import report_active_job_progress
 from videocreator.jobs import enqueue_job

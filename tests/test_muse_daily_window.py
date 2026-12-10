@@ -8,12 +8,11 @@ import pytest
 
 from fakes.fake_muse_gateway import FakeMuseGatewayServer
 from support.db import make_client, make_paths
-from videocreator.ai.budget import app_timezone
 from videocreator.config import Settings, load_settings, save_settings
 from videocreator.config_ai import MuseGatewayConfig
+from videocreator.localday import app_timezone, local_day_window_utc
 from videocreator.muse_gateway.capacity import (
     is_daily_account_cap_reached,
-    local_day_window_utc,
 )
 from videocreator.muse_gateway.store import create_muse_task, update_muse_task
 from videocreator.paths import AppPaths

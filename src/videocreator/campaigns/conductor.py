@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from videocreator.ai import AIProvider
-from videocreator.ai.budget import app_timezone
+from videocreator.localday import app_timezone
 from videocreator.campaigns.cross_promo import due_cross_promotions
 from videocreator.campaigns.crud import TERMINAL_CONTENT_STAGES, campaign_hold_reason
 from videocreator.campaigns.router import choose_promo_offer, eligible_promotion_offers

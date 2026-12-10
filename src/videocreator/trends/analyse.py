@@ -12,7 +12,7 @@ from typing import Any, Callable, Literal
 from pydantic import BaseModel, Field
 
 from videocreator.ai import AIProvider, get_provider
-from videocreator.ai.budget import app_timezone
+from videocreator.localday import app_timezone
 from videocreator.db import get_conn, query_one
 from videocreator.jobs import QuotaWaitRequested
 from videocreator.jsonutil import loads_or

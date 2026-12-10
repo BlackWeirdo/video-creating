@@ -8,7 +8,8 @@ import pytest
 
 from support.db import make_client, make_paths
 from videocreator.ai.base import BudgetExceeded, UnpricedModelError
-from videocreator.ai.budget import budget_day, check_budget, estimate_token_cost, get_daily_api_spend, record_usage
+from videocreator.ai.budget import check_budget, estimate_token_cost, get_daily_api_spend, record_usage
+from videocreator.localday import budget_day
 from videocreator.config import Settings, save_settings
 from videocreator.db import query_all
 from videocreator.timeutil import local_day, local_day_start_utc_iso

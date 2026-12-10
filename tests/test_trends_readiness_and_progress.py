@@ -13,7 +13,7 @@ import pytest
 
 from support.db import make_client, make_paths
 from support.http import LoopbackRequest, loopback_server
-from videocreator.ai.budget import budget_day
+from videocreator.localday import budget_day
 from videocreator.db import get_conn, query_all, query_one, set_setting
 from videocreator.job_store import cancel_queued_job, complete_job, update_job_progress
 from videocreator.jobs import JobRegistry, enqueue_job, get_job, run_one_job

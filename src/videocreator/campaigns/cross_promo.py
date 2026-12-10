@@ -7,7 +7,7 @@ from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from videocreator.ai.budget import app_timezone
+from videocreator.localday import app_timezone
 from videocreator.db import get_conn, query_all, query_one, record_audit
 from videocreator.timeutil import UTC_ISO_FORMAT, utc_now, zone_or_default
 from videocreator.workspaces import require_workspace

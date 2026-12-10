@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import datetime, time, timedelta, timezone
 
-from videocreator.ai.budget import app_timezone
+from videocreator.localday import app_timezone
 from videocreator.approvals import count_campaign_autopilot_today
 from videocreator.channels import get_channel_profile
 from videocreator.db import query_all, query_one

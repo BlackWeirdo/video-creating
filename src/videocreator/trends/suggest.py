@@ -10,7 +10,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from videocreator.ai import AIProvider, get_provider
-from videocreator.ai.budget import app_timezone
+from videocreator.localday import app_timezone
 from videocreator.channels import channel_brief
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.offers import get_offer

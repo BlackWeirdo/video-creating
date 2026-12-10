@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from videocreator.ai.budget import app_timezone, budget_day
+from videocreator.localday import app_timezone, budget_day
 from videocreator.ai.cli_base import find_claude_binary
 from videocreator.ai.key_pool import list_pooled_keys
 from videocreator.config import load_settings

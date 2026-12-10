@@ -137,7 +137,7 @@ def update_bundled_yt_dlp() -> str:
 def count_today_reference_downloads(
     db_file: Path, now_dt: datetime | None = None
 ) -> int:
-    from videocreator.ai.budget import app_timezone
+    from videocreator.localday import app_timezone
 
     day_start = local_day_start_utc_iso(app_timezone(db_file), now_dt)
     row = query_one(

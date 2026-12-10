@@ -6,10 +6,10 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from videocreator.ai.budget import app_timezone
 from videocreator.config_ai import MuseGatewayConfig
 from videocreator.db import query_one
-from videocreator.timeutil import UTC_ISO_FORMAT, local_day_start_utc_iso, utc_now
+from videocreator.localday import app_timezone, local_day_window_utc
+from videocreator.timeutil import UTC_ISO_FORMAT
 
 
 def compute_gateway_capacity(
@@ -72,16 +72,6 @@ def compute_gateway_capacity(
     }
 
 
-def local_day_window_utc(db_file: Path, now_dt: datetime | None = None) -> tuple[str, str]:
-    """UTC bounds `[start, next_start)` of today in the app timezone, comparable with stored `*_at` columns."""
-    tz_name = app_timezone(db_file)
-    now_utc = utc_now(now_dt)
-    return (
-        local_day_start_utc_iso(tz_name, now_utc),
-        local_day_start_utc_iso(tz_name, now_utc + timedelta(days=1)),
-    )
-
-
 def next_local_midnight_utc_iso(db_file: Path) -> str:
     tz = ZoneInfo(app_timezone(db_file))
     now_local = datetime.now(tz)
@@ -130,6 +120,5 @@ def is_daily_account_cap_reached(
 __all__ = [
     "compute_gateway_capacity",
     "is_daily_account_cap_reached",
-    "local_day_window_utc",
     "next_local_midnight_utc_iso",
 ]

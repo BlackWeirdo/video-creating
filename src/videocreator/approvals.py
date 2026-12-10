@@ -492,7 +492,7 @@ def count_campaign_autopilot_today(
     """Counts workspace videos approved with `approved_by = 'campaign_autopilot'` during the current local day (`app_timezone`, D22)."""
     from datetime import time, timedelta, timezone
 
-    from videocreator.ai.budget import app_timezone
+    from videocreator.localday import app_timezone
     from videocreator.timeutil import UTC_ISO_FORMAT, utc_now, zone_or_default
 
     tz = zone_or_default(app_timezone(db_file))

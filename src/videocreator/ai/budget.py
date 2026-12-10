@@ -1,30 +1,16 @@
 """Daily USD budget checking and AI usage recording in SQLite (Phase 04 & Phase 18)."""
 from __future__ import annotations
 
-from datetime import datetime
 from pathlib import Path
 
 from videocreator.ai.base import BudgetExceeded, RouteKind, UnpricedModelError
-from videocreator.config import ScheduleConfig, Settings, load_settings
+from videocreator.config import Settings
 from videocreator.db import get_conn, query_one
-from videocreator.paths import AppPaths
+from videocreator.localday import budget_day
 from videocreator.timeutil import local_day
 
 CACHE_READ_PRICE_FACTOR = 0.1
 CACHE_WRITE_PRICE_FACTOR = 1.25
-
-
-def app_timezone(db_file: Path) -> str:
-    """`schedule.timezone` of the data directory that holds `db_file` (default when no config yet)."""
-    config_file = AppPaths(db_file.parent).config_file
-    if config_file.exists():
-        return load_settings(config_file).schedule.timezone
-    return ScheduleConfig().timezone
-
-
-def budget_day(db_file: Path, now_dt: datetime | None = None) -> str:
-    """The budget day (`YYYY-MM-DD`): it rolls over at local midnight, not at 00:00 UTC."""
-    return local_day(app_timezone(db_file), now_dt)
 
 
 def unpriced_model_message(model: str) -> str:

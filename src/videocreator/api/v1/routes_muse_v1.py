@@ -14,7 +14,8 @@ from videocreator.api.v1.deps import resolve_workspace_id
 from videocreator.config import load_settings
 from videocreator.db import query_one
 from videocreator.muse_gateway.admin import get_muse_pool, list_muse_combos
-from videocreator.muse_gateway.capacity import compute_gateway_capacity, local_day_window_utc
+from videocreator.localday import local_day_window_utc
+from videocreator.muse_gateway.capacity import compute_gateway_capacity
 from videocreator.muse_gateway.client import MuseGatewayClient
 from videocreator.muse_gateway.dispatcher import run_muse_dispatcher_tick
 from videocreator.muse_gateway.errors import (

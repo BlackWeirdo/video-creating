@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from support.db import make_client, make_paths
-from videocreator.ai.budget import app_timezone
+from videocreator.localday import app_timezone
 from videocreator.channels import (
     count_workspace_followers,
     evaluate_stage_transition,

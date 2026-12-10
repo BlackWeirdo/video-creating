@@ -15,7 +15,7 @@ from typing import Any
 
 from videocreator.db import get_conn, query_all, query_one, record_audit
 from videocreator.ai.base import BudgetExceeded
-from videocreator.ai.budget import budget_day
+from videocreator.localday import budget_day
 from videocreator.jobs import QuotaWaitRequested
 from videocreator.jsonutil import loads_or
 from videocreator.paths import AppPaths

@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from videocreator.ai.budget import app_timezone
+from videocreator.localday import app_timezone
 from videocreator.db import get_conn, query_all, query_one, record_audit
 from videocreator.timeutil import (
     local_day_start_utc_iso,
