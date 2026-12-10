@@ -19,7 +19,7 @@ const POLICY_META: Record<
   },
   full_ai: {
     label: "Full AI",
-    detail: "Mở trọn bộ AI & Việt hóa",
+    detail: "Mở trọn bộ công cụ AI",
     tone: "sky",
   },
 };

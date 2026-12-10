@@ -2,80 +2,12 @@ import type { PageGuide } from "./types.ts";
 
 export const STUDIOS_AND_PUBLISH_GUIDES: PageGuide[] = [
   {
-    route: "/localize",
-    title: "Studio Việt hóa & Hybrid Remix",
-    clusterId: "adapt",
-    clusterLabel: "Studio chuyển thể",
-    isStudio: true,
-    studioOrder: 2,
-    studioBadge: "Chính thức",
-    allowedPolicies: ["strict_footage", "hybrid_remix", "full_ai"],
-    policyNote:
-      "Kênh 'Hàng thật' chỉ mở chế độ Xuất khẩu đa ngữ từ video gốc của bạn; muốn Việt hóa video ngoại cần kênh 'Phối trộn' (bắt buộc tráo ≥1 Shot thật) hoặc 'AI hoàn toàn'.",
-    purpose:
-      "Chuyển ngữ video nước ngoài (Douyin, Bilibili, TikTok, YouTube) sang tiếng Việt trọn gói: tách giữ nhạc nền gốc, nhận diện nhiều người nói, dịch khớp độ dài câu, xóa mờ phụ đề cũ, tráo cảnh hàng thật và lồng tiếng Việt mới.",
-    doBefore: [
-      {
-        label: "Mô hình AI CPU (/settings?tab=models)",
-        href: "/settings?tab=models",
-        reason: "Tải faster_whisper_small (chép lời), uvr_mdx_kim_vocal2 (tách nhạc) và paddle_lama_inpaint (xóa chữ cũ) để đạt chất lượng thật 100%.",
-      },
-      {
-        label: "Kho Footage & Shot (/footage)",
-        href: "/footage",
-        reason: "Nếu dùng chế độ 'Phối trộn (hybrid_remix)', cần có sẵn ít nhất 1 cảnh Shot thật để tráo vào video.",
-      },
-    ],
-    prerequisites: [
-      "Đường link video ngoại hoặc tệp MP4 tải sẵn trong máy + khóa AI (Claude/Gemini, hoặc mô hình dịch offline NLLB).",
-    ],
-    steps: [
-      {
-        title: "Dán link / chọn tệp MP4, chọn Chế độ & bấm 'Tạo Dự Án'",
-        detail:
-          "Chọn đúng 1 trong 3 chế độ: Phối trộn tráo cảnh thật (hybrid_remix), Việt hóa toàn phần (reup_vi - chỉ kênh AI hoàn toàn), hoặc Xuất khẩu quốc tế (intl_export).",
-        buttonLabel: "Tạo Dự Án",
-      },
-      {
-        title: "Bấm 'Tách lời & Dịch' và chờ bảng câu thoại hiện ra",
-        detail:
-          "Hệ thống tách lời nói khỏi nhạc nền, nhận diện câu thoại gốc kèm mốc thời gian và dịch sang tiếng Việt vừa vặn số âm tiết.",
-        buttonLabel: "Tách lời & Dịch",
-      },
-      {
-        title: "Kiểm tra bảng song ngữ, phân giọng người nói & chọn Shot tráo cảnh",
-        detail:
-          "Đọc lại cột lời Việt, gán giọng Nam/Nữ cho từng vai nói, và chọn mã cảnh Shot thật ở dòng muốn chèn hình sản phẩm của shop.",
-      },
-      {
-        title: "Bấm 'Xuất video' để ghép lồng tiếng & phụ đề mới",
-        detail:
-          "Phần mềm tự động làm mờ dòng chữ ngoại cũ (nếu bật), lồng giọng Việt ăn khớp tốc độ nói, giữ nhạc nền gốc và đốt phụ đề tiếng Việt.",
-        buttonLabel: "Xuất video",
-      },
-    ],
-    outputWhere:
-      "Xem trước MP4 ngay trong dự án Việt hóa, đồng thời tự động tạo bản ghi chờ duyệt tại Duyệt & Lịch đăng (/approval).",
-    doAfter: [{ label: "Duyệt & Lịch đăng", href: "/approval" }],
-    commonErrors: [
-      {
-        problem: "Bấm Xuất video ở chế độ 'Phối trộn' báo lỗi chưa gắn cảnh thay thế",
-        fix: "Chế độ Phối trộn (hybrid_remix) bắt buộc ít nhất 1 câu thoại phải được chọn cảnh quay thật (replace_shot_id) từ Kho Shot của bạn.",
-      },
-      {
-        problem: "Hiện nhãn vàng 'asr_silencedetect_placeholder' hoặc 'audio_sep_midside_fallback'",
-        fix: "Máy chưa tải mô hình Whisper / UVR nên đang dùng thuật toán cắt khoảng lặng dự phòng. Hãy vào Cài đặt → Mô hình AI CPU tải 2 mô hình đó rồi chạy lại 'Tách lời & Dịch'.",
-      },
-    ],
-    keywords: "viet hoa localize hybrid remix reup douyin bilibili tach nhac long tieng",
-  },
-  {
     route: "/studio",
     title: "Studio AI Đồ họa Chuyển động (Remotion)",
     clusterId: "edit",
     clusterLabel: "Dựng & Phong cách",
     isStudio: true,
-    studioOrder: 3,
+    studioOrder: 2,
     studioBadge: "Chính thức",
     allowedPolicies: ["strict_footage", "hybrid_remix", "full_ai"],
     purpose:
@@ -127,7 +59,7 @@ export const STUDIOS_AND_PUBLISH_GUIDES: PageGuide[] = [
     clusterId: "edit",
     clusterLabel: "Dựng & Phong cách",
     isStudio: true,
-    studioOrder: 4,
+    studioOrder: 3,
     studioBadge: "Chính thức",
     allowedPolicies: ["strict_footage", "hybrid_remix", "full_ai"],
     purpose:
@@ -255,7 +187,7 @@ export const STUDIOS_AND_PUBLISH_GUIDES: PageGuide[] = [
     doAfter: [{ label: "Chiến dịch & Kanban", href: "/campaigns" }],
     commonErrors: [
       {
-        problem: "Xuất video ở Studio Việt hóa / Muse xong không biết tệp nằm đâu",
+        problem: "Xuất video ở Muse Studio / Studio Remotion xong không biết tệp nằm đâu",
         fix: "Luôn nằm ngay tại trang Duyệt & Lịch đăng (/approval) này! Hãy chọn đúng Workspace của dự án đó là sẽ thấy video đang chờ duyệt.",
       },
       {
@@ -284,9 +216,9 @@ export const STUDIOS_AND_PUBLISH_GUIDES: PageGuide[] = [
           "Làm lần lượt từng bước từ trên xuống dưới; làm xong đâu hệ thống tự đánh dấu ✓ tới đó.",
       },
       {
-        title: "Chọn đúng 1 trong '5 Luồng làm việc' theo mục tiêu kênh của bạn",
+        title: "Chọn đúng 1 trong '3 Luồng làm việc' theo mục tiêu kênh của bạn",
         detail:
-          "Không cần học hết 22 trang cùng lúc! Chỉ cần đi theo đúng 4–5 bước mũi tên của luồng bạn chọn.",
+          "Không cần học hết mọi trang cùng lúc! Chỉ cần đi theo đúng 4–5 bước mũi tên của luồng bạn chọn.",
       },
       {
         title: "Mẹo dùng nhanh: Bấm nút '? Hướng dẫn trang này' ở góc trên mọi trang",

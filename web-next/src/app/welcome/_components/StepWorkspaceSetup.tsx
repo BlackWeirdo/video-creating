@@ -97,10 +97,10 @@ export function StepWorkspaceSetup({
               Strict Footage (100% cảnh quay sản phẩm thật)
             </option>
             <option value="hybrid_remix">
-              Hybrid Remix (Việt hóa + chèn cảnh quay thật)
+              Hybrid Remix (Cảnh quay thật phối trộn B-roll AI)
             </option>
             <option value="full_ai">
-              Full AI (Muse Studio, Nhân vật AI, Việt hóa)
+              Full AI (Muse Studio, Nhân vật AI, Đồ họa)
             </option>
           </SelectBox>
         </div>

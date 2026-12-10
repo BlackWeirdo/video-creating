@@ -682,14 +682,6 @@
   {
     "kind": "http",
     "methods": [
-      "POST"
-    ],
-    "path": "/api/v1/trends/{trend_id}/send-to-localize",
-    "module": "videocreator.api.v1.routes_trends_v1"
-  },
-  {
-    "kind": "http",
-    "methods": [
       "GET"
     ],
     "path": "/api/v1/formats",
@@ -942,70 +934,6 @@
     ],
     "path": "/api/v1/key-pool/{key_id}",
     "module": "videocreator.api.v1.routes_models_v1"
-  },
-  {
-    "kind": "http",
-    "methods": [
-      "GET"
-    ],
-    "path": "/api/v1/localize/projects",
-    "module": "videocreator.api.v1.routes_localize_v1"
-  },
-  {
-    "kind": "http",
-    "methods": [
-      "POST"
-    ],
-    "path": "/api/v1/localize/projects",
-    "module": "videocreator.api.v1.routes_localize_v1"
-  },
-  {
-    "kind": "http",
-    "methods": [
-      "POST"
-    ],
-    "path": "/api/v1/localize/upload",
-    "module": "videocreator.api.v1.routes_localize_v1"
-  },
-  {
-    "kind": "http",
-    "methods": [
-      "GET"
-    ],
-    "path": "/api/v1/localize/projects/{project_id}",
-    "module": "videocreator.api.v1.routes_localize_v1"
-  },
-  {
-    "kind": "http",
-    "methods": [
-      "PATCH"
-    ],
-    "path": "/api/v1/localize/projects/{project_id}",
-    "module": "videocreator.api.v1.routes_localize_v1"
-  },
-  {
-    "kind": "http",
-    "methods": [
-      "POST"
-    ],
-    "path": "/api/v1/localize/projects/{project_id}/preview-segment",
-    "module": "videocreator.api.v1.routes_localize_v1"
-  },
-  {
-    "kind": "http",
-    "methods": [
-      "POST"
-    ],
-    "path": "/api/v1/localize/projects/{project_id}/extract",
-    "module": "videocreator.api.v1.routes_localize_v1"
-  },
-  {
-    "kind": "http",
-    "methods": [
-      "POST"
-    ],
-    "path": "/api/v1/localize/projects/{project_id}/render",
-    "module": "videocreator.api.v1.routes_localize_v1"
   },
   {
     "kind": "http",

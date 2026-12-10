@@ -50,17 +50,17 @@ export const POLICY_PLAIN_LABELS: Record<
   strict_footage: {
     short: "Hàng thật (strict_footage)",
     summary:
-      "Chỉ dùng video & ảnh quay thật của shop; tự động khóa Việt hóa video ngoại và Muse Storyboard.",
+      "Chỉ dùng video & ảnh quay thật của shop; tự động khóa B-roll AI giả lập và Muse Storyboard.",
   },
   hybrid_remix: {
     short: "Phối trộn (hybrid_remix)",
     summary:
-      "Cho phép Việt hóa video ngoại (bắt buộc tráo ≥ 1 cảnh Shot thật) và mở khóa Muse Storyboard.",
+      "Cho phép phối hợp cảnh Shot quay thật với B-roll AI và mở khóa Muse Storyboard.",
   },
   full_ai: {
     short: "AI hoàn toàn (full_ai)",
     summary:
-      "Mở khóa toàn bộ công cụ sáng tạo AI, Việt hóa 100% và tự tạo nền đồ họa khi chưa có cảnh quay thật.",
+      "Mở khóa toàn bộ công cụ sáng tạo AI và tự tạo nền đồ họa khi chưa có cảnh quay thật.",
   },
 };
 

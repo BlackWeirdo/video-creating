@@ -8,11 +8,6 @@ const FLAG_LABELS: Record<string, string> = {
   tts_tone_placeholder: "Giọng đọc kiểm thử (chưa dùng Edge TTS / VieNeu thật)",
   audio_sep_midside_fallback: "Tách nhạc Mid/Side cơ bản (chưa cài UVR MDX-Net ONNX)",
   asr_silencedetect_placeholder: "Tách đoạn theo khoảng lặng (chưa cài Faster-Whisper)",
-  translation_pending: "Chưa dịch bằng AI / NLLB (đang giữ nguyên lời gốc để sửa tay)",
-  offline_nllb_translation: "Dịch máy nội bộ NLLB-200 (CC-BY-NC) — nên kiểm tra lại câu chữ",
-  diarization_single_speaker_fallback:
-    "Gộp 1 người nói mặc định (chưa cài model phân biệt người nói ONNX)",
-  ocr_inpaint_delogo_fallback: "Xóa chữ vùng cố định Delogo (chưa cài LaMa ONNX Inpaint)",
   ai_image_canvas_placeholder: "Khung nền đồ họa FFmpeg (chưa kết nối model sinh ảnh AI)",
   cutout_colorkey_fallback: "Tách nền theo màu (chưa cài Rembg U2Net)",
   muse_video_partial: "Muse dừng trước thời lượng yêu cầu — đang dùng clip dài nhất",

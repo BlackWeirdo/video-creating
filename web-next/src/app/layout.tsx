@@ -10,7 +10,7 @@ import { AppShell } from "@/components/AppShell";
 
 export const metadata: Metadata = {
   title: "Video Creator V2 — Studio Video Đa Kênh AI",
-  description: "Nền tảng sản xuất, Việt hóa và phát hành video ngắn đa thương hiệu",
+  description: "Nền tảng sản xuất, điều phối chiến dịch và phát hành video ngắn đa thương hiệu",
 };
 
 export default function RootLayout({

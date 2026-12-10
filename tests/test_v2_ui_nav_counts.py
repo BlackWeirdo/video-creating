@@ -70,11 +70,11 @@ def test_sse_nav_counts_pending_approvals_suggestions_and_failed_routes(tmp_path
                 "INSERT INTO suggestions (workspace_id, text, status) VALUES (1, 'Hook C', 'dismissed')"
             )
 
-            # Recent failed jobs in ws 1 -> /localize and /videos, plus stale (>24h) failed job -> /editor
+            # Recent failed jobs in ws 1 -> /trends and /videos, plus stale (>24h) failed job -> /editor
             conn.execute(
                 """
                 INSERT INTO jobs (workspace_id, kind, status, lane, finished_at)
-                VALUES (1, 'localize_extract', 'failed', 'compute', strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 hours'))
+                VALUES (1, 'scan_trends', 'failed', 'io', strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 hours'))
                 """
             )
             conn.execute(
@@ -93,7 +93,7 @@ def test_sse_nav_counts_pending_approvals_suggestions_and_failed_routes(tmp_path
         snap1 = _parse_sse_snapshot(client.get("/api/v1/events", params={"once": "true"}).text)
         assert snap1["nav_counts"]["approvals_pending"] == 2
         assert snap1["nav_counts"]["suggestions_new"] == 2
-        assert snap1["nav_counts"]["failed_routes"] == ["/localize", "/videos"]
+        assert snap1["nav_counts"]["failed_routes"] == ["/trends", "/videos"]
 
         # Workspace 2 isolation check
         snap_ws2 = _parse_sse_snapshot(

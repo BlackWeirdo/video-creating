@@ -1,4 +1,4 @@
-"""Shared public assembly helpers across render, editor, batch, localize, and specialized studios."""
+"""Shared public assembly helpers across render, editor, and Muse TTS pipelines."""
 from __future__ import annotations
 
 import json

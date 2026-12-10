@@ -17,7 +17,7 @@ export const GLOSSARY_ITEMS: GlossaryItem[] = [
   {
     term: "Chính sách nội dung (content_policy)",
     plainMeaning:
-      "Hàng rào bảo vệ kênh gồm 3 mức: 'Hàng thật (strict_footage)' chỉ cho dùng video tự quay; 'Phối trộn (hybrid_remix)' cho phép Việt hóa/AI nhưng phải chèn ít nhất 1 cảnh thật; 'AI hoàn toàn (full_ai)' mở khóa mọi công cụ AI & Việt hóa 100%.",
+      "Hàng rào bảo vệ kênh gồm 3 mức: 'Hàng thật (strict_footage)' chỉ cho dùng video tự quay; 'Phối trộn (hybrid_remix)' cho phép phối hợp cảnh quay thật với B-roll AI; 'AI hoàn toàn (full_ai)' mở khóa trọn bộ công cụ sáng tạo AI.",
     whereUsed: "Cài đặt lúc tạo Workspace hoặc Bước 2 Thiết lập (/welcome)",
   },
   {
@@ -31,12 +31,6 @@ export const GLOSSARY_ITEMS: GlossaryItem[] = [
     plainMeaning:
       "Câu nói hoặc hình ảnh xuất hiện ngay 3 giây đầu tiên quyết định người xem dừng lại coi tiếp hay lướt bỏ qua.",
     whereUsed: "Xu hướng (/trends), Kịch bản (/videos)",
-  },
-  {
-    term: "Ngân sách âm tiết (Syllable budget)",
-    plainMeaning:
-      "Số tiếng tối đa câu dịch tiếng Việt được phép có để người lồng tiếng đọc vừa khít thời gian câu nói gốc mà không bị tua nhanh méo tiếng.",
-    whereUsed: "Studio Việt hóa & Remix (/localize)",
   },
   {
     term: "Dựng phim / Kết xuất (Render)",
@@ -114,46 +108,6 @@ export const FALLBACK_BADGE_GUIDES: FallbackBadgeGuide[] = [
     upgradeLabel: "Tải Faster-Whisper",
   },
   {
-    flag: "translation_pending",
-    badgeText: "Chờ dịch thuật (Giữ nguyên câu gốc)",
-    whyItAppears:
-      "Chưa có khóa AI đám mây (Claude/Gemini) và cũng chưa tải bộ dịch đa ngữ offline nên cột lời Việt chưa tự dịch được.",
-    howToUpgradeRealAi:
-      "Thêm khóa GEMINI_API_KEY / ANTHROPIC_API_KEY, hoặc tải mô hình dịch offline 'nllb_200_distilled_600m_ct2' (601 MB).",
-    upgradeHref: "/settings?tab=keys",
-    upgradeLabel: "Cài khóa AI dịch thuật",
-  },
-  {
-    flag: "offline_nllb_translation",
-    badgeText: "Dịch máy cục bộ (NLLB Offline)",
-    whyItAppears:
-      "Bản dịch được thực hiện miễn phí trên CPU bằng mô hình NLLB (không gọi Claude/Gemini). Câu chữ đúng nghĩa nhưng đôi khi chưa mượt bằng biên tập viên.",
-    howToUpgradeRealAi:
-      "Đọc chuốt nhẹ câu chữ ở bảng song ngữ hoặc thêm khóa Claude / Gemini nếu muốn văn phong bắt tai tự nhiên hơn.",
-    upgradeHref: "/settings?tab=keys",
-    upgradeLabel: "Mở Kho Khóa API",
-  },
-  {
-    flag: "diarization_single_speaker_fallback",
-    badgeText: "Gộp chung 1 người nói",
-    whyItAppears:
-      "Chưa tải mô hình phân biệt giọng nhiều người nói nên mọi câu thoại trong video ngoại đang gán chung cho Người nói 1.",
-    howToUpgradeRealAi:
-      "Tải nhẹ mô hình 'speaker_embedding_onnx' (27 MB) tại Cài đặt → Mô hình AI CPU, hoặc tự chọn lại vai nói từng dòng trong bảng Việt hóa.",
-    upgradeHref: "/settings?tab=models",
-    upgradeLabel: "Tải model phân vai (27 MB)",
-  },
-  {
-    flag: "ocr_inpaint_delogo_fallback",
-    badgeText: "Làm mờ vùng phụ đề cũ (Delogo cơ bản)",
-    whyItAppears:
-      "Đang dùng bộ làm mờ khung cố định thay vì AI tô xóa chữ thông minh.",
-    howToUpgradeRealAi:
-      "Tải mô hình 'paddle_lama_inpaint' (199 MB) tại Cài đặt → Mô hình AI CPU để tự phát hiện vị trí chữ ngoại và xóa mịn hơn.",
-    upgradeHref: "/settings?tab=models",
-    upgradeLabel: "Tải model xóa phụ đề cũ",
-  },
-  {
     flag: "ai_image_canvas_placeholder",
     badgeText: "Nền đồ họa chuyển sắc tự động (Canvas)",
     whyItAppears:
@@ -191,28 +145,28 @@ export const CPU_MODEL_GUIDES: CpuModelGuide[] = [
     name: "Faster-Whisper Small (Nhận diện giọng nói đa ngữ)",
     sizeMb: 465,
     usedFor: "Chép lời tự động video tiếng Trung, Anh, Nhật, Hàn, Việt ra từng câu kèm mốc giây chính xác.",
-    neededWhen: "Rất nên tải đầu tiên nếu bạn dùng Studio Việt hóa & Remix (/localize).",
+    neededWhen: "Rất nên tải đầu tiên để bóc tách lời thoại video xu hướng tham chiếu (/trends).",
   },
   {
     id: "faster_whisper_medium",
     name: "Faster-Whisper Medium (Chép lời độ chính xác cao)",
     sizeMb: 1460,
     usedFor: "Nhận diện chuẩn hơn các video nói nhanh, nhiều thuật ngữ hoặc lẫn tiếng ồn ngoài trời.",
-    neededWhen: "Tải khi máy có RAM ≥ 16 GB và thường xuyên Việt hóa clip nói lướt nhanh.",
+    neededWhen: "Tải khi máy có RAM ≥ 16 GB và cần chép lời clip xu hướng nói lướt nhanh.",
   },
   {
     id: "uvr_mdx_kim_vocal2",
     name: "UVR MDX Kim Vocal 2 (Tách giọng & Giữ nhạc nền)",
     sizeMb: 64,
-    usedFor: "Tách riêng tiếng người nói gốc bỏ đi nhưng vẫn giữ lại tiếng nhạc nền và tiếng động hiệu ứng của video.",
-    neededWhen: "Nhẹ chỉ 64 MB — bắt buộc nên tải khi làm Việt hóa & Remix.",
+    usedFor: "Tách riêng tiếng người nói khỏi tiếng nhạc nền và tiếng động hiệu ứng của video.",
+    neededWhen: "Nhẹ chỉ 64 MB — hỗ trợ tách sạch lời nói trước khi chép lời bằng Whisper.",
   },
   {
     id: "speaker_embedding_onnx",
     name: "Speaker Embedding ONNX (Phân biệt người nói)",
     sizeMb: 27,
-    usedFor: "Nhận biết video có mấy người đang đối thoại để tự chia Giọng A, Giọng B không bị lẫn.",
-    neededWhen: "Nên tải kèm với Faster-Whisper khi Việt hóa clip phỏng vấn / tiểu phẩm nhiều vai.",
+    usedFor: "Nhận biết video có mấy người đang đối thoại trong luồng âm thanh.",
+    neededWhen: "Model đã ngừng dùng — có thể xóa trong Cài đặt → Mô hình AI CPU để giải phóng ổ đĩa.",
   },
   {
     id: "vieneu_tts_vi",
@@ -225,8 +179,8 @@ export const CPU_MODEL_GUIDES: CpuModelGuide[] = [
     id: "paddle_lama_inpaint",
     name: "Paddle OCR + LaMa Inpaint (Dò & Xóa chữ phụ đề cũ)",
     sizeMb: 199,
-    usedFor: "Tự tìm vùng có chữ Trung/Anh cứng trên video gốc và tô xóa nền trước khi đè phụ đề tiếng Việt mới.",
-    neededWhen: "Tải khi Việt hóa video Douyin có sẵn dòng chữ cứng giữa màn hình.",
+    usedFor: "Tự tìm vùng có chữ cứng trên video và tô xóa nền.",
+    neededWhen: "Model đã ngừng dùng — có thể xóa trong Cài đặt → Mô hình AI CPU để giải phóng ổ đĩa.",
   },
   {
     id: "nllb_200_distilled_600m_ct2",
@@ -307,9 +261,9 @@ export const TROUBLESHOOTING_ITEMS: TroubleshootingItem[] = [
       "Nhìn xuống thanh Tiến trình nền sát đáy màn hình: nếu nút đang hiện chữ 'Tiếp tục' (màu vàng), hãy bấm vào đó để mở khóa cho hàng đợi chạy tiếp.",
   },
   {
-    symptom: "Vào Studio Việt hóa hoặc Muse Storyboard thấy khóa không cho bấm tạo dự án",
+    symptom: "Vào Muse Storyboard thấy khóa không cho bấm tạo dự án",
     cause:
-      "Workspace hiện tại đang đặt chính sách 'Hàng thật (strict_footage)' nên tự động khóa các công cụ dùng video ngoại hoặc ảnh AI giả lập.",
+      "Workspace hiện tại đang đặt chính sách 'Hàng thật (strict_footage)' nên tự động khóa các công cụ dùng ảnh/video AI giả lập.",
     solution:
       "Bấm vào tên Workspace góc trên bên trái → Tạo Workspace mới chọn chính sách 'Phối trộn (hybrid_remix)' hoặc 'AI hoàn toàn (full_ai)' cho kênh nội dung đó.",
   },
@@ -321,15 +275,6 @@ export const TROUBLESHOOTING_ITEMS: TroubleshootingItem[] = [
       "Mở phiên thiết kế trong /studio (bấm F5 nếu cần), xem danh sách cảnh rồi bấm nút 'Xác nhận & Xuất Video'.",
     actionHref: "/studio",
     actionLabel: "Mở Studio Remotion",
-  },
-  {
-    symptom: "Dán link Douyin Trung Quốc vào Việt hóa báo không tải được tệp nguồn",
-    cause:
-      "Một số link Douyin yêu cầu xác thực trình duyệt hoặc link rút gọn chứa chữ quảng cáo thừa ở đầu/cuối.",
-    solution:
-      "Chỉ giữ lại đúng đường dẫn https://... hoặc tải tệp MP4 về máy trước rồi chọn tải tệp trực tiếp từ máy tính trong trang Việt hóa (/localize) là chắc chắn 100% thành công.",
-    actionHref: "/localize",
-    actionLabel: "Mở Việt hóa & Remix",
   },
 ];
 

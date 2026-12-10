@@ -32,7 +32,7 @@ export function StepSystemCheck({
     {
       name: "Trình tải nguồn tham khảo yt-dlp",
       ok: status.runtime.ytdlp_ready,
-      note: "Hỗ trợ xu hướng & nguồn Việt hóa",
+      note: "Hỗ trợ tải video tham chiếu phân tích xu hướng",
     },
   ];
 

@@ -4,7 +4,6 @@ import {
   Film,
   Flame,
   FolderKanban,
-  Languages,
   LayoutDashboard,
   LifeBuoy,
   LucideIcon,
@@ -197,14 +196,6 @@ export const NAV_CLUSTERS: NavClusterConfig[] = [
         clusterLabel: "Nâng cao",
         keywords: "muse studio video ai da luong storyboard bien the",
         badgeType: "muse",
-      },
-      {
-        href: "/localize",
-        label: "Việt hóa & Remix",
-        icon: Languages,
-        clusterId: "adapt",
-        clusterLabel: "Nâng cao",
-        keywords: "viet hoa remix reup douyin dich long tieng vieneu",
       },
       {
         href: "/studio",

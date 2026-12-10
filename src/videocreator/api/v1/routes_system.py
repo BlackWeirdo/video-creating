@@ -39,8 +39,6 @@ JOB_KIND_TO_ROUTE: dict[str, str] = {
     "render": "/videos",
     "revoice_video": "/videos",
     "videogen": "/videos",
-    "localize_extract": "/localize",
-    "localize_render": "/localize",
     "editor_render": "/editor",
     "restyle_video": "/video-style",
     "download_model": "/settings",

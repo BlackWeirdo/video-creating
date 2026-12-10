@@ -285,28 +285,6 @@ export default function TrendsPage() {
     }
   };
 
-  const sendTrendToLocalize = async (trendId: number) => {
-    setErr("");
-    try {
-      const res = await apiFetch<{ project: { id: number } }>(
-        `/api/v1/trends/${trendId}/send-to-localize`,
-        {
-          method: "POST",
-          body: JSON.stringify({ workspace_id: activeWorkspaceId }),
-        }
-      );
-      const m = `Đã chuyển video #${trendId} sang Studio Việt hóa (#${res.project.id}).`;
-      setMsg(m);
-      toast.success(m);
-    } catch (e2) {
-      setErr(
-        e2 instanceof Error
-          ? e2.message
-          : "Chính sách Workspace hiện tại không cho phép Việt hóa video này"
-      );
-    }
-  };
-
   return (
     <div className="max-w-6xl mx-auto space-y-5">
       <PageHeader
@@ -506,7 +484,6 @@ export default function TrendsPage() {
             onAnalyse={analyseItem}
             onRetryFailed={retryFailedAnalyses}
             retryingFailed={retryingFailed}
-            onSendToLocalize={sendTrendToLocalize}
             onMuseRemix={(t) => {
               setRemixTarget(t);
               setRemixPrompt(t.title || "");

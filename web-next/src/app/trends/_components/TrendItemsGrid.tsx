@@ -9,7 +9,6 @@ import {
   Clock,
   ExternalLink,
   Flame,
-  Languages,
   Loader2,
   Music,
   Play,
@@ -260,14 +259,12 @@ export function TrendItemsGrid({
   onAnalyse,
   onRetryFailed,
   retryingFailed = false,
-  onSendToLocalize,
   onMuseRemix,
 }: {
   trends: TrendItem[];
   onAnalyse: (id: number) => Promise<void>;
   onRetryFailed?: () => Promise<void>;
   retryingFailed?: boolean;
-  onSendToLocalize: (id: number) => Promise<void>;
   onMuseRemix?: (trend: TrendItem) => void;
 }) {
   const failedCount = trends.filter(
@@ -401,14 +398,6 @@ export function TrendItemsGrid({
                         )}
                       </Button>
                     )}
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => void onSendToLocalize(t.id)}
-                    >
-                      <Languages className="w-3.5 h-3.5" /> Việt hóa
-                    </Button>
                     {onMuseRemix && (
                       <Button
                         type="button"

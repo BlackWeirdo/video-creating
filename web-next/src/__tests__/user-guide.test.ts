@@ -76,40 +76,39 @@ describe("in-app Vietnamese user guide completeness", () => {
     assert.equal(resolvePageGuide("/videos/999?tab=preview").route, "/videos/[id]");
     assert.equal(resolvePageGuide("/campaigns/12").route, "/campaigns/[id]");
     assert.equal(resolvePageGuide("/settings?tab=keys").route, "/settings");
-    assert.equal(resolvePageGuide("/localize/").route, "/localize");
+    assert.equal(resolvePageGuide("/trends/").route, "/trends");
     assert.equal(resolvePageGuide("/unknown-future-path").route, "/");
   });
 
-  it("documents all 4 Studios in explicit order 1..4", () => {
-    assert.equal(STUDIO_PAGE_GUIDES.length, 4);
+  it("documents all 3 Studios in explicit order 1..3", () => {
+    assert.equal(STUDIO_PAGE_GUIDES.length, 3);
     const routes = STUDIO_PAGE_GUIDES.map((s) => s.route);
     assert.deepEqual(routes, [
       "/muse",
-      "/localize",
       "/studio",
       "/editor",
     ]);
   });
 
-  it("enforces content_policy visibility and explanations on the 4 goal-based workflows", () => {
-    assert.equal(WORKFLOW_GUIDES.length, 4);
-    const locWf = WORKFLOW_GUIDES.find((w) => w.id === "localize_hybrid_remix");
-    assert.ok(locWf);
+  it("enforces content_policy visibility and explanations on the 3 goal-based workflows", () => {
+    assert.equal(WORKFLOW_GUIDES.length, 3);
+    const aiWf = WORKFLOW_GUIDES.find((w) => w.id === "faceless_ai_channels");
+    assert.ok(aiWf);
 
-    const strictCheck = isWorkflowAllowedForPolicy(locWf, "strict_footage");
+    const strictCheck = isWorkflowAllowedForPolicy(aiWf, "strict_footage");
     assert.equal(strictCheck.allowed, false);
     assert.ok(strictCheck.reason && strictCheck.reason.includes("strict_footage"));
 
-    assert.equal(isWorkflowAllowedForPolicy(locWf, "hybrid_remix").allowed, true);
-    assert.equal(isWorkflowAllowedForPolicy(locWf, "full_ai").allowed, true);
+    assert.equal(isWorkflowAllowedForPolicy(aiWf, "hybrid_remix").allowed, true);
+    assert.equal(isWorkflowAllowedForPolicy(aiWf, "full_ai").allowed, true);
   });
 
-  it("includes all 10 SimulationBadge fallbacks, 8 CPU models, glossary, troubleshooting, and 16 Telegram commands", () => {
-    assert.equal(ALL_PAGE_GUIDES.length, 20);
-    assert.equal(FALLBACK_BADGE_GUIDES.length, 10);
+  it("includes all 6 SimulationBadge fallbacks, 8 CPU models, glossary, troubleshooting, and 16 Telegram commands", () => {
+    assert.equal(ALL_PAGE_GUIDES.length, 19);
+    assert.equal(FALLBACK_BADGE_GUIDES.length, 6);
     assert.equal(CPU_MODEL_GUIDES.length, 8);
-    assert.ok(GLOSSARY_ITEMS.length >= 12);
-    assert.ok(TROUBLESHOOTING_ITEMS.length >= 10);
+    assert.ok(GLOSSARY_ITEMS.length >= 11);
+    assert.ok(TROUBLESHOOTING_ITEMS.length >= 9);
     assert.equal(ADVANCED_TOPIC_GUIDES.length, 3);
     assert.equal(TELEGRAM_COMMANDS.length, 16);
     assert.equal(TELEGRAM_COMMANDS.filter((c) => c.role === "viewer").length, 5);
@@ -117,9 +116,9 @@ describe("in-app Vietnamese user guide completeness", () => {
   });
 
   it("supports accent-insensitive Vietnamese search across workflows, pages, badges, and errors", () => {
-    const res1 = searchGuideContent("viet hoa douyin");
+    const res1 = searchGuideContent("muse storyboard");
     assert.ok(res1.totalMatches >= 2);
-    assert.ok(res1.pages.some((p) => p.route === "/localize"));
+    assert.ok(res1.pages.some((p) => p.route === "/muse"));
 
     const res2 = searchGuideContent("tach canh shot");
     assert.ok(res2.pages.some((p) => p.route === "/footage"));

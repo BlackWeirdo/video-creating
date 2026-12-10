@@ -20,7 +20,6 @@ from videocreator.pipeline.broll_suggest import BROLL_SUGGEST_JOB_KIND, run_brol
 from videocreator.pipeline.describe import run_describe_footage
 from videocreator.pipeline.editor import run_editor_render_job
 from videocreator.pipeline.footage_analyse import run_analyse_footage
-from videocreator.pipeline.localize import run_localize_extract_job, run_localize_render_job
 from videocreator.pipeline.plan_request import run_plan_footage
 from videocreator.pipeline.render import render_video
 from videocreator.pipeline.replan import replan_video
@@ -110,14 +109,6 @@ def register_job_handlers(job_registry: JobRegistry, paths: AppPaths) -> None:
     job_registry.register(
         "download_model",
         lambda ref_id: run_download_model_job(paths, int(ref_id or 0)),
-    )
-    job_registry.register(
-        "localize_extract",
-        lambda ref_id: run_localize_extract_job(paths, int(ref_id or 0)),
-    )
-    job_registry.register(
-        "localize_render",
-        lambda ref_id: run_localize_render_job(paths, int(ref_id or 0)),
     )
     job_registry.register(
         "editor_render",

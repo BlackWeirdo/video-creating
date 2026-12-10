@@ -117,69 +117,8 @@ export const WORKFLOW_GUIDES: WorkflowGuide[] = [
     ],
   },
   {
-    id: "localize_hybrid_remix",
-    title: "Luồng 3: Việt hóa video nước ngoài & Tráo cảnh sản phẩm thật (Hybrid Remix)",
-    subtitle:
-      "Lấy video giới thiệu hay từ Douyin / Bilibili / TikTok ngoại, tự động tách nhạc nền, dịch sang tiếng Việt vừa khít thời lượng và chèn cảnh hàng thật của bạn vào.",
-    bestFor: "Shop nhập hàng, affiliate, kênh review muốn tận dụng ý tưởng ngoại",
-    estimatedTime: "8–15 phút",
-    allowedPolicies: ["hybrid_remix", "full_ai"],
-    blockedReasonByPolicy: {
-      strict_footage:
-        "Workspace hiện tại đang đặt chế độ 'Hàng thật (strict_footage)' nên hệ thống khóa Việt hóa video ngoại để đảm bảo 100% cảnh quay tự sản xuất (chỉ mở chế độ Xuất khẩu quốc tế từ video của bạn). Muốn Việt hóa kèm tráo cảnh thật, hãy tạo hoặc đổi Workspace sang 'Phối trộn (hybrid_remix)'.",
-    },
-    steps: [
-      {
-        stepNum: 1,
-        title: "Tải mô hình AI tách nhạc & chép lời trên máy",
-        route: "/settings?tab=models",
-        routeLabel: "Cài đặt → Mô hình AI CPU",
-        summary:
-          "Tải mô hình faster_whisper_small (nhận diện lời nói) và uvr_mdx_kim_vocal2 (giữ nhạc nền, tách giọng gốc) để bản lồng tiếng trong trẻo nhất.",
-        keyAction: "Tải về mô hình",
-        tip: "Chỉ cần tải 1 lần duy nhất về ổ cứng, các lần sau chạy hoàn toàn không tốn phí API.",
-      },
-      {
-        stepNum: 2,
-        title: "Chuẩn bị ít nhất 1 cảnh sản phẩm thật (nếu dùng Phối trộn)",
-        route: "/footage",
-        routeLabel: "Kho Footage & Shot",
-        summary:
-          "Ở chế độ 'Phối trộn (hybrid_remix)', hệ thống yêu cầu chèn ít nhất 1 cảnh Shot quay thật của bạn để tăng độ tin cậy và tránh trùng lặp bản quyền.",
-        keyAction: "Tải Video Gốc Lên",
-      },
-      {
-        stepNum: 3,
-        title: "Tạo dự án Việt hóa & bấm Tách lời & Dịch",
-        route: "/localize",
-        routeLabel: "Việt hóa & Remix",
-        summary:
-          "Dán link Douyin/TikTok/YouTube hoặc chọn tệp MP4 trong máy, chọn chế độ 'Phối trộn (hybrid_remix)' (hoặc 'Việt hóa 100%' nếu kênh AI hoàn toàn).",
-        keyAction: "Tạo Dự Án → Tách lời & Dịch",
-      },
-      {
-        stepNum: 4,
-        title: "Chỉnh câu dịch song ngữ, chọn giọng & tráo Shot",
-        route: "/localize",
-        routeLabel: "Bảng câu thoại Việt hóa",
-        summary:
-          "Kiểm tra từng dòng dịch sao cho số âm tiết vừa khít thời gian câu gốc, gán giọng đọc cho từng người nói và chọn cảnh Shot thật muốn chèn đè.",
-        keyAction: "Xuất video",
-      },
-      {
-        stepNum: 5,
-        title: "Duyệt bản Việt hóa hoàn chỉnh",
-        route: "/approval",
-        routeLabel: "Duyệt & Lịch đăng",
-        summary:
-          "Xem lại video đã lồng tiếng Việt khớp nhịp + phụ đề mới tại trang Duyệt trước khi đăng lên kênh.",
-        keyAction: "Duyệt đăng / Gói 5 MXH (.zip)",
-      },
-    ],
-  },
-  {
     id: "faceless_ai_channels",
-    title: "Luồng 4: Xây kênh nội dung AI không lộ mặt (Muse Studio & Storyboard)",
+    title: "Luồng 3: Xây kênh nội dung AI không lộ mặt (Muse Studio & Storyboard)",
     subtitle:
       "Biến ý tưởng câu chuyện hoặc kịch bản nhiều phân cảnh thành chuỗi video định kỳ bằng Muse Studio và nhân vật AI mà không cần tự quay.",
     bestFor: "Kênh hoạt hình / điện ảnh AI, kể chuyện minh họa, nội dung sáng tạo",

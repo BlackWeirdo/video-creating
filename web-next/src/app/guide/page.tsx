@@ -134,7 +134,7 @@ export default function UserGuidePage() {
             </span>
           </span>
           <div className="flex flex-wrap gap-1.5">
-            {["khóa API", "tách Shot", "Việt hóa", "nhãn vàng", "Telegram"].map((kw) => (
+            {["khóa API", "tách Shot", "Muse Studio", "nhãn vàng", "Telegram"].map((kw) => (
               <button
                 key={kw}
                 type="button"
@@ -171,7 +171,7 @@ export default function UserGuidePage() {
                 Không tìm thấy mục nào khớp với từ khóa &ldquo;{query}&rdquo;
               </div>
               <p className="text-[13px] text-[var(--text-muted)]">
-                Hãy thử gõ ngắn gọn hơn như &ldquo;footage&rdquo;, &ldquo;api&rdquo;, &ldquo;duyệt&rdquo;, &ldquo;việt hóa&rdquo; hoặc &ldquo;mô hình&rdquo;.
+                Hãy thử gõ ngắn gọn hơn như &ldquo;footage&rdquo;, &ldquo;api&rdquo;, &ldquo;duyệt&rdquo;, &ldquo;chiến dịch&rdquo; hoặc &ldquo;mô hình&rdquo;.
               </p>
             </Card>
           )}
@@ -223,10 +223,10 @@ export default function UserGuidePage() {
               <Compass className="w-3.5 h-3.5" /> 1. Lộ trình bắt đầu
             </TabTrigger>
             <TabTrigger value="workflows">
-              <Workflow className="w-3.5 h-3.5" /> 2. 5 Luồng làm việc
+              <Workflow className="w-3.5 h-3.5" /> 2. 3 Luồng làm việc
             </TabTrigger>
             <TabTrigger value="studios">
-              <Clapperboard className="w-3.5 h-3.5" /> 3. Cách dùng 9 Studio
+              <Clapperboard className="w-3.5 h-3.5" /> 3. Cách dùng 3 Studio
             </TabTrigger>
             <TabTrigger value="pages">
               <BookOpen className="w-3.5 h-3.5" /> 4. Tra cứu từng trang
@@ -248,7 +248,7 @@ export default function UserGuidePage() {
                 Hiểu rõ 3 Loại Chính sách Kênh (Workspace) để không bị khóa nhầm tính năng
               </SectionHeading>
               <p className="text-[13px] text-[var(--text-secondary)]">
-                Mỗi thương hiệu (Workspace) được gắn 1 trong 3 hàng rào bảo vệ nội dung. Nếu bạn muốn vừa bán hàng thật vừa xây một kênh kể truyện AI hoặc Việt hóa, hãy bấm góc trên bên trái tạo <strong>2 Workspace riêng biệt</strong>!
+                Mỗi thương hiệu (Workspace) được gắn 1 trong 3 hàng rào bảo vệ nội dung. Nếu bạn muốn vừa bán hàng thật vừa xây một kênh AI sáng tạo độc lập, hãy bấm góc trên bên trái tạo <strong>2 Workspace riêng biệt</strong>!
               </p>
               <div className="grid md:grid-cols-3 gap-3">
                 {(["strict_footage", "hybrid_remix", "full_ai"] as ContentPolicy[]).map(

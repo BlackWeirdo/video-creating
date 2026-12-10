@@ -41,7 +41,7 @@ export const SOURCE_AND_PRODUCE_GUIDES: PageGuide[] = [
       "Không sinh tệp mới; đây là bàn làm việc dẫn lối sang 5 cụm chức năng chính.",
     doAfter: [
       { label: "Sản phẩm & Dữ kiện", href: "/products" },
-      { label: "Việt hóa & Remix", href: "/localize" },
+      { label: "Chiến dịch & Kanban", href: "/campaigns" },
       { label: "Kịch bản & Sản xuất", href: "/videos" },
     ],
     commonErrors: [
@@ -116,7 +116,7 @@ export const SOURCE_AND_PRODUCE_GUIDES: PageGuide[] = [
       {
         title: "Bước 2 — Đặt tên Workspace & chọn Chính sách nội dung",
         detail:
-          "Chọn 'Hàng thật (strict_footage)' nếu bán sản phẩm tự quay; 'Phối trộn (hybrid_remix)' nếu Việt hóa video ngoại có chèn cảnh thật; hoặc 'AI hoàn toàn (full_ai)' nếu xây kênh 100% AI.",
+          "Chọn 'Hàng thật (strict_footage)' nếu bán sản phẩm tự quay; 'Phối trộn (hybrid_remix)' nếu phối cảnh quay thật với B-roll AI; hoặc 'AI hoàn toàn (full_ai)' nếu xây kênh 100% AI.",
         buttonLabel: "Tiếp tục: Khóa AI →",
       },
       {
@@ -193,7 +193,7 @@ export const SOURCE_AND_PRODUCE_GUIDES: PageGuide[] = [
       "Cập nhật tệp cấu hình hệ thống, kho khóa mã hóa DPAPI, thư mục models cục bộ và tệp sao lưu .vcx tải về máy.",
     doAfter: [
       { label: "Xu hướng & Công thức", href: "/trends" },
-      { label: "Việt hóa & Remix", href: "/localize" },
+      { label: "Muse Studio (Đa luồng)", href: "/muse" },
     ],
     commonErrors: [
       {
@@ -493,10 +493,10 @@ export const SOURCE_AND_PRODUCE_GUIDES: PageGuide[] = [
       },
     ],
     outputWhere:
-      "Sinh ra các cảnh cắt ngắn (Shot) trong Kho Shot của kênh, sẵn sàng cho Kịch bản (/videos) và tráo cảnh Việt hóa (/localize).",
+      "Sinh ra các cảnh cắt ngắn (Shot) trong Kho Shot của kênh, sẵn sàng cho Kịch bản (/videos) và Chiến dịch (/campaigns).",
     doAfter: [
       { label: "Kịch bản & Sản xuất", href: "/videos" },
-      { label: "Việt hóa & Remix (tráo cảnh thật)", href: "/localize" },
+      { label: "Chiến dịch & Kanban", href: "/campaigns" },
     ],
     commonErrors: [
       {

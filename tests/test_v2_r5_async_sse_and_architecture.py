@@ -81,26 +81,6 @@ def test_zero_cross_module_private_imports_in_src() -> None:
     assert violations == [], "Architecture import violations found:\n" + "\n".join(violations)
 
 
-def test_localize_split_into_modular_package() -> None:
-    """`pipeline/localize/` must be a clean multi-module package with no monolithic file."""
-    loc_pkg = REPO_ROOT / "src" / "videocreator" / "pipeline" / "localize"
-    assert not (REPO_ROOT / "src" / "videocreator" / "pipeline" / "localize.py").exists()
-
-    for expected in (
-        "__init__.py",
-        "project.py",
-        "extract.py",
-        "translate.py",
-        "voice.py",
-        "segments.py",
-        "render.py",
-    ):
-        mod_file = loc_pkg / expected
-        assert mod_file.is_file(), f"Missing localize submodule: {expected}"
-        line_count = len(mod_file.read_text(encoding="utf-8").splitlines())
-        assert line_count < 600, f"{expected} too large ({line_count} lines)"
-
-
 def test_web_next_uses_async_sync_false_sse_banner_and_real_eslint() -> None:
     """All Next.js UI pages must avoid `sync: true` and `web-next` must configure real ESLint."""
     web_src = REPO_ROOT / "web-next" / "src"

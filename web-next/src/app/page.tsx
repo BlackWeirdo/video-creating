@@ -11,7 +11,6 @@ import {
   Film,
   Flame,
   FolderKanban,
-  Languages,
   LayoutDashboard,
   Scissors,
   Sparkles,
@@ -62,7 +61,7 @@ const JOB_STATUS_TONE: Record<string, { label: string; tone: PillTone }> = {
 const CLUSTER_ICONS = {
   source: Flame,
   produce: Clapperboard,
-  adapt: Languages,
+  adapt: Sparkles,
   edit: Scissors,
   publish: CheckCircle2,
 } as const;
@@ -114,18 +113,11 @@ export default function DashboardPage() {
         }
         description="Theo dõi tài nguyên sản phẩm, tiến độ sản xuất video, hàng chờ duyệt và truy cập nhanh vào 5 cụm chức năng chuyên biệt."
         actions={
-          <>
-            <Button asChild variant="secondary">
-              <Link href="/localize">
-                <Languages className="w-4 h-4" /> Việt hóa &amp; Remix
-              </Link>
-            </Button>
-            <Button asChild>
-              <Link href="/videos">
-                <Clapperboard className="w-4 h-4" /> Tạo Video Mới
-              </Link>
-            </Button>
-          </>
+          <Button asChild>
+            <Link href="/videos">
+              <Clapperboard className="w-4 h-4" /> Tạo Video Mới
+            </Link>
+          </Button>
         }
       />
 
@@ -271,10 +263,10 @@ export default function DashboardPage() {
           <EmptyState
             icon={<Clapperboard className="w-5 h-5" />}
             title="Chưa có tác vụ nào chạy gần đây"
-            description="Hãy quét xu hướng mới, tải cảnh quay sản phẩm hoặc mở Studio Việt hóa để bắt đầu dây chuyền sản xuất."
+            description="Hãy quét xu hướng mới, tải cảnh quay sản phẩm hoặc mở Chiến dịch & Kanban để bắt đầu dây chuyền sản xuất."
             action={
               <Button asChild size="sm">
-                <Link href="/localize">Mở Việt hóa &amp; Remix →</Link>
+                <Link href="/trends">Quét Xu hướng →</Link>
               </Button>
             }
           />

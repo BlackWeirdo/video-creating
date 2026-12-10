@@ -145,7 +145,7 @@ def test_guide_progress_adapts_to_hybrid_remix_and_full_ai_workspaces(
             },
         )
 
-        # Hybrid Remix workspace has 6 steps and points first_video CTA to /localize
+        # Hybrid Remix workspace has 6 steps and points first_video CTA to /videos
         rh = client.get(f"/api/v1/guide/progress?workspace_id={ws_hybrid}")
         assert rh.status_code == 200
         bh = rh.json()
@@ -159,7 +159,7 @@ def test_guide_progress_adapts_to_hybrid_remix_and_full_ai_workspaces(
             "approval",
         ]
         first_vid_step = next(s for s in bh["steps"] if s["id"] == "first_video")
-        assert first_vid_step["href"] == "/localize"
+        assert first_vid_step["href"] == "/videos"
 
         # Full AI workspace has 5 steps (replaces products + footage with ai_assets)
         ra0 = client.get(f"/api/v1/guide/progress?workspace_id={ws_ai}")

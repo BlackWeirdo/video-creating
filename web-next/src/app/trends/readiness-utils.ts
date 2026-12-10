@@ -13,8 +13,6 @@ export const SOURCE_KIND_LABELS: Record<string, string> = {
 };
 
 export const JOB_KIND_LABELS: Record<string, string> = {
-  localize_extract: "Tách lời & Dịch",
-  localize_render: "Xuất Việt hóa",
   scan_trends: "Quét xu hướng",
   trend_scan: "Quét xu hướng",
   auto_scan_trends: "Tự động săn xu hướng",

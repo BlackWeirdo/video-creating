@@ -135,7 +135,7 @@ def test_dual_lane_job_worker_parallel_io_and_serialized_compute(tmp_path: Path)
 
     assert classify_job_lane("studio") == "compute"
     assert classify_job_lane("render") == "compute"
-    assert classify_job_lane("localize_render") == "compute"
+    assert classify_job_lane("editor_render") == "compute"
     assert classify_job_lane("trends_scan") == "io"
     assert classify_job_lane("publish") == "io"
 

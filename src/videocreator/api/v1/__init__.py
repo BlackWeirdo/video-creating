@@ -12,7 +12,6 @@ from videocreator.api.v1.routes_conversions_v1 import router as conversions_v1_r
 from videocreator.api.v1.routes_cross_promo_v1 import router as cross_promo_v1_router
 from videocreator.api.v1.routes_editor_v1 import router as editor_v1_router
 from videocreator.api.v1.routes_jobs import router as jobs_router
-from videocreator.api.v1.routes_localize_v1 import router as localize_v1_router
 from videocreator.api.v1.routes_manual_v1 import router as manual_v1_router
 from videocreator.api.v1.routes_models_v1 import router as models_v1_router
 from videocreator.api.v1.routes_muse_admin_v1 import router as muse_admin_v1_router
@@ -44,7 +43,6 @@ v1_router.include_router(trends_v1_router)
 v1_router.include_router(publishing_router)
 v1_router.include_router(settings_v1_router)
 v1_router.include_router(models_v1_router)
-v1_router.include_router(localize_v1_router)
 v1_router.include_router(characters_v1_router)
 v1_router.include_router(editor_v1_router)
 v1_router.include_router(onboarding_v1_router)
