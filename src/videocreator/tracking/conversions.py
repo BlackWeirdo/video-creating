@@ -7,11 +7,12 @@ import re
 from datetime import date
 from typing import Any
 
+from videocreator.csv_mapping import MAX_CSV_BYTES, decode_csv_text
 from videocreator.db import get_write_conn, query_all
 from videocreator.paths import AppPaths
 from videocreator.workspaces import require_workspace
 
-MAX_CONVERSION_CSV_BYTES = 5 * 1024 * 1024  # 5 MB ceiling
+MAX_CONVERSION_CSV_BYTES = MAX_CSV_BYTES
 ALLOWED_MAPPING_KEYS: frozenset[str] = frozenset(
     {"sub_id", "date", "clicks", "orders", "revenue", "commission"}
 )
@@ -26,46 +27,9 @@ class ConversionPeriodOverlapError(ValueError):
     """Raised when an imported CSV period overlaps an existing non-identical period for the same source (D13)."""
 
 
-def _decode_csv_text(raw: bytes) -> tuple[str, str]:
-    if len(raw) > MAX_CONVERSION_CSV_BYTES:
-        raise ValueError("File CSV vượt quá giới hạn 5 MB.")
-    if raw.startswith((b"\xff\xfe", b"\xfe\xff")) or b"\x00" in raw:
-        raise ValueError("File phải là CSV mã hoá UTF-8.")
-    try:
-        text = raw.decode("utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise ValueError("File phải là CSV mã hoá UTF-8.") from exc
-
-    sample = text[:8192]
-    delimiter = ","
-    if sample.strip():
-        try:
-            dialect = csv.Sniffer().sniff(sample, delimiters=",;\t")
-            if dialect.delimiter in (",", ";", "\t"):
-                delimiter = dialect.delimiter
-        except csv.Error:
-            # Fallback heuristic when Sniffer fails on single-line or uneven quotes
-            first_line = sample.splitlines()[0] if sample.splitlines() else ""
-            semi_cnt = first_line.count(";")
-            tab_cnt = first_line.count("\t")
-            comma_cnt = first_line.count(",")
-            if semi_cnt > comma_cnt and semi_cnt >= tab_cnt:
-                delimiter = ";"
-            elif tab_cnt > comma_cnt and tab_cnt > semi_cnt:
-                delimiter = "\t"
-            else:
-                delimiter = ","
-    return text, delimiter
-
-
-def decode_csv_text(raw: bytes) -> tuple[str, str]:
-    """Public wrapper decoding UTF-8/BOM CSV bytes within size limits and detecting delimiter."""
-    return _decode_csv_text(raw)
-
-
 def preview_csv(raw: bytes) -> dict[str, Any]:
     """Decodes UTF-8/BOM CSV bytes, detects delimiter (`,`, `;`, `\\t`), and returns header + up to 5 rows."""
-    text, delimiter = _decode_csv_text(raw)
+    text, delimiter = decode_csv_text(raw)
     reader = csv.reader(io.StringIO(text), delimiter=delimiter)
 
     columns: list[str] | None = None
@@ -238,7 +202,7 @@ def import_conversions_csv(
         if fixed_start > fixed_end:
             raise ValueError("Từ ngày (period_start) không được lớn hơn Đến ngày (period_end).")
 
-    text, delimiter = _decode_csv_text(raw)
+    text, delimiter = decode_csv_text(raw)
     reader = csv.reader(io.StringIO(text), delimiter=delimiter)
 
     columns: list[str] | None = None

@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from videocreator.ai import AIProvider
+from videocreator.csv_mapping import decode_csv_text
 from videocreator.db import get_conn, get_write_conn, query_all, query_one, record_audit
 from videocreator.jsonutil import loads_or
 from videocreator.offers import create_offer, get_offer, is_http_url
@@ -20,7 +21,6 @@ from videocreator.paths import AppPaths
 from videocreator.timeutil import utc_now, utc_now_iso
 from videocreator.tracking.conversions import (
     MAX_CONVERSION_CSV_BYTES,
-    decode_csv_text,
     parse_number,
 )
 from videocreator.workspaces import require_workspace
