@@ -9,10 +9,10 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
 from fakes.fake_muse_gateway import FakeMuseGatewayServer
+from support.db import make_client, make_paths
 from videocreator.ai.providers import build_single_provider
-from videocreator.app import create_app
 from videocreator.config import load_settings, save_settings
-from videocreator.db import migrate, query_one
+from videocreator.db import query_one
 from videocreator.muse_gateway.dispatcher import run_muse_dispatcher_tick
 from videocreator.muse_gateway.sidecar import (
     ensure_muse_sidecar_running,
@@ -40,9 +40,8 @@ class _SampleWriterSchema(BaseModel):
 
 
 def _setup_app_with_fake(tmp_path: Path, base_url: str) -> tuple[AppPaths, int]:
-    paths = AppPaths(tmp_path / "studio_data")
+    paths = make_paths(tmp_path / "studio_data")
     paths.ensure_dirs()
-    migrate(paths.db_file)
     ws_ai = int(create_workspace(paths.db_file, name="Full AI Studio", content_policy="full_ai"))
     cfg = load_settings(paths.config_file)
     cfg.muse_gateway.enabled = True
@@ -177,7 +176,7 @@ def test_content_policy_guards_news_nonblocking_resume_and_admin_secret_strippin
 ) -> None:
     # Scenarios 13 & 14 + News Studio non-blocking waiting_media -> completed resume + .vcx backup
     with FakeMuseGatewayServer(tmp_path) as gw:
-        app = create_app(data_dir=tmp_path / "policy_app", start_worker=False)
+        app, tc = make_client(tmp_path / "policy_app")
         paths: AppPaths = app.state.paths
         ws_ai = int(create_workspace(paths.db_file, name="AI WS", content_policy="full_ai"))
         cfg = load_settings(paths.config_file)
@@ -193,7 +192,7 @@ def test_content_policy_guards_news_nonblocking_resume_and_admin_secret_strippin
         )
         assert broll_res["mode"] == "muse_queued"
 
-        with TestClient(app) as tc:
+        with tc:
             sb_forbidden = tc.post(
                 "/api/v1/muse/storyboards",
                 json={
@@ -256,9 +255,8 @@ def test_content_policy_guards_news_nonblocking_resume_and_admin_secret_strippin
 def test_sidecar_attaches_and_spawns_fake_node_entry(tmp_path: Path) -> None:
     # Scenario 15: Sidecar attach + spawn fake Node server
     with FakeMuseGatewayServer(tmp_path) as gw:
-        paths = AppPaths(tmp_path / "sc_attach")
+        paths = make_paths(tmp_path / "sc_attach")
         paths.ensure_dirs()
-        migrate(paths.db_file)
         cfg = load_settings(paths.config_file)
         cfg.muse_gateway.enabled = True
         cfg.muse_gateway.base_url = gw.base_url
@@ -298,9 +296,8 @@ srv.listen(port, '127.0.0.1');
         s.bind(("127.0.0.1", 0))
         free_port = int(s.getsockname()[1])
 
-    paths2 = AppPaths(tmp_path / "sc_spawn")
+    paths2 = make_paths(tmp_path / "sc_spawn")
     paths2.ensure_dirs()
-    migrate(paths2.db_file)
     cfg2 = load_settings(paths2.config_file)
     cfg2.muse_gateway.enabled = True
     cfg2.muse_gateway.sidecar.port = free_port

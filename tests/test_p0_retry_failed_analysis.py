@@ -6,11 +6,11 @@ from pathlib import Path
 import shutil
 
 import pytest
-from fastapi.testclient import TestClient
 
+from support.db import make_client, make_paths
+from support.media import copy_rea_clip1, sample_clip
 from videocreator.ai.base import AIError
 from videocreator.ai.quota import mark_provider_resting
-from videocreator.app import create_app
 from videocreator.config import load_settings, save_settings
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.jobs import QuotaWaitRequested
@@ -45,14 +45,8 @@ def _seed_offline_trend_item(
         tid = int(cur.lastrowid or 0)
         rel = f"reference/ref_{tid}.mp4"
         (paths.media_dir / "reference").mkdir(parents=True, exist_ok=True)
-        samples_dir = Path(__file__).resolve().parent / "samples"
-        shutil.copy2(samples_dir / "clip1_6s.mp4", paths.media_dir / rel)
-        rea_dir = paths.media_dir / f"reference/rea_{tid}"
-        (rea_dir / "video").mkdir(parents=True, exist_ok=True)
-        shutil.copy2(samples_dir / "rea_clip1" / "VIDEO.md", rea_dir / "VIDEO.md")
-        shutil.copy2(samples_dir / "rea_clip1" / "breakdown.json", rea_dir / "breakdown.json")
-        shutil.copy2(samples_dir / "rea_clip1" / "storyboard.jpg", rea_dir / "storyboard.jpg")
-        shutil.copy2(samples_dir / "rea_clip1" / "video" / "timeline.md", rea_dir / "video" / "timeline.md")
+        shutil.copy2(sample_clip("clip1"), paths.media_dir / rel)
+        copy_rea_clip1(paths.media_dir / f"reference/rea_{tid}")
         conn.execute(
             "INSERT INTO reference_videos (trend_item_id, path, downloaded_at) VALUES (?, ?, '2026-11-26T10:00:00Z')",
             (tid, rel),
@@ -69,8 +63,7 @@ def _close_active_analysis_jobs(db_file: Path, *, status: str = "failed") -> Non
 
 
 def test_first_failure_schedules_1h_backoff_and_requeues_after_retry_at(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    paths: AppPaths = app.state.paths
+    paths: AppPaths = make_paths(tmp_path)
     tid = _seed_offline_trend_item(paths, ext_id="first-fail", score=9.5)
 
     initial = query_one(
@@ -129,8 +122,7 @@ def test_first_failure_schedules_1h_backoff_and_requeues_after_retry_at(tmp_path
 
 
 def test_quota_wait_does_not_count_as_analysis_failure(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    paths: AppPaths = app.state.paths
+    paths: AppPaths = make_paths(tmp_path)
     tid = _seed_offline_trend_item(paths, ext_id="quota-wait", score=8.0)
 
     cfg = load_settings(paths.config_file)
@@ -157,7 +149,7 @@ def test_quota_wait_does_not_count_as_analysis_failure(tmp_path: Path) -> None:
 def test_backoff_exhausts_after_three_retries_and_retry_failed_endpoint_requeues(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, client = make_client(tmp_path)
     paths: AppPaths = app.state.paths
     ws2 = int(create_workspace(paths.db_file, name="Kênh Khác", niche="tech"))
 
@@ -225,7 +217,7 @@ def test_backoff_exhausts_after_three_retries_and_retry_failed_endpoint_requeues
             (tid2,),
         )
 
-    with TestClient(app) as client:
+    with client:
         resp = client.post("/api/v1/trends/retry-failed", json={"workspace_id": 1})
         assert resp.status_code == 200
         payload = resp.json()
@@ -262,7 +254,7 @@ def test_backoff_exhausts_after_three_retries_and_retry_failed_endpoint_requeues
 def test_retry_failed_queues_only_failed_items_beyond_top_n_and_skips_active_jobs(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, client = make_client(tmp_path)
     paths: AppPaths = app.state.paths
     ws_id = int(create_workspace(paths.db_file, name="Kênh Retry Chuẩn", niche="food"))
 
@@ -299,7 +291,7 @@ def test_retry_failed_queues_only_failed_items_beyond_top_n_and_skips_active_job
                 (fid,),
             )
 
-    with TestClient(app) as client:
+    with client:
         res = client.post("/api/v1/trends/retry-failed", json={"workspace_id": ws_id})
         assert res.status_code == 200
         body = res.json()

@@ -9,10 +9,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
 from _trend_helpers import PlanBatchWriterAdapter
-from videocreator.app import create_app
+from support.db import make_client
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.pipeline.plan_request import run_plan_footage, save_plan_request_params
 from videocreator.pipeline.planner import create_remix_plans
@@ -55,7 +54,7 @@ class _RealSuggestionPlanWriter:
 def test_accept_suggestion_workspace_scoping_empty_library_and_clean_backdrop_render(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, client = make_client(tmp_path)
     paths = app.state.paths
 
     strict_ws = create_workspace(
@@ -115,7 +114,7 @@ def test_accept_suggestion_workspace_scoping_empty_library_and_clean_backdrop_re
             (strict_ws_id, ai_ws_id),
         )
 
-    with TestClient(app) as client:
+    with client:
         # 1. Accepting in a Full AI workspace with 0 shots auto-creates Studio Backdrop shot and queues `plan` in `ai_ws_id`
         ok_resp = client.post(
             "/api/v1/suggestions/202/accept",
@@ -205,7 +204,7 @@ def test_accept_suggestion_workspace_scoping_empty_library_and_clean_backdrop_re
 
 @pytest.mark.local
 def test_failed_plan_job_reopens_accepted_suggestion_as_sent(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, client = make_client(tmp_path)
     paths = app.state.paths
 
     with get_conn(paths.db_file) as conn:
@@ -240,7 +239,7 @@ def test_failed_plan_job_reopens_accepted_suggestion_as_sent(tmp_path: Path) -> 
     assert sug is not None and sug["status"] == "sent"
 
     # Still actionable: listed as open on /trends.
-    with TestClient(app) as client:
+    with client:
         res = client.get("/api/v1/suggestions?workspace_id=1")
     assert res.status_code == 200
     reopened = [x for x in res.json()["suggestions"] if int(x["id"]) == 303]

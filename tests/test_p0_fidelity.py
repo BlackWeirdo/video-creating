@@ -10,9 +10,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fakes.fake_muse_gateway import FakeMuseGatewayServer  # noqa: E402
+from support.db import make_paths  # noqa: E402
+from support.media import sample_png, solid_video  # noqa: E402
 
 from videocreator.ai.base import BudgetExceeded
-from videocreator.app import create_app
 from videocreator.approvals import try_autopilot_approve
 from videocreator.config import load_settings, save_settings
 from videocreator.db import get_conn, query_all, query_one
@@ -22,7 +23,6 @@ from videocreator.pipeline.asset_resolver import (
     FIDELITY_UNCHECKED_PREFIX,
     request_assets,
 )
-from videocreator.pipeline.ffmpeg import run_ffmpeg
 from videocreator.pipeline.fidelity import (
     FidelityVerdict,
     bind_fidelity_vision_provider,
@@ -76,47 +76,15 @@ class _DeterministicFidelityVision:
 
 
 def _make_sample_png(dest: Path) -> Path:
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    run_ffmpeg(
-        [
-            "-f",
-            "lavfi",
-            "-i",
-            "color=c=0x10b981:s=320x320:d=0.1",
-            "-frames:v",
-            "1",
-            "-c:v",
-            "png",
-            str(dest),
-        ]
-    )
-    return dest
+    return sample_png(dest, color="0x10b981", size="320x320")
 
 
 def _make_sample_shot_mp4(dest: Path) -> Path:
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    run_ffmpeg(
-        [
-            "-f",
-            "lavfi",
-            "-i",
-            "color=c=0x1e293b:s=360x640:r=24:d=2.4",
-            "-c:v",
-            "libx264",
-            "-pix_fmt",
-            "yuv420p",
-            "-preset",
-            "ultrafast",
-            "-an",
-            str(dest),
-        ]
-    )
-    return dest
+    return solid_video(dest, width=360, height=640, duration_s=2.4, color="0x1e293b")
 
 
 def test_check_product_fidelity_threshold_and_two_frame_extraction(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data_direct", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_direct")
 
     ws_id = create_workspace(
         paths.db_file,
@@ -189,8 +157,7 @@ def test_check_product_fidelity_threshold_and_two_frame_extraction(tmp_path: Pat
 
 
 def test_rejected_product_shot_lowers_quality_and_retries_exactly_once(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data_retry", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_retry")
 
     with FakeMuseGatewayServer(tmp_path) as gw:
         cfg = load_settings(paths.config_file)
@@ -344,8 +311,7 @@ def test_rejected_product_shot_lowers_quality_and_retries_exactly_once(tmp_path:
 def test_fidelity_retry_succeeds_on_second_attempt_and_promotes_shot_to_ready(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_recover", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_recover")
 
     with FakeMuseGatewayServer(tmp_path) as gw:
         cfg = load_settings(paths.config_file)
@@ -536,8 +502,7 @@ class _BeatPromptTriggerWriter:
 def test_fidelity_exception_marks_request_ready_unchecked_enqueues_plan_and_blocks_autopilot(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_unchecked", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_unchecked")
 
     with FakeMuseGatewayServer(tmp_path) as gw:
         cfg = load_settings(paths.config_file)
@@ -653,8 +618,7 @@ def test_fidelity_exception_marks_request_ready_unchecked_enqueues_plan_and_bloc
 def test_create_muse_task_error_marks_single_beat_failed_without_orphaning_or_blocking_siblings(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_task_err", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_task_err")
 
     ws_id = create_workspace(
         paths.db_file,
@@ -716,8 +680,7 @@ def test_create_muse_task_error_marks_single_beat_failed_without_orphaning_or_bl
 def test_fidelity_retry_enqueue_failure_keeps_rejected_and_enqueues_plan_without_stalling(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_f8_retry_err", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_f8_retry_err")
 
     with FakeMuseGatewayServer(tmp_path) as gw:
         cfg = load_settings(paths.config_file)

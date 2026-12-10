@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from support.db import make_paths
 from videocreator.ai.quota import mark_provider_resting
 from videocreator.db import DEFAULT_MIGRATIONS_DIR, execute, get_conn, get_user_version, migrate, query_one
 from videocreator.job_store import (
@@ -24,8 +25,7 @@ pytestmark = pytest.mark.local
 
 
 def test_job_worker_executes_and_recovers_after_crash(tmp_path: Path) -> None:
-    db_file = tmp_path / "app.db"
-    migrate(db_file)
+    db_file = make_paths(tmp_path).db_file
 
     # Insert a job stuck in 'running' as if the process crashed mid-execution
     crashed_job_id = execute(
@@ -69,8 +69,7 @@ def test_job_worker_executes_and_recovers_after_crash(tmp_path: Path) -> None:
 
 
 def test_job_waiting_quota_and_failure_states(tmp_path: Path) -> None:
-    db_file = tmp_path / "app.db"
-    migrate(db_file)
+    db_file = make_paths(tmp_path).db_file
 
     registry = JobRegistry()
     attempts = 0
@@ -117,8 +116,7 @@ def _add_waiting_job(db_file: Path, started_ago_s: int) -> int:
 
 
 def test_wake_does_not_wait_for_gemini_when_claude_cli_is_free(tmp_path: Path) -> None:
-    db_file = tmp_path / "app.db"
-    migrate(db_file)
+    db_file = make_paths(tmp_path).db_file
     mark_provider_resting(db_file, "gemini_api", duration_s=1800, error_msg="429 free tier")
 
     fresh_id = _add_waiting_job(db_file, started_ago_s=30)
@@ -133,8 +131,7 @@ def test_wake_does_not_wait_for_gemini_when_claude_cli_is_free(tmp_path: Path) -
 
 
 def test_wake_keeps_waiting_while_claude_cli_is_resting(tmp_path: Path) -> None:
-    db_file = tmp_path / "app.db"
-    migrate(db_file)
+    db_file = make_paths(tmp_path).db_file
     mark_provider_resting(db_file, "claude_cli", duration_s=1800, error_msg="session limit")
     job_id = _add_waiting_job(db_file, started_ago_s=3600)
 
@@ -144,8 +141,7 @@ def test_wake_keeps_waiting_while_claude_cli_is_resting(tmp_path: Path) -> None:
 
 
 def test_wake_everything_when_no_provider_is_resting(tmp_path: Path) -> None:
-    db_file = tmp_path / "app.db"
-    migrate(db_file)
+    db_file = make_paths(tmp_path).db_file
     _add_waiting_job(db_file, started_ago_s=1)
     _add_waiting_job(db_file, started_ago_s=1)
 
@@ -154,8 +150,7 @@ def test_wake_everything_when_no_provider_is_resting(tmp_path: Path) -> None:
 
 def test_cooldown_counts_from_entering_the_wait_not_from_start(tmp_path: Path) -> None:
     """A job that ran long (started 1 h ago) and only just began waiting must not be woken at once."""
-    db_file = tmp_path / "app.db"
-    migrate(db_file)
+    db_file = make_paths(tmp_path).db_file
     mark_provider_resting(db_file, "gemini_api", duration_s=1800, error_msg="429 free tier")
     job_id = _add_waiting_job(db_file, started_ago_s=3600)
     execute(
@@ -174,8 +169,7 @@ def test_cooldown_counts_from_entering_the_wait_not_from_start(tmp_path: Path) -
 
 
 def test_waiting_quota_stamps_wait_start_and_claim_clears_it(tmp_path: Path) -> None:
-    db_file = tmp_path / "app.db"
-    migrate(db_file)
+    db_file = make_paths(tmp_path).db_file
     registry = JobRegistry()
 
     def _handler(_ref_id: int | None) -> str:
@@ -195,8 +189,7 @@ def test_waiting_quota_stamps_wait_start_and_claim_clears_it(tmp_path: Path) -> 
 
 
 def test_wake_respects_future_wake_after_without_resting_provider(tmp_path: Path) -> None:
-    db_file = tmp_path / "app.db"
-    migrate(db_file)
+    db_file = make_paths(tmp_path).db_file
     job_id = _add_waiting_job(db_file, started_ago_s=3600)
     execute(
         db_file,
@@ -210,8 +203,7 @@ def test_wake_respects_future_wake_after_without_resting_provider(tmp_path: Path
 
 
 def test_wake_respects_future_wake_after_with_resting_api_provider(tmp_path: Path) -> None:
-    db_file = tmp_path / "app.db"
-    migrate(db_file)
+    db_file = make_paths(tmp_path).db_file
     mark_provider_resting(db_file, "gemini_api", duration_s=1800, error_msg="429 free tier")
     job_id = _add_waiting_job(db_file, started_ago_s=3600)
     execute(
@@ -231,8 +223,7 @@ def test_wake_respects_future_wake_after_with_resting_api_provider(tmp_path: Pat
 
 
 def test_wake_wakes_past_wake_after_in_both_branches(tmp_path: Path) -> None:
-    db_file = tmp_path / "app.db"
-    migrate(db_file)
+    db_file = make_paths(tmp_path).db_file
     job_free = _add_waiting_job(db_file, started_ago_s=600)
     execute(
         db_file,
@@ -263,8 +254,7 @@ def test_wake_wakes_past_wake_after_in_both_branches(tmp_path: Path) -> None:
 def test_run_one_job_records_wake_after_from_quota_wait(tmp_path: Path) -> None:
     from datetime import datetime, timezone
 
-    db_file = tmp_path / "app.db"
-    migrate(db_file)
+    db_file = make_paths(tmp_path).db_file
     registry = JobRegistry()
 
     def _handler(_ref_id: int | None) -> str:
@@ -287,8 +277,7 @@ def test_run_one_job_records_wake_after_from_quota_wait(tmp_path: Path) -> None:
 
 
 def test_retry_failed_job_clears_wake_after(tmp_path: Path) -> None:
-    db_file = tmp_path / "app.db"
-    migrate(db_file)
+    db_file = make_paths(tmp_path).db_file
     job_id = _add_waiting_job(db_file, started_ago_s=10)
     execute(
         db_file,
@@ -304,8 +293,7 @@ def test_retry_failed_job_clears_wake_after(tmp_path: Path) -> None:
 
 
 def test_quota_waits_do_not_spend_crash_loop_attempts(tmp_path: Path) -> None:
-    db_file = tmp_path / "app.db"
-    migrate(db_file)
+    db_file = make_paths(tmp_path).db_file
 
     job_id = enqueue_job(db_file, "analyse_trend", ref_id=451, lane="compute")
     parked_attempts: list[int] = []
@@ -391,8 +379,7 @@ def test_migration_049_resets_inflated_attempts_for_non_terminal_jobs(tmp_path: 
 
 
 def test_claim_clears_previous_run_progress_and_step(tmp_path: Path) -> None:
-    db_file = tmp_path / "app.db"
-    migrate(db_file)
+    db_file = make_paths(tmp_path).db_file
 
     job_id = enqueue_job(db_file, "analyse_trend", ref_id=451, lane="compute")
     first = claim_next_queued_job(db_file, lane="compute")

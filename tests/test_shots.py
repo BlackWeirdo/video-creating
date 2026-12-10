@@ -5,20 +5,18 @@ import json
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from videocreator.app import create_app
-from videocreator.db import migrate, query_all, query_one
-from videocreator.paths import get_paths
+from support.db import make_client, make_paths
+from support.media import sample_clip
+from videocreator.db import query_all, query_one
 from videocreator.pipeline.footage_analyse import run_analyse_footage
 from videocreator.pipeline.footage_import import DuplicateFootageError, import_footage_file
 from videocreator.pipeline.probe import probe_video
 from videocreator.pipeline.shots import ShotSpan, postprocess_shot_spans
 from videocreator.products import create_product
 
-SAMPLES_DIR = Path(__file__).resolve().parent / "samples"
-CLIP_PORTRAIT = SAMPLES_DIR / "clip1_6s.mp4"
-CLIP_LANDSCAPE = SAMPLES_DIR / "clip_landscape_5s.mp4"
+CLIP_PORTRAIT = sample_clip("clip1")
+CLIP_LANDSCAPE = sample_clip("landscape")
 
 
 @pytest.mark.local
@@ -61,8 +59,7 @@ def test_probe_portrait_and_landscape_samples() -> None:
 
 @pytest.mark.local
 def test_import_validation_dedup_and_real_analyse(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
 
     pid = create_product(
         paths.db_file,
@@ -138,7 +135,7 @@ def test_import_validation_dedup_and_real_analyse(tmp_path: Path) -> None:
 
 @pytest.mark.local
 def test_footage_shots_and_media_traversal_routes(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, client = make_client(tmp_path)
     paths = app.state.paths
     pid = create_product(
         paths.db_file,
@@ -153,7 +150,7 @@ def test_footage_shots_and_media_traversal_routes(tmp_path: Path) -> None:
         enqueue_analysis=False,
     )
 
-    with TestClient(app) as client:
+    with client:
         # Valid media request succeeds
         media_ok = client.get(f"/media/footage/{fid}.mp4")
         assert media_ok.status_code == 200
@@ -170,8 +167,7 @@ def test_import_copies_outside_the_db_write_lock(tmp_path: Path) -> None:
     import shutil
     import sqlite3
 
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
     pid = create_product(paths.db_file, name="Nhẫn Bạc", material="Bạc S925", facts={})
     writes_during_copy: list[str] = []
 

@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from videocreator.app import create_app
+from support.db import make_paths
+from support.media import sample_clip
 from videocreator.config import load_settings, save_settings
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.paths import find_ffmpeg_binary
@@ -25,7 +26,7 @@ from videocreator.workspaces import create_workspace
 
 pytestmark = pytest.mark.local
 
-SAMPLE_CLIP = Path(__file__).resolve().parent / "samples" / "clip1_6s.mp4"
+SAMPLE_CLIP = sample_clip("clip1")
 
 
 def _seed_channel_video_for_redo(paths) -> tuple[int, int, int]:
@@ -62,8 +63,7 @@ def _seed_channel_video_for_redo(paths) -> tuple[int, int, int]:
 
 
 def test_redo_video_preserves_workspace_and_render_settings(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path)
     ws_id, sug_id, vid = _seed_channel_video_for_redo(paths)
 
     new_vid = redo_video(paths.db_file, vid, by="ui")
@@ -89,8 +89,7 @@ def test_redo_video_preserves_workspace_and_render_settings(tmp_path: Path) -> N
 
 
 def test_redo_video_auto_retry_preserves_workspace_and_render_settings(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path)
     ws_id, sug_id, vid = _seed_channel_video_for_redo(paths)
 
     new_vid = redo_video(paths.db_file, vid, by="auto_quality", is_auto_retry=True)
@@ -118,8 +117,7 @@ def test_redo_video_auto_retry_preserves_workspace_and_render_settings(tmp_path:
 def test_accept_suggestion_studio_mode_creates_session_in_suggestion_workspace(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path)
 
     secrets = SecretsStore(paths.secrets_file)
     secrets.set("ANTHROPIC_API_KEY", "sk-ant-test-local-key")

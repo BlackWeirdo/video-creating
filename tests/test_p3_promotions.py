@@ -8,11 +8,10 @@ from pathlib import Path
 from typing import TypeVar
 
 import pytest
-from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
+from support.db import make_client, make_paths
 from videocreator.ai import AIError, AIProvider
-from videocreator.app import create_app
 from videocreator.campaigns.conductor import run_conductor_tick
 from videocreator.campaigns.crud import create_campaign, update_campaign
 from videocreator.campaigns.router import assign_promotion, create_promotion, update_promotion
@@ -113,7 +112,7 @@ def _seed_trend(db_file: Path, ws_id: int, ext_id: str) -> int:
 def test_promotion_assign_scores_clones_offer_with_images_once_and_filters_unknown_ws(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_promo_assign", start_worker=False)
+    app, client = make_client(tmp_path / "data_promo_assign")
     paths = app.state.paths
 
     ws_src = create_workspace(paths.db_file, name="Kênh Nguồn Gia Dụng", niche="Gia dụng")
@@ -167,7 +166,7 @@ def test_promotion_assign_scores_clones_offer_with_images_once_and_filters_unkno
     )
     app.state.writer_provider = ai
 
-    with TestClient(app) as client:
+    with client:
         # Strict bool check on campaign `accept_promotions`
         camp_inelig = create_campaign(paths.db_file, ws_inelig, name="Tmp", daily_target=1)
         bad_patch = client.patch(
@@ -247,7 +246,7 @@ def test_promotion_assign_scores_clones_offer_with_images_once_and_filters_unkno
 
 
 def test_conductor_promotion_routing_mix_balancing_and_limits(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data_promo_cond", start_worker=False)
+    app, client = make_client(tmp_path / "data_promo_cond")
     paths = app.state.paths
 
     ws_src = create_workspace(
@@ -431,7 +430,7 @@ def test_conductor_promotion_routing_mix_balancing_and_limits(tmp_path: Path) ->
     assert int(alt_promos[1]["offer_id"]) == int(own_offer_dest["id"])
 
     # API GET /api/v1/promotions reports exact `items` count per channel assignment
-    with TestClient(app) as client:
+    with client:
         list_res = client.get("/api/v1/promotions")
         assert list_res.status_code == 200
         promos_by_id = {int(p["id"]): p for p in list_res.json()["promotions"]}
@@ -457,7 +456,7 @@ class _FailingAI(AIProvider):
 def test_create_promotion_persists_with_assign_error_on_ai_or_quota_failure(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_promo_assign_err", start_worker=False)
+    app, client = make_client(tmp_path / "data_promo_assign_err")
     paths = app.state.paths
 
     ws_src = create_workspace(paths.db_file, name="Nguồn B1", niche="Gia dụng")
@@ -471,7 +470,7 @@ def test_create_promotion_persists_with_assign_error_on_ai_or_quota_failure(
         source_url="https://shop.example.com/mayxay",
     )
 
-    with TestClient(app) as client:
+    with client:
         # 1. Writer raises AIError -> HTTP 201, non-empty assign_error, 1 promotion row, 0 assignment rows
         app.state.writer_provider = _FailingAI(AIError("upstream fail"))
         res_err = client.post(
@@ -526,8 +525,7 @@ def test_create_promotion_persists_with_assign_error_on_ai_or_quota_failure(
 def test_clone_offer_isolates_missing_and_invalid_images_without_orphan_offers(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_promo_bad_img", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_promo_bad_img")
 
     ws_src = create_workspace(paths.db_file, name="Nguồn Ảnh Lỗi", niche="Gia dụng")
     ws_dst = create_workspace(paths.db_file, name="Đích Ảnh Lỗi", niche="Bếp")

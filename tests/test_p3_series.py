@@ -7,11 +7,10 @@ import random
 from typing import TypeVar
 
 import pytest
-from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
+from support.db import make_client, make_paths
 from videocreator.ai import AIProvider
-from videocreator.app import create_app
 from videocreator.campaigns.conductor import run_conductor_tick
 from videocreator.campaigns.crud import create_campaign
 from videocreator.campaigns.series import create_series, due_series
@@ -125,11 +124,11 @@ def _seed_trend(
 
 
 def test_series_crud_validation_and_cadence_due_rules(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data_series_crud", start_worker=False)
+    app, client = make_client(tmp_path / "data_series_crud")
     paths = app.state.paths
     ws_id = create_workspace(paths.db_file, name="Kênh Series", niche="Mẹo vặt")
 
-    with TestClient(app) as client:
+    with client:
         bad_res = client.post(
             f"/api/v1/workspaces/{ws_id}/series",
             json={
@@ -217,8 +216,7 @@ def test_conductor_schedules_series_once_per_day_increments_number_and_prioritiz
     tmp_path: Path,
     seed: int,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_series_cond", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_series_cond")
     ws_id = create_workspace(
         paths.db_file, name="Kênh Gia Dụng", niche="Gia dụng", content_policy="full_ai"
     )
@@ -350,8 +348,7 @@ def test_conductor_schedules_series_once_per_day_increments_number_and_prioritiz
 def test_build_publish_caption_preserves_series_title_and_link_on_threads_truncation(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_series_cap", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_series_cap")
     ws_id = create_workspace(paths.db_file, name="Kênh Threads", niche="Tối giản")
     acc_id = upsert_account(
         paths,
@@ -427,8 +424,7 @@ def test_build_publish_caption_preserves_series_title_and_link_on_threads_trunca
 
 
 def test_due_series_invalid_timezone_falls_back_to_default(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data_series_bad_tz", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_series_bad_tz")
     paths.config_file.write_text(
         '[schedule]\ntimezone = "Khong/Hop_Le"\n',
         encoding="utf-8",

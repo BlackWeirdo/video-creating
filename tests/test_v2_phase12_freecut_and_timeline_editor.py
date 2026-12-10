@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from support.db import make_client, make_paths
 from videocreator.app import create_app
 from videocreator.db import get_conn, query_one
-from videocreator.paths import get_paths
 from videocreator.pipeline.ffmpeg import run_ffmpeg
 from videocreator.pipeline.probe import probe_video
 from videocreator.workspaces import create_workspace
@@ -46,7 +46,7 @@ def _make_sample_clip(dest: Path, *, duration_s: float = 2.6, freq: int = 440) -
 
 
 def test_freecut_bridge_and_multitrack_timeline_composer(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path / "data")
+    paths = make_paths(tmp_path / "data")
     app = create_app(paths.data_dir)
     with TestClient(app) as client:
         # 1. FreeCut endpoint & `/api/v1/assets` route coexistence
@@ -152,8 +152,8 @@ def test_freecut_bridge_and_multitrack_timeline_composer(tmp_path: Path) -> None
 
 
 def test_freecut_bridge_shot_jobs(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path / "data_shot")
-    app = create_app(paths.data_dir, start_worker=False)
+    app, client = make_client(tmp_path / "data_shot")
+    paths = app.state.paths
     ws_id = int(
         create_workspace(
             paths.db_file,
@@ -197,7 +197,7 @@ def test_freecut_bridge_shot_jobs(tmp_path: Path) -> None:
             or 0
         )
 
-    with TestClient(app) as client:
+    with client:
         ok_res = client.get(f"/api/editor/jobs/shot-{shot_id}")
         assert ok_res.status_code == 200
         payload = ok_res.json()

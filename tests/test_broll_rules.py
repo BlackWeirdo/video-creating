@@ -7,12 +7,13 @@ from pathlib import Path
 
 import pytest
 
+from support.db import make_paths
+from support.media import sample_clip
 from videocreator.ai.base import BudgetExceeded
 from videocreator.config import load_settings, save_settings
-from videocreator.db import get_conn, migrate, query_one
+from videocreator.db import get_conn, query_one
 from videocreator.manual.fulfill import fulfill_manual_ticket
 from videocreator.manual.tickets import create_manual_ticket, expire_stale_tickets
-from videocreator.paths import get_paths
 from videocreator.pipeline.broll_generate import generate_broll
 from videocreator.pipeline.plan_schema import PlannedShot, PlatformCaption, PlatformCaptions, VideoPlanItem
 from videocreator.pipeline.plan_store import with_parsed_lists
@@ -20,8 +21,8 @@ from videocreator.pipeline.plan_validate import validate_and_normalize_plan
 from videocreator.pipeline.probe import probe_video
 from videocreator.pipeline.render import render_video
 
-SAMPLE_CLIP_1 = Path(__file__).parent / "samples" / "clip1_6s.mp4"
-SAMPLE_CLIP_2 = Path(__file__).parent / "samples" / "clip2_6s.mp4"
+SAMPLE_CLIP_1 = sample_clip("clip1")
+SAMPLE_CLIP_2 = sample_clip("clip2")
 
 
 def _dummy_captions() -> PlatformCaptions:
@@ -31,8 +32,7 @@ def _dummy_captions() -> PlatformCaptions:
 
 @pytest.mark.local
 def test_manual_ticket_roundtrip_and_invalid_file_rejection(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
 
     tid = create_manual_ticket(
         paths,
@@ -72,8 +72,7 @@ def test_manual_ticket_roundtrip_and_invalid_file_rejection(tmp_path: Path) -> N
 
 @pytest.mark.local
 def test_planner_broll_rules_and_mixed_footage_broll_render(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
 
     rel_ftg = "footage/real_clip.mp4"
     abs_ftg = paths.media_dir / rel_ftg
@@ -202,8 +201,7 @@ def test_planner_broll_rules_and_mixed_footage_broll_render(tmp_path: Path) -> N
 
 @pytest.mark.local
 def test_generative_daily_budget_blocks_before_api_call(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
 
     cfg = load_settings(paths.config_file)
     cfg.budget.generative_daily_usd = 0.50  # $0.50 daily generative ceiling
@@ -223,8 +221,7 @@ def test_generative_daily_budget_blocks_before_api_call(tmp_path: Path) -> None:
 def test_manual_ticket_48h_remind_then_cancel(tmp_path: Path) -> None:
     from datetime import datetime, timedelta, timezone
 
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
 
     t0 = datetime(2026, 11, 10, 10, 0, 0, tzinfo=timezone.utc)
     t0_iso = t0.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -255,8 +252,7 @@ def test_manual_ticket_48h_remind_then_cancel(tmp_path: Path) -> None:
 
 @pytest.mark.local
 def test_fidelity_checked_muse_product_shots_allowed_as_product_shots(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
 
     rel_ftg = "footage/real_clip.mp4"
     abs_ftg = paths.media_dir / rel_ftg

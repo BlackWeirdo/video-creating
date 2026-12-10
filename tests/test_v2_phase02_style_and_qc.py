@@ -7,10 +7,11 @@ from pathlib import Path
 
 import pytest
 
+from support.db import make_paths
+from support.media import sample_clip
 from videocreator.services.assets import import_audio_asset
 from videocreator.config import load_settings, save_settings
 from videocreator.db import get_conn, migrate, query_one
-from videocreator.paths import get_paths
 from videocreator.pipeline.ffmpeg import run_ffmpeg
 from videocreator.pipeline.footage_import import import_footage_file
 from videocreator.pipeline.preflight import inspect_master_streams
@@ -36,7 +37,7 @@ from videocreator.tts import (
 
 pytestmark = pytest.mark.local
 
-SAMPLE_CLIP_1 = Path(__file__).resolve().parent / "samples" / "clip1_6s.mp4"
+SAMPLE_CLIP_1 = sample_clip("clip1")
 
 
 def test_migration_016_and_style_preset_crud(tmp_path: Path) -> None:
@@ -85,8 +86,7 @@ def test_migration_016_and_style_preset_crud(tmp_path: Path) -> None:
 
 
 def test_all_six_styled_ass_presets_burn_with_libass(tmp_path: Path) -> None:
-    db_file = tmp_path / "phase02_ass.db"
-    migrate(db_file)
+    db_file = make_paths(tmp_path / "phase02_ass").db_file
 
     events = [
         SubtitleEvent(
@@ -203,8 +203,7 @@ def test_tts_syllable_budget_local_synthesis_silenceremove_and_atempo(tmp_path: 
 def test_render_v2_with_local_voice_ducking_sfx_aspect_ratios_restyle_and_qc(
     tmp_path: Path,
 ) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
 
     cfg = load_settings(paths.config_file)
     cfg.voice.vi_provider = "local"

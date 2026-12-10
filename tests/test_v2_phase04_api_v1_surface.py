@@ -8,21 +8,21 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from videocreator.app import create_app
+from support.db import make_client
+from support.media import sample_clip
 from videocreator.db import get_conn
 from videocreator.pipeline.ffmpeg import run_ffmpeg
 
 pytestmark = pytest.mark.local
 
-SAMPLE_CLIP_1 = Path(__file__).resolve().parent / "samples" / "clip1_6s.mp4"
-SAMPLE_CLIP_2 = Path(__file__).resolve().parent / "samples" / "clip2_6s.mp4"
+SAMPLE_CLIP_1 = sample_clip("clip1")
+SAMPLE_CLIP_2 = sample_clip("clip2")
 
 
 def test_v1_multi_workspace_isolation_across_all_resources(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    with TestClient(app) as client:
+    app, client = make_client(tmp_path)
+    with client:
         # Create second workspace
         ws2_resp = client.post(
             "/api/v1/workspaces",
@@ -140,8 +140,8 @@ def test_v1_multi_workspace_isolation_across_all_resources(tmp_path: Path) -> No
 
 
 def test_v1_end_to_end_production_restyle_files_zip_and_bulk_publish(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    with TestClient(app) as client:
+    app, client = make_client(tmp_path)
+    with client:
         # 1. Configure voice provider = local & upload audio asset
         assert client.put("/api/v1/voices", json={"vi_provider": "local", "vi_voice": "local-vi-studio"}).status_code == 200
         bgm_wav = tmp_path / "bgm.wav"
@@ -278,8 +278,8 @@ def test_v1_end_to_end_production_restyle_files_zip_and_bulk_publish(tmp_path: P
 
 
 def test_v1_settings_secrets_masking_validation_and_v1_html_compatibility(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    with TestClient(app) as client:
+    app, client = make_client(tmp_path)
+    with client:
         # Secrets must be written securely and NEVER exposed in JSON
         put_sec = client.put(
             "/api/v1/secrets",

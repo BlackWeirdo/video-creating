@@ -7,10 +7,10 @@ from typing import Any
 
 import pytest
 
+from support.db import make_client, make_paths
+from support.media import solid_video
 from videocreator.ai.budget import get_daily_api_spend
-from videocreator.app import create_app
 from videocreator.config import load_settings, save_settings
-from videocreator.paths import get_paths
 from videocreator.pipeline.assembly import render_styled_still_png
 from videocreator.pipeline.characters import create_character, generate_ai_image
 from videocreator.secrets_store import SecretsStore
@@ -28,9 +28,7 @@ def _make_sample_png_bytes(tmp_dir: Path) -> bytes:
 def test_generate_ai_image_uses_gemini_imagen_when_key_and_budget_available(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    data_dir = tmp_path / "data_imagen"
-    create_app(data_dir=data_dir, start_worker=False)
-    paths = get_paths(data_dir)
+    paths = make_paths(tmp_path / "data_imagen")
     SecretsStore(paths.secrets_file).set("GEMINI_API_KEY", "AIzaTestRealImagenKey123456")
 
     ws_id = int(create_workspace(paths.db_file, name="AI Studio", content_policy="full_ai"))
@@ -84,9 +82,7 @@ def test_generate_ai_image_uses_gemini_imagen_when_key_and_budget_available(
 def test_generate_ai_image_falls_back_cleanly_when_budget_exhausted(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    data_dir = tmp_path / "data_imagen_budget"
-    create_app(data_dir=data_dir, start_worker=False)
-    paths = get_paths(data_dir)
+    paths = make_paths(tmp_path / "data_imagen_budget")
     SecretsStore(paths.secrets_file).set("GEMINI_API_KEY", "AIzaTestRealImagenKey123456")
 
     cfg = load_settings(paths.config_file)
@@ -108,34 +104,14 @@ def test_generate_ai_image_falls_back_cleanly_when_budget_exhausted(
 
 def test_v1_to_v2_full_api_parity_endpoints(tmp_path: Path) -> None:
     """Verifies all 5 newly ported `/api/v1/*` groups (`broll`, `manual-tickets`, `ai/routes`, `manual-bundle`, `studio/templates`)."""
-    from fastapi.testclient import TestClient
-
     from videocreator.db import get_conn
-    from videocreator.pipeline.ffmpeg import run_ffmpeg
 
-    data_dir = tmp_path / "data_parity"
-    app = create_app(data_dir=data_dir, start_worker=False)
-    paths = get_paths(data_dir)
+    app, client = make_client(tmp_path / "data_parity")
+    paths = app.state.paths
 
-    clip = tmp_path / "manual_broll.mp4"
-    run_ffmpeg(
-        [
-            "-f",
-            "lavfi",
-            "-i",
-            "testsrc2=s=360x640:r=30:d=2.4",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "veryfast",
-            "-pix_fmt",
-            "yuv420p",
-            "-an",
-            str(clip),
-        ]
-    )
+    clip = solid_video(tmp_path / "manual_broll.mp4", width=360, height=640, duration_s=2.4)
 
-    with TestClient(app) as client:
+    with client:
         # 1. /api/v1/broll + suggest + cancel
         broll_list = client.get("/api/v1/broll")
         assert broll_list.status_code == 200

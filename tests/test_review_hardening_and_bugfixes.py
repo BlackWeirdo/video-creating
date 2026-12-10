@@ -15,9 +15,11 @@ from urllib.parse import urlparse
 import pytest
 from fastapi.testclient import TestClient
 
+from support.db import make_client, make_paths
+from support.media import sample_clip
 from videocreator.app import create_app
 from videocreator.config import load_settings
-from videocreator.db import get_conn, migrate, query_all, query_one
+from videocreator.db import get_conn, query_all, query_one
 from videocreator.job_store import (
     claim_next_queued_job,
     requeue_gracefully_stopped_jobs,
@@ -29,7 +31,7 @@ from videocreator.muse_gateway.store import (
     create_muse_task,
     update_muse_task,
 )
-from videocreator.paths import find_ffmpeg_binary, get_paths
+from videocreator.paths import find_ffmpeg_binary
 from videocreator.pipeline.asr import transcribe_media_segments
 from videocreator.pipeline.editor import create_editor_project, render_editor_project
 from videocreator.pipeline.ffmpeg import no_window_creationflags
@@ -38,14 +40,14 @@ from videocreator.posting.base import TransientPostError
 from videocreator.safe_paths import UnsafePathError
 from videocreator.secrets_store import SecretsStore
 from videocreator.transfer import export_config_bundle, import_config_bundle
-from videocreator.workspaces import create_workspace
 
 pytestmark = pytest.mark.local
 
-CLIP = Path(__file__).resolve().parent / "samples" / "clip1_6s.mp4"
+CLIP = sample_clip("clip1")
 
 
 def test_dns_rebinding_host_header_blocked_on_all_methods_and_routes(tmp_path: Path) -> None:
+    make_paths(tmp_path)
     app = create_app(data_dir=tmp_path, bind_host="127.0.0.1", start_worker=False)
     with TestClient(app) as client:
         assert client.get("/health", headers={"Host": "127.0.0.1:8765"}).status_code == 200
@@ -71,6 +73,7 @@ def test_dns_rebinding_host_header_blocked_on_all_methods_and_routes(tmp_path: P
 
 def test_per_launch_api_token_enforced_on_loopback(tmp_path: Path) -> None:
     token = "vc-test-launch-token-9f8e7d6c"
+    make_paths(tmp_path)
     app = create_app(
         data_dir=tmp_path,
         bind_host="127.0.0.1",
@@ -86,7 +89,7 @@ def test_per_launch_api_token_enforced_on_loopback(tmp_path: Path) -> None:
 
 
 def test_app_state_registers_scheduler_and_tg_service(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, _client = make_client(tmp_path)
     assert app.state.scheduler is not None
     assert app.state.tg_service is not None
 
@@ -94,9 +97,9 @@ def test_app_state_registers_scheduler_and_tg_service(tmp_path: Path) -> None:
 def test_settings_blocks_gateway_entry_mutation_validates_urls_and_filters_usage_days(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, client = make_client(tmp_path)
     paths = app.state.paths
-    with TestClient(app) as client:
+    with client:
         r_rce = client.put(
             "/api/v1/settings",
             json={"muse_gateway": {"sidecar": {"gateway_entry": "C:/evil/pwn.js"}}},
@@ -137,10 +140,10 @@ def test_settings_blocks_gateway_entry_mutation_validates_urls_and_filters_usage
 
 
 def test_oauth_callback_error_redirects_cleanly_with_secrets_present(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, client = make_client(tmp_path)
     secrets = SecretsStore(app.state.paths.secrets_file)
     secrets.set("GOOGLE_CLIENT_SECRET", "super-secret-oauth-value-12345")
-    with TestClient(app) as client:
+    with client:
         resp = client.get(
             "/oauth/youtube/callback",
             params={"code": "fake-code", "state": "nonexistent-state"},
@@ -153,8 +156,7 @@ def test_oauth_callback_error_redirects_cleanly_with_secrets_present(tmp_path: P
 
 
 def test_vcx_export_encrypts_config_and_db_and_validates_before_overwrite(tmp_path: Path) -> None:
-    src_paths = get_paths(tmp_path / "src_data")
-    migrate(src_paths.db_file)
+    src_paths = make_paths(tmp_path / "src_data")
     SecretsStore(src_paths.secrets_file).set("GEMINI_API_KEY", "AIza-test-vcx-key-123456")
 
     bundle = tmp_path / "backup.vcx"
@@ -172,8 +174,7 @@ def test_vcx_export_encrypts_config_and_db_and_validates_before_overwrite(tmp_pa
         assert enc_meta["kdf_params"]["n"] == 2**16
 
     # Malformed config.toml inside archive must fail BEFORE overwriting live config.toml
-    dst_paths = get_paths(tmp_path / "dst_data")
-    migrate(dst_paths.db_file)
+    dst_paths = make_paths(tmp_path / "dst_data")
     original_cfg = '[schedule]\ntimezone = "Asia/Ho_Chi_Minh"\n'
     dst_paths.config_file.write_text(original_cfg, encoding="utf-8")
 
@@ -209,8 +210,7 @@ def test_vcx_export_encrypts_config_and_db_and_validates_before_overwrite(tmp_pa
 def test_youtube_resumable_upload_saves_session_and_resumes_without_duplicate(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
     secrets = SecretsStore(paths.secrets_file)
     secrets.set("YT_TOK", "ya29.test-access-token")
     video = paths.media_dir / "output" / "yt_resume.mp4"
@@ -311,8 +311,7 @@ def test_youtube_resumable_upload_saves_session_and_resumes_without_duplicate(
 
 
 def test_editor_rejects_path_traversal_and_marks_video_failed(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
     proj = create_editor_project(
         paths,
         workspace_id=1,
@@ -331,8 +330,7 @@ def test_editor_rejects_path_traversal_and_marks_video_failed(tmp_path: Path) ->
 
 
 def test_asr_silencedetect_handles_many_silences_with_full_stderr(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
     wav_path = tmp_path / "alternating_speech.wav"
     ffmpeg_bin = find_ffmpeg_binary("ffmpeg")
     # Build 10 alternating 0.7s tone + 0.5s silence segments = 12s audio
@@ -358,7 +356,7 @@ def test_asr_silencedetect_handles_many_silences_with_full_stderr(tmp_path: Path
 
 
 def test_muse_atomic_claim_and_cancel_retry_status_guards(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, client = make_client(tmp_path)
     paths = app.state.paths
 
     t_sub = create_muse_task(
@@ -392,7 +390,7 @@ def test_muse_atomic_claim_and_cancel_retry_status_guards(tmp_path: Path) -> Non
         prompt="Pending cancel",
     )
 
-    with TestClient(app) as client:
+    with client:
         assert client.post(f"/api/v1/muse/tasks/{t_done['id']}/cancel").status_code == 409
         assert client.post(f"/api/v1/muse/tasks/{t_done['id']}/retry").status_code == 409
         r_can = client.post(f"/api/v1/muse/tasks/{t_pend['id']}/cancel")
@@ -401,14 +399,14 @@ def test_muse_atomic_claim_and_cancel_retry_status_guards(tmp_path: Path) -> Non
 
 
 def test_job_cancel_graceful_requeue_and_dedupe(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, client = make_client(tmp_path)
     paths = app.state.paths
 
     j1 = enqueue_job(paths.db_file, "render", 77, dedupe_active=True)
     j2 = enqueue_job(paths.db_file, "render", 77, dedupe_active=True)
     assert j1 == j2
 
-    with TestClient(app) as client:
+    with client:
         r_cancel = client.post(f"/api/v1/jobs/{j1}/cancel")
         assert r_cancel.status_code == 200
         assert r_cancel.json()["job"]["status"] == "failed"
@@ -427,8 +425,7 @@ def test_job_cancel_graceful_requeue_and_dedupe(tmp_path: Path) -> None:
 
 
 def test_maintenance_pruner_refuses_path_traversal(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
     outside_file = paths.data_dir / "precious_outside.txt"
     outside_file.write_text("do not delete", encoding="utf-8")
 
@@ -449,8 +446,7 @@ def test_app_scheduler_respects_role_and_registers_all_background_jobs(tmp_path:
     from videocreator.scheduler import AppScheduler
 
     # 1. Client role must NOT start APScheduler
-    client_paths = get_paths(tmp_path / "client_data")
-    migrate(client_paths.db_file)
+    client_paths = make_paths(tmp_path / "client_data")
     cfg = load_settings(client_paths.config_file)
     cfg.role = "client"
     save_settings(client_paths.config_file, cfg)
@@ -460,8 +456,7 @@ def test_app_scheduler_respects_role_and_registers_all_background_jobs(tmp_path:
     assert client_sched._scheduler is None
 
     # 2. Server role registers all 13 scheduled jobs and ticks cleanly against real SQLite
-    server_paths = get_paths(tmp_path / "server_data")
-    migrate(server_paths.db_file)
+    server_paths = make_paths(tmp_path / "server_data")
     server_sched = AppScheduler(server_paths)
 
     async def _exercise() -> list[str]:

@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from videocreator.app import create_app
+from support.db import make_paths
 from videocreator.config_ai import AIRoutesConfig
 from videocreator.db import get_conn, query_one
 from videocreator.paths import find_ffmpeg_binary
@@ -294,7 +294,7 @@ def test_fit_storyboard_selects_1024_then_768_then_none_and_handles_corrupt_file
 def test_score_studio_video_fits_large_storyboard_within_budget_and_saves_score(
     tmp_path: Path,
 ) -> None:
-    paths = create_app(data_dir=tmp_path / "app_fit", start_worker=False).state.paths
+    paths = make_paths(tmp_path / "app_fit")
     sb = _make_noisy_storyboard_jpg(tmp_path / "sb_fit.jpg")
     clean_mp4 = _make_vertical_mp4(tmp_path / "clean.mp4", noisy=False, duration_s=12.0)
 
@@ -326,7 +326,7 @@ def test_score_studio_video_fits_large_storyboard_within_budget_and_saves_score(
 def test_score_studio_video_omits_storyboard_when_frames_leave_no_budget(
     tmp_path: Path,
 ) -> None:
-    paths = create_app(data_dir=tmp_path / "app_heavy", start_worker=False).state.paths
+    paths = make_paths(tmp_path / "app_heavy")
     sb = _make_noisy_storyboard_jpg(tmp_path / "sb_heavy.jpg")
     heavy_mp4 = _make_vertical_mp4(tmp_path / "heavy.mp4", noisy=True, duration_s=12.0)
 

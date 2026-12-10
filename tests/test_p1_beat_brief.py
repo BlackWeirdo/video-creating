@@ -11,9 +11,10 @@ from pydantic import BaseModel
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fakes.fake_muse_gateway import FakeMuseGatewayServer  # noqa: E402
+from support.db import make_paths  # noqa: E402
+from support.media import sample_png, solid_video  # noqa: E402
 
 from videocreator.ai.base import AIProvider
-from videocreator.app import create_app
 from videocreator.config import load_settings, save_settings
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.muse_gateway.dispatcher import run_muse_dispatcher_tick
@@ -23,7 +24,6 @@ from videocreator.pipeline.asset_resolver import (
     plan_missing_beats,
     run_resolve_assets_job,
 )
-from videocreator.pipeline.ffmpeg import run_ffmpeg
 from videocreator.pipeline.qa_gates import evaluate_hard_gates
 from videocreator.products import add_product_image, create_product
 from videocreator.trends.suggest import (
@@ -40,43 +40,11 @@ T = TypeVar("T", bound=BaseModel)
 
 
 def _make_sample_video(dest: Path, duration_s: float = 4.5) -> Path:
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    run_ffmpeg(
-        [
-            "-f",
-            "lavfi",
-            "-i",
-            f"color=c=0x0284c7:s=360x640:d={duration_s}",
-            "-vf",
-            "drawbox=x=40:y=80:w=280:h=420:color=0xfacc15@0.8:t=fill,format=yuv420p",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "ultrafast",
-            "-an",
-            str(dest.resolve()),
-        ],
-        allow_creative_filters=True,
-    )
-    return dest
+    return solid_video(dest, width=360, height=640, duration_s=duration_s, color="0x0284c7")
 
 
 def _make_sample_png(dest: Path) -> Path:
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    run_ffmpeg(
-        [
-            "-f",
-            "lavfi",
-            "-i",
-            "color=c=0x10b981:s=320x320:d=0.1",
-            "-frames:v",
-            "1",
-            "-c:v",
-            "png",
-            str(dest.resolve()),
-        ]
-    )
-    return dest
+    return sample_png(dest, color="0x10b981", size="320x320")
 
 
 class BeatBriefSuggestWriter(AIProvider):
@@ -174,8 +142,7 @@ class BeatBriefSuggestWriter(AIProvider):
 def test_five_beat_brief_creates_two_muse_tasks_one_text_card_and_passes_backdrop_gate(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data")
 
     with FakeMuseGatewayServer(tmp_path) as gw:
         cfg = load_settings(paths.config_file)
@@ -384,8 +351,7 @@ def test_five_beat_brief_creates_two_muse_tasks_one_text_card_and_passes_backdro
 def test_text_card_not_capped_by_muse_limit_and_works_without_muse_for_pure_text_card(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_cap", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_cap")
     ws_id = create_workspace(
         paths.db_file,
         name="Kênh Kiến Thức",
@@ -548,8 +514,7 @@ def test_text_card_shot_excluded_from_shared_library_except_when_preferred(
     from videocreator.pipeline.plan_store import load_source_shots
     from videocreator.trends.suggest import summarize_shot_library
 
-    app = create_app(data_dir=tmp_path / "data_tc_iso", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_tc_iso")
     ws_id = create_workspace(
         paths.db_file,
         name="Kênh Độc Lập Thẻ Chữ",
@@ -704,8 +669,7 @@ def test_br_prd_08_kept_for_all_footage_beats_and_relaxed_when_beat_needs_genera
     from videocreator.pipeline.planner import create_remix_plans
     from videocreator.trends.suggestion_formula import load_suggestion_formula
 
-    app = create_app(data_dir=tmp_path / "data_br08", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_br08")
     ws_id = create_workspace(
         paths.db_file,
         name="Kênh BR08",
