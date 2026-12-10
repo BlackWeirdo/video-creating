@@ -40,15 +40,14 @@ from videocreator.trends.youtube import (
 )
 
 TEST_HTTP_TIMEOUT_S = 10.0
+_StatusEval = tuple[str, str, str | None, str | None, bool, str | None]
 
 
 def _conn_check_key(source_name: str) -> str:
     return f"trend_conn_check:{source_name}"
 
 
-def _load_connection_check(
-    db_file: Path, source_name: str, expected_fp: str
-) -> dict[str, Any] | None:
+def _load_connection_check(db_file: Path, source_name: str, expected_fp: str) -> dict[str, Any] | None:
     if not expected_fp:
         return None
     data = loads_or(get_setting(db_file, _conn_check_key(source_name), ""), None)
@@ -58,13 +57,7 @@ def _load_connection_check(
 
 
 def _save_connection_check(
-    db_file: Path,
-    source_name: str,
-    *,
-    ok: bool,
-    message: str,
-    fingerprint: str,
-    now_dt: datetime | None = None,
+    db_file: Path, source_name: str, *, ok: bool, message: str, fingerprint: str, now_dt: datetime | None = None
 ) -> dict[str, Any]:
     payload = {
         "ok": bool(ok),
@@ -79,18 +72,11 @@ def _save_connection_check(
 def _get_ig_account_row(db_file: Path) -> dict[str, Any] | None:
     return query_one(
         db_file,
-        """
-        SELECT external_id, secret_key
-        FROM accounts
-        WHERE platform = 'instagram' AND enabled = 1
-        ORDER BY id ASC LIMIT 1
-        """,
+        "SELECT external_id, secret_key FROM accounts WHERE platform = 'instagram' AND enabled = 1 ORDER BY id ASC LIMIT 1",
     )
 
 
-def _source_credential_fingerprint(
-    paths: AppPaths, secrets: SecretsStore, source_name: str
-) -> str:
+def _source_credential_fingerprint(paths: AppPaths, secrets: SecretsStore, source_name: str) -> str:
     if source_name == "youtube":
         return secret_fingerprint(secrets.get("YOUTUBE_API_KEY"))
     apify_tok = secrets.get(APIFY_TOKEN_KEY)
@@ -152,6 +138,124 @@ def _ig_hashtag_quota_info(
     return len(active_dts), local_reopen
 
 
+def _evaluate_youtube_status(
+    paths: AppPaths,
+    secrets: SecretsStore,
+    conn_check: dict[str, Any] | None,
+    now_dt: datetime | None,
+) -> _StatusEval:
+    fmt_err = validate_youtube_api_key_format(secrets.get("YOUTUBE_API_KEY"))
+    if fmt_err:
+        return "locked", fmt_err, None, None, False, None
+    used = get_youtube_quota_used(paths.db_file)
+    quota_summary = f"{used:,}/{DAILY_YOUTUBE_QUOTA_LIMIT:,} units hôm nay"
+    if conn_check and not conn_check.get("ok"):
+        reason = str(conn_check.get("message") or "Key YOUTUBE_API_KEY không hợp lệ.")
+        return "locked", reason, None, quota_summary, True, None
+    if used + SEARCH_COST_UNITS + VIDEOS_COST_UNITS > DAILY_YOUTUBE_QUOTA_LIMIT:
+        reopens_at = _next_youtube_reset_local_label(paths.db_file, now_dt)
+        reason = f"Hết quota YouTube hôm nay ({quota_summary}), mở lại lúc {reopens_at}."
+        return "temporarily_locked", reason, reopens_at, quota_summary, True, None
+    return "ready", f"Sẵn sàng ({quota_summary})", None, quota_summary, True, None
+
+
+def _evaluate_apify_status(
+    apify_usage: dict[str, Any] | None,
+    conn_check: dict[str, Any] | None,
+) -> _StatusEval:
+    quota_summary = (
+        f"Apify: ${apify_usage['used_usd']:.2f}/${apify_usage['ceiling_usd']:.2f}/tháng"
+        if (apify_usage and apify_usage.get("used_usd") is not None)
+        else None
+    )
+    warning = str(apify_usage["warning"]) if (apify_usage and apify_usage.get("warning")) else None
+    if conn_check and not conn_check.get("ok"):
+        reason = str(conn_check.get("message") or "Key APIFY_API_TOKEN không hợp lệ.")
+        return "locked", reason, None, quota_summary, True, warning
+    if apify_usage and apify_usage.get("auth_error"):
+        reason = str(apify_usage.get("message") or "Key APIFY_API_TOKEN không hợp lệ (HTTP 401).")
+        return "locked", reason, None, quota_summary, True, warning
+    if apify_usage and apify_usage.get("over_budget"):
+        reason = str(apify_usage.get("message") or "Apify đã vượt trần chi tiêu tháng.")
+        return "temporarily_locked", reason, "chu kỳ thanh toán tháng sau", quota_summary, True, warning
+    reason = f"Sẵn sàng ({quota_summary})" if quota_summary else "Sẵn sàng (qua Apify)"
+    return "ready", reason, None, quota_summary, True, warning
+
+
+def _evaluate_ig_official_status(
+    paths: AppPaths,
+    secrets: SecretsStore,
+    name: str,
+    conn_check: dict[str, Any] | None,
+    now_dt: datetime | None,
+) -> _StatusEval:
+    row = _get_ig_account_row(paths.db_file)
+    if not (row and secrets.get(str(row["secret_key"]))):
+        return (
+            "locked",
+            "Chưa kết nối tài khoản Instagram Business (tại Duyệt & Lịch đăng) và chưa có APIFY_API_TOKEN.",
+            None,
+            None,
+            False,
+            None,
+        )
+    if conn_check and not conn_check.get("ok"):
+        reason = str(conn_check.get("message") or "Token Instagram Business không hợp lệ hoặc đã hết hạn.")
+        return "locked", reason, None, None, True, None
+    if name == "ig_hashtag":
+        used_tags, reopen_str = _ig_hashtag_quota_info(paths.db_file, now_dt)
+        quota_summary = f"{used_tags}/{MAX_HASHTAGS_PER_7_DAYS} hashtag trong 7 ngày"
+        if used_tags >= MAX_HASHTAGS_PER_7_DAYS:
+            reopens_at = reopen_str or "sau 7 ngày"
+            reason = f"Đã chạm giới hạn {quota_summary}, mở lại lúc {reopens_at}."
+            return "temporarily_locked", reason, reopens_at, quota_summary, True, None
+        return "ready", f"Sẵn sàng ({quota_summary})", None, quota_summary, True, None
+    return "ready", "Sẵn sàng (Instagram Business)", None, None, True, None
+
+
+def _evaluate_single_source_state(
+    paths: AppPaths,
+    secrets: SecretsStore,
+    name: str,
+    *,
+    is_apify: bool,
+    has_apify: bool,
+    apify_usage: dict[str, Any] | None,
+    conn_check: dict[str, Any] | None,
+    now_dt: datetime | None,
+) -> _StatusEval:
+    if name == "youtube":
+        return _evaluate_youtube_status(paths, secrets, conn_check, now_dt)
+    if is_apify and has_apify:
+        return _evaluate_apify_status(apify_usage, conn_check)
+    if name == "tiktok":
+        return "locked", "Thiếu khóa APIFY_API_TOKEN trong Cài đặt → Kho Khóa API.", None, None, False, None
+    if name == "facebook":
+        return (
+            "locked",
+            "Thiếu APIFY_API_TOKEN để quét tự động Fanpage/Profile Facebook (không có token hãy dán từng link Reel ở cột bên phải).",
+            None,
+            None,
+            False,
+            None,
+        )
+    if name in ("ig_discovery", "ig_hashtag"):
+        return _evaluate_ig_official_status(paths, secrets, name, conn_check, now_dt)
+    if not secrets.has("META_AD_LIBRARY_TOKEN"):
+        return (
+            "locked",
+            "Thiếu META_AD_LIBRARY_TOKEN hoặc APIFY_API_TOKEN trong Cài đặt → Kho Khóa API.",
+            None,
+            None,
+            False,
+            None,
+        )
+    if conn_check and not conn_check.get("ok"):
+        reason = str(conn_check.get("message") or "META_AD_LIBRARY_TOKEN không hợp lệ.")
+        return "locked", reason, None, None, True, None
+    return "ready", "Sẵn sàng (Meta Ad Library EU)", None, None, True, None
+
+
 def evaluate_source_statuses(
     paths: AppPaths,
     secrets: SecretsStore,
@@ -167,12 +271,13 @@ def evaluate_source_statuses(
     has_apify = secrets.has(APIFY_TOKEN_KEY)
     apify_usage: dict[str, Any] | None = apify_usage_override
     if has_apify and apify_usage is None:
-        if check_apify_live:
-            apify_usage = fetch_apify_usage_cached(
+        apify_usage = (
+            fetch_apify_usage_cached(
                 paths, secrets, http_client=http_client, api_base=apify_api_base, now_dt=now_dt
             )
-        else:
-            apify_usage = get_cached_apify_usage(paths, secrets)
+            if check_apify_live
+            else get_cached_apify_usage(paths, secrets)
+        )
 
     out: list[dict[str, Any]] = []
     for name in CANONICAL_SOURCE_ORDER:
@@ -182,105 +287,18 @@ def evaluate_source_statuses(
         is_apify = isinstance(adapter, APIFY_SOURCE_CLASSES)
         mode = "apify" if (is_apify and has_apify) else ("apify" if name == "tiktok" else "official")
         mode_label = "qua Apify" if (is_apify and has_apify) else "API chính thức"
-
         fp = _source_credential_fingerprint(paths, secrets, name)
         conn_check = _load_connection_check(paths.db_file, name, fp)
-
-        state = "ready"
-        reason = "Sẵn sàng"
-        reopens_at: str | None = None
-        quota_summary: str | None = None
-        can_test = False
-        warning: str | None = None
-
-        if name == "youtube":
-            yt_raw = secrets.get("YOUTUBE_API_KEY")
-            fmt_err = validate_youtube_api_key_format(yt_raw)
-            if fmt_err:
-                state = "locked"
-                reason = fmt_err
-            else:
-                can_test = True
-                used = get_youtube_quota_used(paths.db_file)
-                quota_summary = f"{used:,}/{DAILY_YOUTUBE_QUOTA_LIMIT:,} units hôm nay"
-                if conn_check and not conn_check.get("ok"):
-                    state = "locked"
-                    reason = str(conn_check.get("message") or "Key YOUTUBE_API_KEY không hợp lệ.")
-                elif used + SEARCH_COST_UNITS + VIDEOS_COST_UNITS > DAILY_YOUTUBE_QUOTA_LIMIT:
-                    reopens_at = _next_youtube_reset_local_label(paths.db_file, now_dt)
-                    state = "temporarily_locked"
-                    reason = f"Hết quota YouTube hôm nay ({quota_summary}), mở lại lúc {reopens_at}."
-                else:
-                    state = "ready"
-                    reason = f"Sẵn sàng ({quota_summary})"
-
-        elif is_apify and has_apify:
-            can_test = True
-            if apify_usage and apify_usage.get("used_usd") is not None:
-                quota_summary = f"Apify: ${apify_usage['used_usd']:.2f}/${apify_usage['ceiling_usd']:.2f}/tháng"
-            if apify_usage and apify_usage.get("warning"):
-                warning = str(apify_usage["warning"])
-
-            if conn_check and not conn_check.get("ok"):
-                state = "locked"
-                reason = str(conn_check.get("message") or "Key APIFY_API_TOKEN không hợp lệ.")
-            elif apify_usage and apify_usage.get("auth_error"):
-                state = "locked"
-                reason = str(apify_usage.get("message") or "Key APIFY_API_TOKEN không hợp lệ (HTTP 401).")
-            elif apify_usage and apify_usage.get("over_budget"):
-                state = "temporarily_locked"
-                reopens_at = "chu kỳ thanh toán tháng sau"
-                reason = str(apify_usage.get("message") or "Apify đã vượt trần chi tiêu tháng.")
-            else:
-                state = "ready"
-                reason = f"Sẵn sàng ({quota_summary})" if quota_summary else "Sẵn sàng (qua Apify)"
-
-        elif name == "tiktok":
-            state = "locked"
-            reason = "Thiếu khóa APIFY_API_TOKEN trong Cài đặt → Kho Khóa API."
-
-        elif name == "facebook":
-            state = "locked"
-            reason = "Thiếu APIFY_API_TOKEN để quét tự động Fanpage/Profile Facebook (không có token hãy dán từng link Reel ở cột bên phải)."
-
-        elif name in ("ig_discovery", "ig_hashtag"):
-            row = _get_ig_account_row(paths.db_file)
-            has_ig = bool(row and secrets.get(str(row["secret_key"])))
-            if not has_ig:
-                state = "locked"
-                reason = "Chưa kết nối tài khoản Instagram Business (tại Duyệt & Lịch đăng) và chưa có APIFY_API_TOKEN."
-            else:
-                can_test = True
-                if conn_check and not conn_check.get("ok"):
-                    state = "locked"
-                    reason = str(conn_check.get("message") or "Token Instagram Business không hợp lệ hoặc đã hết hạn.")
-                elif name == "ig_hashtag":
-                    used_tags, reopen_str = _ig_hashtag_quota_info(paths.db_file, now_dt)
-                    quota_summary = f"{used_tags}/{MAX_HASHTAGS_PER_7_DAYS} hashtag trong 7 ngày"
-                    if used_tags >= MAX_HASHTAGS_PER_7_DAYS:
-                        state = "temporarily_locked"
-                        reopens_at = reopen_str or "sau 7 ngày"
-                        reason = f"Đã chạm giới hạn {quota_summary}, mở lại lúc {reopens_at}."
-                    else:
-                        state = "ready"
-                        reason = f"Sẵn sàng ({quota_summary})"
-                else:
-                    state = "ready"
-                    reason = "Sẵn sàng (Instagram Business)"
-
-        elif name == "ad_library":
-            if not secrets.has("META_AD_LIBRARY_TOKEN"):
-                state = "locked"
-                reason = "Thiếu META_AD_LIBRARY_TOKEN hoặc APIFY_API_TOKEN trong Cài đặt → Kho Khóa API."
-            else:
-                can_test = True
-                if conn_check and not conn_check.get("ok"):
-                    state = "locked"
-                    reason = str(conn_check.get("message") or "META_AD_LIBRARY_TOKEN không hợp lệ.")
-                else:
-                    state = "ready"
-                    reason = "Sẵn sàng (Meta Ad Library EU)"
-
+        state, reason, reopens_at, quota_summary, can_test, warning = _evaluate_single_source_state(
+            paths,
+            secrets,
+            name,
+            is_apify=is_apify,
+            has_apify=has_apify,
+            apify_usage=apify_usage,
+            conn_check=conn_check,
+            now_dt=now_dt,
+        )
         out.append(
             {
                 "name": name,
@@ -325,176 +343,141 @@ def evaluate_source_statuses(
     return out
 
 
-def probe_source_connection(
-    paths: AppPaths,
-    secrets: SecretsStore,
-    source_name: str,
-    *,
-    http_client: httpx.Client | None = None,
-    youtube_api_base: str = YOUTUBE_API_BASE,
-    apify_api_base: str = APIFY_API,
-    graph_base_url: str = GRAPH_BASE_URL,
-    now_dt: datetime | None = None,
+def _extract_api_error(resp: httpx.Response) -> str:
+    try:
+        data = resp.json()
+        if isinstance(data, dict):
+            err = data.get("error")
+            if isinstance(err, dict):
+                return str(err.get("message") or "")[:120]
+            if isinstance(err, str):
+                return err[:120]
+    except Exception:
+        pass
+    return ""
+
+
+def _probe_youtube_connection(
+    paths: AppPaths, secrets: SecretsStore, fp: str, *, http_client: httpx.Client | None, youtube_api_base: str, now_dt: datetime | None
 ) -> dict[str, Any]:
-    """Runs ONE cheapest possible live check for `source_name` and persists the result."""
-    clean = source_name.strip()
-    if clean not in SOURCE_METADATA:
-        raise ValueError(f"Nguồn '{clean}' không tồn tại.")
+    api_key = (secrets.get("YOUTUBE_API_KEY") or "").strip()
+    fmt_err = validate_youtube_api_key_format(api_key)
+    if fmt_err:
+        if api_key:
+            _save_connection_check(paths.db_file, "youtube", ok=False, message=fmt_err, fingerprint=fp, now_dt=now_dt)
+        return {"source": "youtube", "ok": False, "state": "locked", "message": fmt_err}
 
-    has_apify = secrets.has(APIFY_TOKEN_KEY)
-    fp = _source_credential_fingerprint(paths, secrets, clean)
-
-    if clean == "youtube":
-        api_key = (secrets.get("YOUTUBE_API_KEY") or "").strip()
-        fmt_err = validate_youtube_api_key_format(api_key)
-        if fmt_err:
-            if api_key:
-                _save_connection_check(paths.db_file, clean, ok=False, message=fmt_err, fingerprint=fp, now_dt=now_dt)
-            return {
-                "source": clean,
-                "ok": False,
-                "state": "locked",
-                "message": fmt_err,
-            }
-        own = http_client is None
-        client = http_client or httpx.Client(timeout=TEST_HTTP_TIMEOUT_S)
-        try:
-            resp = client.get(
-                f"{youtube_api_base.rstrip('/')}/videos",
-                params={"part": "id", "id": "dQw4w9WgXcQ", "key": api_key},
-            )
-            if resp.status_code == 200:
-                add_youtube_quota_used(paths.db_file, VIDEOS_COST_UNITS)
-                msg = "Kết nối YouTube Data API v3 thành công (tốn 1 unit)."
-                _save_connection_check(paths.db_file, clean, ok=True, message=msg, fingerprint=fp, now_dt=now_dt)
-                return {"source": clean, "ok": True, "state": "ready", "message": msg}
-            vi_msg, is_auth_err = format_youtube_http_error(resp)
-            if resp.status_code == 403 and not is_auth_err:
-                reopen = _next_youtube_reset_local_label(paths.db_file, now_dt)
-                return {
-                    "source": clean,
-                    "ok": False,
-                    "state": "temporarily_locked",
-                    "message": f"YouTube báo hết quota hôm nay (mở lại lúc {reopen}).",
-                }
-            _save_connection_check(paths.db_file, clean, ok=False, message=vi_msg, fingerprint=fp, now_dt=now_dt)
-            return {"source": clean, "ok": False, "state": "locked", "message": vi_msg}
-        except Exception as exc:
-            return {
-                "source": clean,
-                "ok": False,
-                "state": "ready",
-                "message": f"Không kết nối được tới YouTube API ({exc.__class__.__name__}). Thử lại sau.",
-            }
-        finally:
-            if own:
-                client.close()
-
-    if has_apify and clean in ("tiktok", "facebook", "ig_discovery", "ig_hashtag", "ad_library"):
-        usage = fetch_apify_usage_cached(
-            paths,
-            secrets,
-            force_refresh=True,
-            http_client=http_client,
-            api_base=apify_api_base,
-            now_dt=now_dt,
+    own = http_client is None
+    client = http_client or httpx.Client(timeout=TEST_HTTP_TIMEOUT_S)
+    try:
+        resp = client.get(
+            f"{youtube_api_base.rstrip('/')}/videos",
+            params={"part": "id", "id": "dQw4w9WgXcQ", "key": api_key},
         )
-        assert usage is not None
-        apify_sources = ("tiktok", "facebook", "ig_discovery", "ig_hashtag", "ad_library")
-        if usage.get("auth_error"):
-            msg = str(usage.get("message") or "Key APIFY_API_TOKEN không hợp lệ (HTTP 401).")
-            for s in apify_sources:
-                _save_connection_check(paths.db_file, s, ok=False, message=msg, fingerprint=fp, now_dt=now_dt)
-            return {"source": clean, "ok": False, "state": "locked", "message": msg, "apify_usage": usage}
-        if usage.get("warning"):
-            return {"source": clean, "ok": False, "state": "ready", "message": str(usage["warning"]), "apify_usage": usage}
-        if usage.get("over_budget"):
-            msg = str(usage.get("message") or "Apify đã vượt trần chi tiêu tháng.")
-            for s in apify_sources:
-                _save_connection_check(paths.db_file, s, ok=True, message="Token hợp lệ nhưng đã vượt trần tháng.", fingerprint=fp, now_dt=now_dt)
-            return {"source": clean, "ok": False, "state": "temporarily_locked", "message": msg, "apify_usage": usage}
-        msg = f"Kết nối Apify thành công ({usage.get('message')})."
+        if resp.status_code == 200:
+            add_youtube_quota_used(paths.db_file, VIDEOS_COST_UNITS)
+            msg = "Kết nối YouTube Data API v3 thành công (tốn 1 unit)."
+            _save_connection_check(paths.db_file, "youtube", ok=True, message=msg, fingerprint=fp, now_dt=now_dt)
+            return {"source": "youtube", "ok": True, "state": "ready", "message": msg}
+        vi_msg, is_auth_err = format_youtube_http_error(resp)
+        if resp.status_code == 403 and not is_auth_err:
+            reopen = _next_youtube_reset_local_label(paths.db_file, now_dt)
+            return {
+                "source": "youtube",
+                "ok": False,
+                "state": "temporarily_locked",
+                "message": f"YouTube báo hết quota hôm nay (mở lại lúc {reopen}).",
+            }
+        _save_connection_check(paths.db_file, "youtube", ok=False, message=vi_msg, fingerprint=fp, now_dt=now_dt)
+        return {"source": "youtube", "ok": False, "state": "locked", "message": vi_msg}
+    except Exception as exc:
+        return {
+            "source": "youtube",
+            "ok": False,
+            "state": "ready",
+            "message": f"Không kết nối được tới YouTube API ({exc.__class__.__name__}). Thử lại sau.",
+        }
+    finally:
+        if own:
+            client.close()
+
+
+def _probe_apify_connection(
+    paths: AppPaths, secrets: SecretsStore, clean: str, fp: str, *, http_client: httpx.Client | None, apify_api_base: str, now_dt: datetime | None
+) -> dict[str, Any]:
+    usage = fetch_apify_usage_cached(
+        paths, secrets, force_refresh=True, http_client=http_client, api_base=apify_api_base, now_dt=now_dt
+    )
+    assert usage is not None
+    apify_sources = ("tiktok", "facebook", "ig_discovery", "ig_hashtag", "ad_library")
+    if usage.get("auth_error"):
+        msg = str(usage.get("message") or "Key APIFY_API_TOKEN không hợp lệ (HTTP 401).")
         for s in apify_sources:
-            _save_connection_check(paths.db_file, s, ok=True, message=msg, fingerprint=fp, now_dt=now_dt)
-        return {"source": clean, "ok": True, "state": "ready", "message": msg, "apify_usage": usage}
+            _save_connection_check(paths.db_file, s, ok=False, message=msg, fingerprint=fp, now_dt=now_dt)
+        return {"source": clean, "ok": False, "state": "locked", "message": msg, "apify_usage": usage}
+    if usage.get("warning"):
+        return {"source": clean, "ok": False, "state": "ready", "message": str(usage["warning"]), "apify_usage": usage}
+    if usage.get("over_budget"):
+        msg = str(usage.get("message") or "Apify đã vượt trần chi tiêu tháng.")
+        for s in apify_sources:
+            _save_connection_check(paths.db_file, s, ok=True, message="Token hợp lệ nhưng đã vượt trần tháng.", fingerprint=fp, now_dt=now_dt)
+        return {"source": clean, "ok": False, "state": "temporarily_locked", "message": msg, "apify_usage": usage}
+    msg = f"Kết nối Apify thành công ({usage.get('message')})."
+    for s in apify_sources:
+        _save_connection_check(paths.db_file, s, ok=True, message=msg, fingerprint=fp, now_dt=now_dt)
+    return {"source": clean, "ok": True, "state": "ready", "message": msg, "apify_usage": usage}
 
-    if clean == "tiktok":
-        return {
-            "source": clean,
-            "ok": False,
-            "state": "locked",
-            "message": "Chưa cài APIFY_API_TOKEN trong Cài đặt → Kho Khóa API.",
-        }
 
-    if clean == "facebook":
-        return {
-            "source": clean,
-            "ok": False,
-            "state": "locked",
-            "message": FACEBOOK_MANUAL_REASON,
-        }
-
-    if clean in ("ig_discovery", "ig_hashtag"):
-        row = _get_ig_account_row(paths.db_file)
-        tok = secrets.get(str(row["secret_key"])) if row else None
-        if not row or not tok:
-            return {
-                "source": clean,
-                "ok": False,
-                "state": "locked",
-                "message": "Chưa kết nối tài khoản Instagram Business hoặc APIFY_API_TOKEN.",
-            }
-        ig_id = str(row["external_id"])
-        own = http_client is None
-        client = http_client or httpx.Client(timeout=TEST_HTTP_TIMEOUT_S)
-        try:
-            resp = client.get(
-                f"{graph_base_url.rstrip('/')}/{ig_id}",
-                params={"fields": "id,username", "access_token": tok},
-            )
-            if resp.status_code == 200:
-                uname = str((resp.json() or {}).get("username") or ig_id)
-                msg = f"Kết nối Instagram Business (@{uname}) thành công."
-                for s in ("ig_discovery", "ig_hashtag"):
-                    _save_connection_check(paths.db_file, s, ok=True, message=msg, fingerprint=fp, now_dt=now_dt)
-                return {"source": clean, "ok": True, "state": "ready", "message": msg}
-            err_msg = _extract_api_error(resp)
-            msg = f"Token Instagram Business không hợp lệ hoặc hết hạn (HTTP {resp.status_code}{': ' + err_msg if err_msg else ''})."
+def _probe_ig_connection(
+    paths: AppPaths, secrets: SecretsStore, clean: str, fp: str, *, http_client: httpx.Client | None, graph_base_url: str, now_dt: datetime | None
+) -> dict[str, Any]:
+    row = _get_ig_account_row(paths.db_file)
+    tok = secrets.get(str(row["secret_key"])) if row else None
+    if not row or not tok:
+        return {"source": clean, "ok": False, "state": "locked", "message": "Chưa kết nối tài khoản Instagram Business hoặc APIFY_API_TOKEN."}
+    ig_id = str(row["external_id"])
+    own = http_client is None
+    client = http_client or httpx.Client(timeout=TEST_HTTP_TIMEOUT_S)
+    try:
+        resp = client.get(
+            f"{graph_base_url.rstrip('/')}/{ig_id}",
+            params={"fields": "id,username", "access_token": tok},
+        )
+        if resp.status_code == 200:
+            uname = str((resp.json() or {}).get("username") or ig_id)
+            msg = f"Kết nối Instagram Business (@{uname}) thành công."
             for s in ("ig_discovery", "ig_hashtag"):
-                _save_connection_check(paths.db_file, s, ok=False, message=msg, fingerprint=fp, now_dt=now_dt)
-            return {"source": clean, "ok": False, "state": "locked", "message": msg}
-        except Exception as exc:
-            return {
-                "source": clean,
-                "ok": False,
-                "state": "ready",
-                "message": f"Không kết nối được tới Meta Graph API ({exc.__class__.__name__}).",
-            }
-        finally:
-            if own:
-                client.close()
+                _save_connection_check(paths.db_file, s, ok=True, message=msg, fingerprint=fp, now_dt=now_dt)
+            return {"source": clean, "ok": True, "state": "ready", "message": msg}
+        err_msg = _extract_api_error(resp)
+        msg = f"Token Instagram Business không hợp lệ hoặc hết hạn (HTTP {resp.status_code}{': ' + err_msg if err_msg else ''})."
+        for s in ("ig_discovery", "ig_hashtag"):
+            _save_connection_check(paths.db_file, s, ok=False, message=msg, fingerprint=fp, now_dt=now_dt)
+        return {"source": clean, "ok": False, "state": "locked", "message": msg}
+    except Exception as exc:
+        return {
+            "source": clean,
+            "ok": False,
+            "state": "ready",
+            "message": f"Không kết nối được tới Meta Graph API ({exc.__class__.__name__}).",
+        }
+    finally:
+        if own:
+            client.close()
 
-    # ad_library (official Meta token)
+
+def _probe_ad_library_connection(
+    paths: AppPaths, secrets: SecretsStore, clean: str, fp: str, *, http_client: httpx.Client | None, graph_base_url: str, now_dt: datetime | None
+) -> dict[str, Any]:
     token = secrets.get("META_AD_LIBRARY_TOKEN") or ""
     if not token:
-        return {
-            "source": clean,
-            "ok": False,
-            "state": "locked",
-            "message": "Chưa cài META_AD_LIBRARY_TOKEN hoặc APIFY_API_TOKEN.",
-        }
+        return {"source": clean, "ok": False, "state": "locked", "message": "Chưa cài META_AD_LIBRARY_TOKEN hoặc APIFY_API_TOKEN."}
     own = http_client is None
     client = http_client or httpx.Client(timeout=TEST_HTTP_TIMEOUT_S)
     try:
         resp = client.get(
             f"{graph_base_url.rstrip('/')}/ads_archive",
-            params={
-                "ad_reached_countries": '["DE"]',
-                "search_terms": "test",
-                "limit": 1,
-                "fields": "id",
-                "access_token": token,
-            },
+            params={"ad_reached_countries": '["DE"]', "search_terms": "test", "limit": 1, "fields": "id", "access_token": token},
         )
         if resp.status_code == 200:
             msg = "Kết nối Meta Ad Library API thành công."
@@ -516,18 +499,47 @@ def probe_source_connection(
             client.close()
 
 
-def _extract_api_error(resp: httpx.Response) -> str:
-    try:
-        data = resp.json()
-        if isinstance(data, dict):
-            err = data.get("error")
-            if isinstance(err, dict):
-                return str(err.get("message") or "")[:120]
-            if isinstance(err, str):
-                return err[:120]
-    except Exception:
-        pass
-    return ""
+def probe_source_connection(
+    paths: AppPaths,
+    secrets: SecretsStore,
+    source_name: str,
+    *,
+    http_client: httpx.Client | None = None,
+    youtube_api_base: str = YOUTUBE_API_BASE,
+    apify_api_base: str = APIFY_API,
+    graph_base_url: str = GRAPH_BASE_URL,
+    now_dt: datetime | None = None,
+) -> dict[str, Any]:
+    """Runs ONE cheapest possible live check for `source_name` and persists the result."""
+    clean = source_name.strip()
+    if clean not in SOURCE_METADATA:
+        raise ValueError(f"Nguồn '{clean}' không tồn tại.")
+
+    fp = _source_credential_fingerprint(paths, secrets, clean)
+    if clean == "youtube":
+        return _probe_youtube_connection(
+            paths, secrets, fp, http_client=http_client, youtube_api_base=youtube_api_base, now_dt=now_dt
+        )
+    if secrets.has(APIFY_TOKEN_KEY) and clean in ("tiktok", "facebook", "ig_discovery", "ig_hashtag", "ad_library"):
+        return _probe_apify_connection(
+            paths, secrets, clean, fp, http_client=http_client, apify_api_base=apify_api_base, now_dt=now_dt
+        )
+    if clean == "tiktok":
+        return {
+            "source": clean,
+            "ok": False,
+            "state": "locked",
+            "message": "Chưa cài APIFY_API_TOKEN trong Cài đặt → Kho Khóa API.",
+        }
+    if clean == "facebook":
+        return {"source": clean, "ok": False, "state": "locked", "message": FACEBOOK_MANUAL_REASON}
+    if clean in ("ig_discovery", "ig_hashtag"):
+        return _probe_ig_connection(
+            paths, secrets, clean, fp, http_client=http_client, graph_base_url=graph_base_url, now_dt=now_dt
+        )
+    return _probe_ad_library_connection(
+        paths, secrets, clean, fp, http_client=http_client, graph_base_url=graph_base_url, now_dt=now_dt
+    )
 
 
 __all__ = [
