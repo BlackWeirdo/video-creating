@@ -70,3 +70,6 @@ target-version = "py311"
 [tool.ruff.lint]
 select = ["E", "F", "I", "W"]
 ignore = ["E501"]
+
+[tool.uv]
+override-dependencies = ["gradio ; sys_platform == 'never'"]
