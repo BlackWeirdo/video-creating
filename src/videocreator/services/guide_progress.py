@@ -68,16 +68,9 @@ def get_guide_progress(
         """,
         (ws_id,),
     )
-    total_shots = _cnt(
-        db,
-        """
-        SELECT COUNT(*) AS c FROM shots s
-        LEFT JOIN footage f ON s.footage_id = f.id
-        LEFT JOIN assets a ON s.asset_id = a.id
-        WHERE COALESCE(f.workspace_id, a.workspace_id, 1) = ?
-        """,
-        (ws_id,),
-    )
+    from videocreator.pipeline.shot_library import count_workspace_shots
+
+    total_shots = count_workspace_shots(db, ws_id)
     characters_cnt = _cnt(
         db, "SELECT COUNT(*) AS c FROM characters WHERE workspace_id = ?", (ws_id,)
     )

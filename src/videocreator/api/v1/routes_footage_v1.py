@@ -18,6 +18,11 @@ from videocreator.jsonutil import loads_or, parse_int_list, parse_str_list
 from videocreator.paths import AppPaths
 from videocreator.pipeline.footage_import import ALLOWED_VIDEO_EXTENSIONS, import_footage_file
 from videocreator.pipeline.probe import ProbeError
+from videocreator.pipeline.shot_library import (
+    WORKSPACE_SHOT_EXPR,
+    get_workspace_shot,
+    list_workspace_shots,
+)
 from videocreator.products import product_name_map
 
 router = APIRouter()
@@ -222,24 +227,26 @@ def api_v1_list_shots(
     ws_id = resolve_workspace_id(paths.db_file, workspace_id)
     pmap = product_name_map(paths.db_file, workspace_id=ws_id)
 
-    sql = """
-        SELECT s.*, f.path AS footage_path, a.path AS asset_path, a.meta_json AS asset_meta_json,
-               COALESCE(f.workspace_id, a.workspace_id, 1) AS ws_id
-        FROM shots s
-        LEFT JOIN footage f ON s.footage_id = f.id
-        LEFT JOIN assets a ON s.asset_id = a.id
-        WHERE COALESCE(f.workspace_id, a.workspace_id, 1) = ?
-    """
-    params: list[Any] = [ws_id]
+    clauses: list[str] = []
+    params: list[Any] = []
     if footage_id is not None:
-        sql += " AND s.footage_id = ?"
+        clauses.append("s.footage_id = ?")
         params.append(int(footage_id))
     if has_product is not None:
-        sql += " AND s.has_product = ?"
+        clauses.append("s.has_product = ?")
         params.append(1 if has_product else 0)
-    sql += " ORDER BY s.footage_id DESC, s.idx ASC, s.id ASC"
 
-    rows = query_all(paths.db_file, sql, params)
+    rows = list_workspace_shots(
+        paths.db_file,
+        ws_id,
+        columns=(
+            "s.*, f.path AS footage_path, a.path AS asset_path, "
+            f"a.meta_json AS asset_meta_json, {WORKSPACE_SHOT_EXPR} AS ws_id"
+        ),
+        extra_where=" AND ".join(clauses),
+        params=params,
+        order_by="s.footage_id DESC, s.idx ASC, s.id ASC",
+    )
     items: list[dict[str, Any]] = []
     for r in rows:
         item = serialize_shot_row(r, pmap)
@@ -254,18 +261,7 @@ def api_v1_update_shot(
     request: Request, shot_id: int, body: ShotUpdateBody
 ) -> JSONResponse:
     paths: AppPaths = request.app.state.paths
-    row = query_one(
-        paths.db_file,
-        """
-        SELECT s.*, f.path AS footage_path, a.path AS asset_path, a.meta_json AS asset_meta_json,
-               COALESCE(f.workspace_id, a.workspace_id, 1) AS ws_id
-        FROM shots s
-        LEFT JOIN footage f ON s.footage_id = f.id
-        LEFT JOIN assets a ON s.asset_id = a.id
-        WHERE s.id = ?
-        """,
-        (shot_id,),
-    )
+    row = get_workspace_shot(paths.db_file, shot_id)
     if row is None:
         raise HTTPException(status_code=404, detail=f"Shot #{shot_id} not found")
 
@@ -324,18 +320,7 @@ def api_v1_update_shot(
             detail=f"has_product={next_has_prod}, focus_x={next_focus_x}",
         )
 
-    updated = query_one(
-        paths.db_file,
-        """
-        SELECT s.*, f.path AS footage_path, a.path AS asset_path, a.meta_json AS asset_meta_json,
-               COALESCE(f.workspace_id, a.workspace_id, 1) AS ws_id
-        FROM shots s
-        LEFT JOIN footage f ON s.footage_id = f.id
-        LEFT JOIN assets a ON s.asset_id = a.id
-        WHERE s.id = ?
-        """,
-        (shot_id,),
-    )
+    updated = get_workspace_shot(paths.db_file, shot_id)
     assert updated is not None
     ws_id = int(updated.get("ws_id") or 1)
     return JSONResponse(

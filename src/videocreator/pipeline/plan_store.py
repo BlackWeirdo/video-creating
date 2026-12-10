@@ -12,6 +12,7 @@ from videocreator.papercraft.planning import (
     filter_papercraft_shots,
 )
 from videocreator.paths import AppPaths
+from videocreator.pipeline.shot_library import list_workspace_shots
 
 
 LIBRARY_SHOT_LIMIT = 40
@@ -98,22 +99,18 @@ def load_source_shots(
         )
         all_shots: list[dict[str, Any]] = []
         if has_ws:
-            all_shots = query_all(
+            all_shots = list_workspace_shots(
                 paths.db_file,
-                """
-                SELECT s.*,
-                       COALESCE(json_extract(a.meta_json, '$.text_card'), 0) AS is_text_card,
-                       COALESCE(json_extract(a.meta_json, '$.studio_backdrop'), 0) AS is_backdrop,
-                       json_extract(a.meta_json, '$.source') AS asset_source,
-                       json_extract(a.meta_json, '$.world') AS papercraft_world
-                FROM shots s
-                LEFT JOIN footage f ON s.footage_id = f.id
-                LEFT JOIN assets a ON s.asset_id = a.id
-                WHERE COALESCE(f.workspace_id, a.workspace_id, 1) = ?
-                  AND COALESCE(json_extract(a.meta_json, '$.fidelity_rejected'), 0) != 1
-                ORDER BY s.quality DESC, s.id ASC
-                """,
-                (int(workspace_id),),  # type: ignore[arg-type]
+                int(workspace_id),  # type: ignore[arg-type]
+                columns=(
+                    "s.*, "
+                    "COALESCE(json_extract(a.meta_json, '$.text_card'), 0) AS is_text_card, "
+                    "COALESCE(json_extract(a.meta_json, '$.studio_backdrop'), 0) AS is_backdrop, "
+                    "json_extract(a.meta_json, '$.source') AS asset_source, "
+                    "json_extract(a.meta_json, '$.world') AS papercraft_world"
+                ),
+                extra_where="COALESCE(json_extract(a.meta_json, '$.fidelity_rejected'), 0) != 1",
+                order_by="s.quality DESC, s.id ASC",
             )
             all_shots = filter_papercraft_shots(all_shots, allowed_worlds, keep_ids=req_set)
             has_real_shot = any(
@@ -165,21 +162,17 @@ def load_source_shots(
                     int(workspace_id),  # type: ignore[arg-type]
                     str(ws_row.get("default_aspect_ratio") or "9:16"),
                 )
-                all_shots = query_all(
+                all_shots = list_workspace_shots(
                     paths.db_file,
-                    """
-                    SELECT s.*,
-                           COALESCE(json_extract(a.meta_json, '$.text_card'), 0) AS is_text_card,
-                           json_extract(a.meta_json, '$.source') AS asset_source,
-                           json_extract(a.meta_json, '$.world') AS papercraft_world
-                    FROM shots s
-                    LEFT JOIN footage f ON s.footage_id = f.id
-                    LEFT JOIN assets a ON s.asset_id = a.id
-                    WHERE COALESCE(f.workspace_id, a.workspace_id, 1) = ?
-                      AND COALESCE(json_extract(a.meta_json, '$.fidelity_rejected'), 0) != 1
-                    ORDER BY s.quality DESC, s.id ASC
-                    """,
-                    (int(workspace_id),),  # type: ignore[arg-type]
+                    int(workspace_id),  # type: ignore[arg-type]
+                    columns=(
+                        "s.*, "
+                        "COALESCE(json_extract(a.meta_json, '$.text_card'), 0) AS is_text_card, "
+                        "json_extract(a.meta_json, '$.source') AS asset_source, "
+                        "json_extract(a.meta_json, '$.world') AS papercraft_world"
+                    ),
+                    extra_where="COALESCE(json_extract(a.meta_json, '$.fidelity_rejected'), 0) != 1",
+                    order_by="s.quality DESC, s.id ASC",
                 )
                 all_shots = filter_papercraft_shots(all_shots, allowed_worlds, keep_ids=req_set)
                 all_shots = [

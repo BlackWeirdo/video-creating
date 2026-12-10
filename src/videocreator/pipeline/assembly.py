@@ -7,9 +7,10 @@ import wave
 from pathlib import Path
 from typing import Any
 
-from videocreator.db import get_conn, query_all, query_one
+from videocreator.db import get_conn, query_one
 from videocreator.paths import AppPaths
 from videocreator.pipeline.ffmpeg import RenderError, run_ffmpeg
+from videocreator.pipeline.shot_library import list_workspace_shots
 from videocreator.pipeline.subtitles import SubtitleEvent
 
 SEED_PALETTE: tuple[tuple[str, str], ...] = (
@@ -167,22 +168,17 @@ def ensure_full_ai_canvas_shot(paths: AppPaths, workspace_id: int, aspect_ratio:
 
 def _find_real_workspace_video(paths: AppPaths, workspace_id: int) -> Path | None:
     """Finds a real (non-backdrop, non-text-card) video file in `workspace_id` to derive a blurred B-roll card."""
-    rows = query_all(
+    rows = list_workspace_shots(
         paths.db_file,
-        """
-        SELECT COALESCE(f.path, a.path) AS rel_path
-        FROM shots s
-        LEFT JOIN footage f ON s.footage_id = f.id
-        LEFT JOIN assets a ON s.asset_id = a.id
-        WHERE (f.path IS NOT NULL OR a.path IS NOT NULL)
-          AND COALESCE(f.workspace_id, a.workspace_id, 1) = ?
-          AND COALESCE(json_extract(a.meta_json, '$.studio_backdrop'), 0) != 1
-          AND COALESCE(json_extract(a.meta_json, '$.text_card'), 0) != 1
-          AND COALESCE(json_extract(a.meta_json, '$.fidelity_rejected'), 0) != 1
-        ORDER BY s.quality DESC, s.id DESC
-        LIMIT 10
-        """,
-        (int(workspace_id),),
+        workspace_id,
+        columns="COALESCE(f.path, a.path) AS rel_path",
+        extra_where=(
+            "(f.path IS NOT NULL OR a.path IS NOT NULL) "
+            "AND COALESCE(json_extract(a.meta_json, '$.studio_backdrop'), 0) != 1 "
+            "AND COALESCE(json_extract(a.meta_json, '$.text_card'), 0) != 1 "
+            "AND COALESCE(json_extract(a.meta_json, '$.fidelity_rejected'), 0) != 1"
+        ),
+        order_by="s.quality DESC, s.id DESC LIMIT 10",
     )
     for r in rows:
         rel = r.get("rel_path")

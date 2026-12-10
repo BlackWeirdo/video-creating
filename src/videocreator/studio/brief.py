@@ -6,6 +6,7 @@ from typing import Any
 from videocreator.db import query_all, query_one
 from videocreator.jsonutil import loads_or, parse_int_list
 from videocreator.paths import AppPaths
+from videocreator.pipeline.shot_library import WORKSPACE_SHOTS_FROM, WORKSPACE_SHOT_WHERE
 from videocreator.workspaces import channel_label, get_workspace
 
 MAX_BRIEF_SHOTS = 60
@@ -92,22 +93,20 @@ def build_brief(
     workspace_id: int | None = None,
 ) -> tuple[dict[str, Any], dict[str, Path]]:
     """Collects the shots (of the video's workspace), footage files, trend blueprint, music beat grid and product facts."""
-    sql = """
+    sql = f"""
         SELECT s.id, s.start_s, s.end_s, s.description, s.tags_json, s.has_product, s.quality,
                s.product_ids_json AS shot_product_ids_json,
                s.asset_id,
                f.id AS footage_id, f.path AS footage_path,
                f.product_ids_json AS footage_product_ids_json,
                a.path AS asset_path
-        FROM shots s
-        LEFT JOIN footage f ON s.footage_id = f.id
-        LEFT JOIN assets a ON s.asset_id = a.id
+        {WORKSPACE_SHOTS_FROM}
         WHERE (f.path IS NOT NULL OR a.path IS NOT NULL)
     """
     shot_ids = [int(x) for x in options.get("shot_ids") or []]
     params: list[Any] = []
     if workspace_id is not None and int(workspace_id) > 0:
-        sql += " AND COALESCE(f.workspace_id, a.workspace_id, 1) = ?"
+        sql += f" AND {WORKSPACE_SHOT_WHERE}"
         params.append(int(workspace_id))
     if shot_ids:
         sql += f" AND s.id IN ({','.join('?' * len(shot_ids))})"

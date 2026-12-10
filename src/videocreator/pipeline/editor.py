@@ -17,6 +17,7 @@ from videocreator.pipeline.export import resolve_canvas_dimensions
 from videocreator.pipeline.ffmpeg import run_ffmpeg
 from videocreator.pipeline.probe import probe_duration, probe_video
 from videocreator.pipeline.render_steps import concat_segments
+from videocreator.pipeline.shot_library import list_workspace_shots
 from videocreator.pipeline.studio_publish import (
     finalize_and_record_studio_video,
     mark_studio_video_failed,
@@ -37,18 +38,11 @@ def list_editor_media(db_file: Path, *, workspace_id: int) -> dict[str, Any]:
         "SELECT id, status, output_path, cover_path, duration_s, aspect_ratio FROM videos WHERE workspace_id = ? AND output_path IS NOT NULL ORDER BY id DESC LIMIT 40",
         (int(workspace_id),),
     )
-    shots = query_all(
+    shots = list_workspace_shots(
         db_file,
-        """
-        SELECT s.id, s.start_s, s.end_s, s.description, s.has_product,
-               COALESCE(f.path, a.path) AS media_path
-        FROM shots s
-        LEFT JOIN footage f ON s.footage_id = f.id
-        LEFT JOIN assets a ON s.asset_id = a.id
-        WHERE COALESCE(f.workspace_id, a.workspace_id, 1) = ?
-        ORDER BY s.id DESC LIMIT 60
-        """,
-        (int(workspace_id),),
+        workspace_id,
+        columns="s.id, s.start_s, s.end_s, s.description, s.has_product, COALESCE(f.path, a.path) AS media_path",
+        order_by="s.id DESC LIMIT 60",
     )
     assets = query_all(
         db_file,

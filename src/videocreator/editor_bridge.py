@@ -15,6 +15,7 @@ from videocreator.pipeline.export import extract_cover_frame
 from videocreator.pipeline.preflight import check_all_platforms
 from videocreator.pipeline.probe import probe_video
 from videocreator.pipeline.qc import run_video_qc
+from videocreator.pipeline.shot_library import get_workspace_shot
 from videocreator.safe_paths import UnsafePathError, resolve_within, safe_upload_stem
 
 _LIVE_HEARTBEATS: dict[str, str] = {}
@@ -46,18 +47,7 @@ def _parse_job_key(job_key: str | None) -> tuple[str, int] | None:
 
 
 def _load_shot_media_row(db_file: Path, shot_id: int) -> dict[str, Any] | None:
-    return query_one(
-        db_file,
-        """
-        SELECT s.id, s.description, COALESCE(f.path, a.path) AS media_path,
-               COALESCE(f.workspace_id, a.workspace_id, 1) AS workspace_id
-        FROM shots s
-        LEFT JOIN footage f ON s.footage_id = f.id
-        LEFT JOIN assets a ON s.asset_id = a.id
-        WHERE s.id = ?
-        """,
-        (int(shot_id),),
-    )
+    return get_workspace_shot(db_file, shot_id)
 
 
 def get_bridge_job_state(paths: AppPaths, job_key: str) -> dict[str, Any]:

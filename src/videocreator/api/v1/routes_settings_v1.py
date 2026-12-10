@@ -21,6 +21,7 @@ from videocreator.jobs import JobWorker
 from videocreator.muse_gateway.errors import MuseGatewayError
 from videocreator.muse_gateway.security import validate_gateway_base_url
 from videocreator.paths import AppPaths
+from videocreator.pipeline.shot_library import count_workspace_shots
 from videocreator.secrets_store import SecretsStore
 from videocreator.trends.readiness import clear_apify_usage_cache
 from videocreator.trends.youtube import validate_youtube_api_key_format
@@ -90,15 +91,7 @@ def api_v1_dashboard(
         "footage": _cnt(
             "SELECT COUNT(*) AS c FROM footage WHERE workspace_id = ?", (ws_id,)
         ),
-        "shots": _cnt(
-            """
-            SELECT COUNT(*) AS c FROM shots s
-            LEFT JOIN footage f ON s.footage_id = f.id
-            LEFT JOIN assets a ON s.asset_id = a.id
-            WHERE COALESCE(f.workspace_id, a.workspace_id, 1) = ?
-            """,
-            (ws_id,),
-        ),
+        "shots": count_workspace_shots(paths.db_file, ws_id),
         "trends": _cnt(
             "SELECT COUNT(*) AS c FROM trend_items WHERE workspace_id = ?", (ws_id,)
         ),

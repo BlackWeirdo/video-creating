@@ -18,6 +18,7 @@ from videocreator.pipeline.asset_resolver import (
 )
 from videocreator.pipeline.plan_request import save_plan_request_params
 from videocreator.pipeline.render_inputs import pick_music_asset_record
+from videocreator.pipeline.shot_library import WORKSPACE_SHOTS_FROM, list_workspace_shots
 from videocreator.studio.api_agent import can_start_studio_editor
 from videocreator.studio.session import StudioBusyError, create_studio_session, enqueue_studio_job
 from videocreator.trends.suggestion_formula import load_suggestion_formula
@@ -64,36 +65,24 @@ def _derive_voice_and_duration(
 
 
 def _has_usable_shots(paths: AppPaths, workspace_id: int | None = None) -> bool:
+    base_where = (
+        "(f.path IS NOT NULL OR a.path IS NOT NULL) "
+        "AND COALESCE(json_extract(a.meta_json, '$.studio_backdrop'), 0) != 1 "
+        "AND COALESCE(json_extract(a.meta_json, '$.text_card'), 0) != 1"
+    )
     if workspace_id is not None and int(workspace_id) > 0:
+        rows = list_workspace_shots(
+            paths.db_file,
+            int(workspace_id),
+            columns="COALESCE(f.path, a.path) AS rel_path",
+            extra_where=base_where,
+            order_by="s.id ASC LIMIT 20",
+        )
+    else:
         rows = query_all(
             paths.db_file,
-            """
-            SELECT COALESCE(f.path, a.path) AS rel_path
-            FROM shots s
-            LEFT JOIN footage f ON s.footage_id = f.id
-            LEFT JOIN assets a ON s.asset_id = a.id
-            WHERE (f.path IS NOT NULL OR a.path IS NOT NULL)
-              AND COALESCE(json_extract(a.meta_json, '$.studio_backdrop'), 0) != 1
-              AND COALESCE(json_extract(a.meta_json, '$.text_card'), 0) != 1
-              AND COALESCE(f.workspace_id, a.workspace_id, 1) = ?
-            LIMIT 20
-            """,
-            (int(workspace_id),),
+            f"SELECT COALESCE(f.path, a.path) AS rel_path {WORKSPACE_SHOTS_FROM} WHERE {base_where} LIMIT 20",
         )
-        return any((paths.media_dir / str(r["rel_path"])).exists() for r in rows if r.get("rel_path"))
-    rows = query_all(
-        paths.db_file,
-        """
-        SELECT COALESCE(f.path, a.path) AS rel_path
-        FROM shots s
-        LEFT JOIN footage f ON s.footage_id = f.id
-        LEFT JOIN assets a ON s.asset_id = a.id
-        WHERE (f.path IS NOT NULL OR a.path IS NOT NULL)
-          AND COALESCE(json_extract(a.meta_json, '$.studio_backdrop'), 0) != 1
-          AND COALESCE(json_extract(a.meta_json, '$.text_card'), 0) != 1
-        LIMIT 20
-        """,
-    )
     return any((paths.media_dir / str(r["rel_path"])).exists() for r in rows if r.get("rel_path"))
 
 
