@@ -19,7 +19,7 @@ Mục tiêu: FastAPI phục vụ thẳng UI Next.js đã xuất thành file tĩn
 
 ## WP-6.0 — Thiết kế xác thực và review bảo mật (Claude, trước khi code)
 
-Claude viết `plans/261210-refactor/R6_AUTH_DESIGN.md`, người dùng duyệt, rồi mới viết handoff cho Gemini. Hướng đề xuất:
+**Đã chốt** trong [HANDOFF_ALL_FOR_GEMINI.md](HANDOFF_ALL_FOR_GEMINI.md) mục 5 (A1–A7), kèm 6 test bắt buộc. Gemini làm đúng theo đó. Hướng ban đầu (để tham khảo):
 
 - **Token khởi động dùng một lần:**
   - Launcher tạo token ngẫu nhiên và mở cửa sổ tại `http://127.0.0.1:8765/__launch?t=<token>`.
