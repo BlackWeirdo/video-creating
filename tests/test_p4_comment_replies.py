@@ -16,18 +16,20 @@ from support.db import make_client, make_paths
 from videocreator.ai.base import AIProvider, BudgetExceeded
 from videocreator.db import get_conn, get_setting, query_all, query_one
 from videocreator.jobs import QuotaWaitRequested
-from videocreator.network.comments import (
+from videocreator.network.comments import CommentPermissionError
+from videocreator.network.comments.drafts import (
     CommentDraftBatch,
     CommentDraftItem,
-    CommentPermissionError,
     draft_comment_replies,
-    fetch_new_comments,
+)
+from videocreator.network.comments.fetch import fetch_new_comments
+from videocreator.network.comments.parsing import (
     parse_facebook_comments,
     parse_instagram_comments,
     parse_threads_comments,
     parse_youtube_comments,
-    send_comment_reply,
 )
+from videocreator.network.comments.send import send_comment_reply
 from videocreator.offers import create_offer
 from videocreator.paths import REPO_ROOT
 from videocreator.posting.accounts import upsert_account

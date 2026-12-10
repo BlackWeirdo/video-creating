@@ -273,10 +273,8 @@ class AppScheduler:
             from videocreator.ai.base import BudgetExceeded
             from videocreator.db import query_all
             from videocreator.jobs import QuotaWaitRequested
-            from videocreator.network.comments import (
-                draft_comment_replies,
-                fetch_new_comments,
-            )
+            from videocreator.network.comments.drafts import draft_comment_replies
+            from videocreator.network.comments.fetch import fetch_new_comments
 
             fetcher = getattr(self, "comment_fetcher", None)
             writer = getattr(self, "comment_writer", None)

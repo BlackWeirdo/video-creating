@@ -4,11 +4,15 @@ from __future__ import annotations
 from videocreator.network.comments import (
     CommentPermissionError,
     CommentSendError,
-    dismiss_comment,
-    draft_comment_replies,
-    fetch_new_comments,
+)
+from videocreator.network.comments.drafts import draft_comment_replies
+from videocreator.network.comments.fetch import fetch_new_comments
+from videocreator.network.comments.queries import (
     list_comment_fetch_errors,
     list_comments,
+)
+from videocreator.network.comments.send import (
+    dismiss_comment,
     send_comment_reply,
 )
 from videocreator.network.followers import fetch_follower_count
