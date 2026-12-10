@@ -1,59 +1,35 @@
 "use client";
 
 import React, { useState } from "react";
-import {
-  AlertTriangle,
-  ExternalLink,
-  FileText,
-  Link2,
-  Loader2,
-  PauseCircle,
-  Pencil,
-  PlayCircle,
-  Plus,
-  Sparkles,
-  Tag,
-  Trash2,
-} from "lucide-react";
+import { AlertTriangle, FileText, Link2, Pencil, Tag } from "lucide-react";
 import { toast } from "sonner";
 import { apiFetch, useWorkspace } from "@/lib/api";
 import { useApiQuery } from "@/hooks/useApiQuery";
 import type { Offer, OfferKind, OfferStatus } from "@/app/offers/types";
+import { splitLines } from "@/app/offers/_components/offer-constants";
 import {
-  CatalogTextField,
+  OfferManualForm,
+  OfferPastedTextBox,
+} from "@/app/offers/_components/OfferManualForm";
+import { OfferUrlImportForm } from "@/app/offers/_components/OfferUrlImportForm";
+import { OffersGrid } from "@/app/offers/_components/OffersGrid";
+import {
   ConfirmDeleteDialog,
   FormErrorBanner,
-  SaveSubmitButton,
 } from "@/app/products/CatalogFormBlocks";
-import {
-  ProductImagesManager,
-  StagedProductImagePicker,
-  uploadProductImageFiles,
-} from "@/app/products/ProductImagesControl";
+import { uploadProductImageFiles } from "@/app/products/ProductImagesControl";
 import { PageHeader } from "@/components/vc/PageHeader";
 import { OfferScoutSection } from "@/app/offers/OfferScoutSection";
-import { EmptyState } from "@/components/vc/StatCard";
 import { Card, SectionHeading } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  FieldLabel,
-  SelectBox,
-  SwitchToggle,
-  TextareaBox,
-  TextInput,
-} from "@/components/ui/form-controls";
+import { SwitchToggle } from "@/components/ui/form-controls";
 import {
   TabPanel,
   TabsBar,
   TabsRoot,
   TabTrigger,
 } from "@/components/ui/overlays";
-import {
-  NETWORK_OPTIONS,
-  STATUS_LABELS,
-  splitLines,
-} from "@/app/offers/_components/offer-constants";
 
 export default function OffersPage() {
   const { activeWorkspaceId } = useWorkspace();
@@ -62,7 +38,6 @@ export default function OffersPage() {
   const [intakeTab, setIntakeTab] = useState("url");
   const [intakeWarnings, setIntakeWarnings] = useState<string[]>([]);
 
-  // Tab 1: Import from URL state
   const [importUrl, setImportUrl] = useState("");
   const [importKind, setImportKind] = useState<OfferKind>("affiliate");
   const [importAffiliateUrl, setImportAffiliateUrl] = useState("");
@@ -70,7 +45,6 @@ export default function OffersPage() {
   const [importCommission, setImportCommission] = useState("");
   const [importingUrl, setImportingUrl] = useState(false);
 
-  // Tab 2: Manual / Pasted description state & Edit state
   const [editingId, setEditingId] = useState<number | null>(null);
   const [pastedDescription, setPastedDescription] = useState("");
   const [importingText, setImportingText] = useState(false);
@@ -457,504 +431,86 @@ export default function OffersPage() {
             </TabsBar>
 
             <TabPanel value="url">
-              <form onSubmit={handleImportFromUrl} className="space-y-4">
-                <SectionHeading>
-                  <Link2 className="w-4 h-4 text-[var(--c-icon)]" /> Dán link sản phẩm để tự động tải ảnh &amp; bóc tách thông số
-                </SectionHeading>
-                <p className="text-[12.5px] text-[var(--text-secondary)]">
-                  Hệ thống tự đọc dữ liệu chuẩn JSON-LD / OpenGraph, tải tối đa 8 ảnh sản phẩm và dùng AI trích xuất USP trung thực từ trang. Nếu sàn TMĐT chặn đọc tự động bằng JavaScript, hãy chuyển sang tab <strong>Nhập tay</strong>.
-                </p>
-
-                <div className="grid md:grid-cols-3 gap-3.5">
-                  <div className="md:col-span-2">
-                    <FieldLabel htmlFor="imp-url">Dán link sản phẩm *</FieldLabel>
-                    <TextInput
-                      id="imp-url"
-                      required
-                      value={importUrl}
-                      onChange={(e) => setImportUrl(e.target.value)}
-                      placeholder="https://..."
-                    />
-                  </div>
-                  <div>
-                    <FieldLabel htmlFor="imp-kind">Loại hình khai thác *</FieldLabel>
-                    <SelectBox
-                      id="imp-kind"
-                      value={importKind}
-                      onChange={(e) => setImportKind(e.target.value as OfferKind)}
-                    >
-                      <option value="affiliate">Tiếp thị liên kết (Affiliate)</option>
-                      <option value="own">Sản phẩm của tôi (Own)</option>
-                    </SelectBox>
-                  </div>
-                </div>
-
-                <div className="grid md:grid-cols-3 gap-3.5">
-                  <div>
-                    <FieldLabel htmlFor="imp-aff-url">
-                      Link Affiliate (có mã của bạn){" "}
-                      {importKind === "affiliate" ? "*" : "(tùy chọn)"}
-                    </FieldLabel>
-                    <TextInput
-                      id="imp-aff-url"
-                      required={importKind === "affiliate"}
-                      value={importAffiliateUrl}
-                      onChange={(e) => setImportAffiliateUrl(e.target.value)}
-                      placeholder="https://shope.ee/..."
-                    />
-                    <p className="text-[11.5px] text-[var(--text-muted)] mt-1">
-                      Thêm {"{sub_id}"} vào link (vd ...?sub_id={"{sub_id}"}) để đo hoa hồng theo từng video.
-                    </p>
-                  </div>
-                  <div>
-                    <FieldLabel htmlFor="imp-net">Sàn / Mạng lưới</FieldLabel>
-                    <SelectBox
-                      id="imp-net"
-                      value={importNetwork}
-                      onChange={(e) => setImportNetwork(e.target.value)}
-                    >
-                      {NETWORK_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </SelectBox>
-                  </div>
-                  <div>
-                    <FieldLabel htmlFor="imp-comm">Hoa hồng dự kiến (0–100%)</FieldLabel>
-                    <TextInput
-                      id="imp-comm"
-                      type="number"
-                      min={0}
-                      max={100}
-                      step="any"
-                      value={importCommission}
-                      onChange={(e) => setImportCommission(e.target.value)}
-                      placeholder="VD: 12.5"
-                    />
-                  </div>
-                </div>
-
-                <Button type="submit" disabled={importingUrl}>
-                  {importingUrl ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" /> Đang tải trang &amp; phân tích...
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="w-4 h-4" /> Nhập Offer từ Link
-                    </>
-                  )}
-                </Button>
-              </form>
+              <OfferUrlImportForm
+                importUrl={importUrl}
+                setImportUrl={setImportUrl}
+                importKind={importKind}
+                setImportKind={setImportKind}
+                importAffiliateUrl={importAffiliateUrl}
+                setImportAffiliateUrl={setImportAffiliateUrl}
+                importNetwork={importNetwork}
+                setImportNetwork={setImportNetwork}
+                importCommission={importCommission}
+                setImportCommission={setImportCommission}
+                importingUrl={importingUrl}
+                onSubmit={handleImportFromUrl}
+              />
             </TabPanel>
 
             <TabPanel value="manual">
-              <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 mb-4 space-y-2.5">
-                <div className="text-[13px] font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-[var(--c-icon)]" /> Đường dự phòng nhanh: Dán nguyên đoạn mô tả trên sàn để AI tự điền
-                </div>
-                <TextareaBox
-                  id="of-pasted-desc"
-                  rows={3}
-                  value={pastedDescription}
-                  onChange={(e) => setPastedDescription(e.target.value)}
-                  placeholder="Dán toàn bộ mô tả sản phẩm copy từ Shopee / TikTok Shop vào đây (nhập kèm Tên sản phẩm & Link Affiliate bên dưới rồi bấm nút Tạo nhanh bằng AI)..."
-                />
-                <div className="flex justify-end">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    disabled={importingText || submitting}
-                    onClick={() => void handleImportFromText()}
-                  >
-                    {importingText ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" /> Đang bóc tách bằng AI...
-                      </>
-                    ) : (
-                      <>
-                        <Sparkles className="w-3.5 h-3.5" /> Tạo nhanh bằng AI từ mô tả dán tay
-                      </>
-                    )}
-                  </Button>
-                </div>
-              </div>
+              <OfferPastedTextBox
+                pastedDescription={pastedDescription}
+                setPastedDescription={setPastedDescription}
+                importingText={importingText}
+                submitting={submitting}
+                onImportFromText={handleImportFromText}
+              />
             </TabPanel>
           </TabsRoot>
         )}
 
         {(editingId !== null || intakeTab === "manual") && (
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {editingId === null && (
-              <SectionHeading>
-                <Plus className="w-4 h-4 text-[var(--c-icon)]" /> Thông tin chi tiết Offer
-              </SectionHeading>
-            )}
-
-            <div className="grid md:grid-cols-3 gap-3.5">
-              <div className="md:col-span-2">
-                <FieldLabel htmlFor="of-name">Tên sản phẩm / Offer *</FieldLabel>
-                <TextInput
-                  id="of-name"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="VD: Máy pha cà phê mini cầm tay Nanopresso"
-                />
-              </div>
-              <div>
-                <FieldLabel htmlFor="of-kind">Loại hình khai thác *</FieldLabel>
-                <SelectBox
-                  id="of-kind"
-                  value={kind}
-                  onChange={(e) => setKind(e.target.value as OfferKind)}
-                >
-                  <option value="own">Sản phẩm của tôi (Own)</option>
-                  <option value="affiliate">Tiếp thị liên kết (Affiliate)</option>
-                </SelectBox>
-              </div>
-            </div>
-
-            <div className="grid md:grid-cols-3 gap-3.5">
-              <div>
-                <FieldLabel htmlFor="of-network">Sàn / Mạng lưới</FieldLabel>
-                <SelectBox
-                  id="of-network"
-                  value={network}
-                  onChange={(e) => setNetwork(e.target.value)}
-                >
-                  {NETWORK_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </SelectBox>
-              </div>
-              <div>
-                <FieldLabel htmlFor="of-price">Giá bán</FieldLabel>
-                <div className="flex gap-2">
-                  <TextInput
-                    id="of-price"
-                    type="number"
-                    min={0}
-                    step="any"
-                    value={price}
-                    onChange={(e) => setPrice(e.target.value)}
-                    placeholder="VD: 259000"
-                  />
-                  <TextInput
-                    aria-label="Đơn vị tiền tệ"
-                    className="w-24 shrink-0"
-                    value={currency}
-                    onChange={(e) => setCurrency(e.target.value)}
-                  />
-                </div>
-              </div>
-              <div>
-                <FieldLabel htmlFor="of-comm">Hoa hồng dự kiến (0–100%)</FieldLabel>
-                <TextInput
-                  id="of-comm"
-                  type="number"
-                  min={0}
-                  max={100}
-                  step="any"
-                  value={commissionPct}
-                  onChange={(e) => setCommissionPct(e.target.value)}
-                  placeholder="VD: 12.5"
-                />
-              </div>
-            </div>
-
-            <div className="grid md:grid-cols-3 gap-3.5">
-              <div>
-                <FieldLabel htmlFor="of-aff-url">
-                  Link Affiliate {kind === "affiliate" ? "*" : "(tùy chọn)"}
-                </FieldLabel>
-                <TextInput
-                  id="of-aff-url"
-                  required={kind === "affiliate"}
-                  value={affiliateUrl}
-                  onChange={(e) => setAffiliateUrl(e.target.value)}
-                  placeholder="https://shope.ee/..."
-                />
-                <p className="text-[11.5px] text-[var(--text-muted)] mt-1">
-                  Thêm {"{sub_id}"} vào link (vd ...?sub_id={"{sub_id}"}) để đo hoa hồng theo từng video.
-                </p>
-              </div>
-              <CatalogTextField
-                id="of-src-url"
-                label="Link trang sản phẩm gốc"
-                value={sourceUrl}
-                onChange={setSourceUrl}
-                placeholder="https://..."
-              />
-              <CatalogTextField
-                id="of-mat"
-                label="Chất liệu / Thành phần chính"
-                value={material}
-                onChange={setMaterial}
-                placeholder="VD: Thép không gỉ 304, nhựa BPA-free"
-              />
-            </div>
-
-            <div className="grid md:grid-cols-2 gap-3.5">
-              <div>
-                <FieldLabel htmlFor="of-usp">
-                  Điểm mạnh nổi bật — USP (mỗi dòng 1 ý)
-                </FieldLabel>
-                <TextareaBox
-                  id="of-usp"
-                  rows={2}
-                  value={uspLines}
-                  onChange={(e) => setUspLines(e.target.value)}
-                  placeholder={"Áp suất ép 18 bar không cần điện\nNhỏ gọn 336g bỏ vừa balo"}
-                />
-              </div>
-              <div>
-                <FieldLabel htmlFor="of-pains">
-                  Nỗi đau khách hàng giải quyết được (mỗi dòng 1 ý)
-                </FieldLabel>
-                <TextareaBox
-                  id="of-pains"
-                  rows={2}
-                  value={painsLines}
-                  onChange={(e) => setPainsLines(e.target.value)}
-                  placeholder={"Đi công tác không có espresso ngon\nMáy pha văn phòng cồng kềnh khó rửa"}
-                />
-              </div>
-              <div>
-                <FieldLabel htmlFor="of-personas">
-                  Chân dung người mua (mỗi dòng 1 ý)
-                </FieldLabel>
-                <TextareaBox
-                  id="of-personas"
-                  rows={2}
-                  value={personasLines}
-                  onChange={(e) => setPersonasLines(e.target.value)}
-                  placeholder={"Dân văn phòng mê cà phê hạt\nNgười hay đi cắm trại, du lịch"}
-                />
-              </div>
-              <div>
-                <FieldLabel htmlFor="of-obj">
-                  Rào cản / Phản đối thường gặp (mỗi dòng 1 ý)
-                </FieldLabel>
-                <TextareaBox
-                  id="of-obj"
-                  rows={2}
-                  value={objectionsLines}
-                  onChange={(e) => setObjectionsLines(e.target.value)}
-                  placeholder={"Sợ bấm tay nặng\nSợ khó vệ sinh cối pha"}
-                />
-              </div>
-            </div>
-
-            <div className="grid md:grid-cols-2 gap-3.5">
-              <CatalogTextField
-                id="of-cta"
-                label="Lời kêu gọi hành động (CTA)"
-                value={cta}
-                onChange={setCta}
-                placeholder="VD: Nhấn vào giỏ hàng góc trái để xem ưu đãi hôm nay"
-              />
-              <CatalogTextField
-                id="of-comp"
-                label="Lưu ý tuân thủ / Từ cấm"
-                value={complianceNotes}
-                onChange={setComplianceNotes}
-                placeholder="VD: Không cam kết chữa bệnh, nêu rõ công dụng hỗ trợ"
-              />
-            </div>
-
-            {editingId === null && (
-              <StagedProductImagePicker
-                inputId="of-new-images"
-                stagedFiles={stagedFiles}
-                onChangeStagedFiles={setStagedFiles}
-              />
-            )}
-
-            <SaveSubmitButton
-              submitting={submitting}
-              disabled={importingText}
-              label={
-                editingId !== null ? "Lưu Cập Nhật Offer" : "Lưu Offer Thủ Công"
-              }
-            />
-          </form>
+          <OfferManualForm
+            editingId={editingId}
+            name={name}
+            setName={setName}
+            kind={kind}
+            setKind={setKind}
+            network={network}
+            setNetwork={setNetwork}
+            price={price}
+            setPrice={setPrice}
+            currency={currency}
+            setCurrency={setCurrency}
+            commissionPct={commissionPct}
+            setCommissionPct={setCommissionPct}
+            affiliateUrl={affiliateUrl}
+            setAffiliateUrl={setAffiliateUrl}
+            sourceUrl={sourceUrl}
+            setSourceUrl={setSourceUrl}
+            material={material}
+            setMaterial={setMaterial}
+            uspLines={uspLines}
+            setUspLines={setUspLines}
+            painsLines={painsLines}
+            setPainsLines={setPainsLines}
+            personasLines={personasLines}
+            setPersonasLines={setPersonasLines}
+            objectionsLines={objectionsLines}
+            setObjectionsLines={setObjectionsLines}
+            cta={cta}
+            setCta={setCta}
+            complianceNotes={complianceNotes}
+            setComplianceNotes={setComplianceNotes}
+            stagedFiles={stagedFiles}
+            setStagedFiles={setStagedFiles}
+            submitting={submitting}
+            importingText={importingText}
+            onSubmit={handleSubmit}
+          />
         )}
       </Card>
 
-      {offers.length === 0 ? (
-        <EmptyState
-          icon={<Tag className="w-5 h-5" />}
-          title="Chưa có Offer nào trong kênh này"
-          description="Dán link sản phẩm hoặc nhập tay ở khung trên để sẵn sàng đưa vào Chiến dịch tự động."
-        />
-      ) : (
-        <div className="grid md:grid-cols-2 gap-4">
-          {offers.map((offer) => {
-            const statusTone =
-              offer.status === "active"
-                ? "emerald"
-                : offer.status === "paused"
-                  ? "amber"
-                  : "neutral";
-            return (
-              <Card key={offer.id} className="space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="space-y-1">
-                    <h3 className="text-[15px] font-bold text-[var(--text-primary)]">
-                      {offer.name || offer.product?.name || `Offer #${offer.id}`}
-                    </h3>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge tone="cluster">
-                        {offer.kind === "affiliate" ? "Affiliate" : "Sản phẩm riêng"}
-                      </Badge>
-                      <Badge tone={statusTone}>{STATUS_LABELS[offer.status]}</Badge>
-                      {offer.network && (
-                        <Badge tone="neutral">{offer.network}</Badge>
-                      )}
-                      {offer.kind === "affiliate" && offer.attributable === false && (
-                        <Badge tone="amber">Chưa đo được theo video</Badge>
-                      )}
-                      {offer.checked_at && offer.check?.status === "ok" && (
-                        <Badge tone="emerald">Đã kiểm</Badge>
-                      )}
-                      {offer.checked_at && offer.check?.status === "unverified" && (
-                        <Badge tone="neutral">Chưa kiểm được</Badge>
-                      )}
-                      {offer.checked_at && offer.check?.status === "blocked" && (
-                        <Badge tone="rose">
-                          Bị giữ: {offer.check.reason || "không đạt kiểm tra"}
-                        </Badge>
-                      )}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      aria-label={`Chỉnh sửa ${offer.name}`}
-                      onClick={() => startEdit(offer)}
-                    >
-                      <Pencil className="w-4 h-4 text-[var(--text-secondary)]" />
-                    </Button>
-                    {offer.status !== "expired" && (
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        aria-label={
-                          offer.status === "active"
-                            ? `Tạm dừng ${offer.name}`
-                            : `Kích hoạt ${offer.name}`
-                        }
-                        onClick={() => void handleToggleStatus(offer)}
-                      >
-                        {offer.status === "active" ? (
-                          <PauseCircle className="w-4 h-4 text-[var(--st-amber-tx)]" />
-                        ) : (
-                          <PlayCircle className="w-4 h-4 text-[var(--c-icon)]" />
-                        )}
-                      </Button>
-                    )}
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      aria-label={`Xóa ${offer.name}`}
-                      onClick={() => setDeleteTarget(offer)}
-                    >
-                      <Trash2 className="w-4 h-4 text-[var(--st-rose-tx)]" />
-                    </Button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2 text-[12.5px] text-[var(--text-secondary)]">
-                  {offer.price !== null && offer.price !== undefined && (
-                    <div>
-                      <span className="text-[var(--text-muted)]">Giá: </span>
-                      <strong className="tabular-nums">
-                        {offer.price.toLocaleString("vi-VN")} {offer.currency}
-                      </strong>
-                    </div>
-                  )}
-                  {offer.commission_pct !== null &&
-                    offer.commission_pct !== undefined && (
-                      <div>
-                        <span className="text-[var(--text-muted)]">Hoa hồng: </span>
-                        <strong className="tabular-nums">
-                          {offer.commission_pct}%
-                        </strong>
-                      </div>
-                    )}
-                </div>
-
-                {offer.checked_at && (
-                  <div className="text-[11.5px] text-[var(--text-muted)]">
-                    Kiểm trước đăng:{" "}
-                    <span className="tabular-nums">
-                      {new Date(offer.checked_at).toLocaleString("vi-VN")}
-                    </span>
-                  </div>
-                )}
-
-                {(offer.affiliate_url || offer.source_url) && (
-                  <div className="flex flex-wrap gap-3 text-[12px]">
-                    {offer.affiliate_url && (
-                      <a
-                        href={offer.affiliate_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-[var(--c-icon)] hover:underline truncate max-w-full"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                        Link Affiliate
-                      </a>
-                    )}
-                    {offer.source_url && (
-                      <a
-                        href={offer.source_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-[var(--text-secondary)] hover:underline truncate max-w-full"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                        Trang gốc
-                      </a>
-                    )}
-                  </div>
-                )}
-
-                {offer.profile?.usp && offer.profile.usp.length > 0 && (
-                  <div className="text-[12px] text-[var(--text-secondary)] space-y-1">
-                    <div className="font-semibold text-[var(--text-muted)]">
-                      USP chính:
-                    </div>
-                    <ul className="list-disc pl-4 space-y-0.5">
-                      {offer.profile.usp.slice(0, 3).map((u, idx) => (
-                        <li key={idx}>{u}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {offer.product && (
-                  <ProductImagesManager
-                    product={offer.product}
-                    inputIdPrefix={`of-prd-upload-${offer.id}`}
-                    onReload={load}
-                    onError={setErr}
-                  />
-                )}
-              </Card>
-            );
-          })}
-        </div>
-      )}
+      <OffersGrid
+        offers={offers}
+        onEdit={startEdit}
+        onToggleStatus={handleToggleStatus}
+        onRequestDelete={setDeleteTarget}
+        onReload={async () => {
+          await load();
+        }}
+        onError={setErr}
+      />
 
       <ConfirmDeleteDialog
         open={Boolean(deleteTarget)}
