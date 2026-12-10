@@ -250,7 +250,6 @@ def get_backup_summary(
         "db_size_bytes": int(paths.db_file.stat().st_size) if paths.db_file.is_file() else 0,
         "workspaces": _count_rows(paths.db_file, "SELECT COUNT(*) AS c FROM workspaces WHERE archived = 0"),
         "products": _count_rows(paths.db_file, "SELECT COUNT(*) AS c FROM products WHERE hidden = 0"),
-        "workflows": _count_rows(paths.db_file, "SELECT COUNT(*) AS c FROM workflows"),
         "channels": _count_rows(paths.db_file, "SELECT COUNT(*) AS c FROM accounts WHERE enabled = 1"),
         "pooled_keys": _count_rows(paths.db_file, "SELECT COUNT(*) AS c FROM api_key_pool"),
         "secrets_count": len(sec.list_keys()),

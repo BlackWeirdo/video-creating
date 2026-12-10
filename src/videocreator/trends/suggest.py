@@ -12,7 +12,6 @@ from pydantic import BaseModel, Field
 from videocreator.ai import AIProvider, get_provider
 from videocreator.ai.budget import app_timezone
 from videocreator.channels import channel_brief
-from videocreator.config import load_settings
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.offers import get_offer
 from videocreator.papercraft.planning import (
@@ -337,7 +336,6 @@ def make_suggestions(
     cross_promo: dict[str, Any] | None = None,
     enforce_daily_cap: bool = True,
     notify: bool = True,
-    auto_produce: bool = True,
 ) -> list[int]:
     """Generates up to `max_suggestions` remix suggestions from analysed `trend_items` and the shot library (`FR-TRD-07`)."""
     clean_kind = str(content_kind or "promo").strip().lower()
@@ -519,7 +517,6 @@ def make_suggestions(
 
     batch = wp.generate_json(prompt, SuggestionsBatchSchema)
     created_ids: list[int] = []
-    auto_eligible_ids: list[int] = []
     ws_by_tid = {int(it["id"]): int(it.get("workspace_id") or 1) for it in analysed_items}
     ws_shots_cache: dict[int, set[int]] = {}
     ws_paper_worlds_cache: dict[int, list[str]] = {}
@@ -650,26 +647,6 @@ def make_suggestions(
             if cur.lastrowid:
                 sid = int(cur.lastrowid)
                 created_ids.append(sid)
-                t_mode = str(analysis_by_tid.get(tid, {}).get("analysis_mode") or "video")
-                if t_mode == "video" and not missing and lib_summary["total_shots"] > 0:
-                    auto_eligible_ids.append(sid)
-
-    settings = load_settings(paths.config_file)
-    if auto_produce and settings.trends.auto_produce_top_n > 0 and auto_eligible_ids:
-        from videocreator.campaigns.crud import has_active_campaign
-        from videocreator.trends.suggestion_actions import accept_suggestion
-
-        for sid in auto_eligible_ids[: settings.trends.auto_produce_top_n]:
-            sug_ws_row = query_one(
-                paths.db_file, "SELECT workspace_id FROM suggestions WHERE id = ?", (sid,)
-            )
-            sug_ws = int((sug_ws_row or {}).get("workspace_id") or 1)
-            if has_active_campaign(paths.db_file, sug_ws):
-                continue
-            try:
-                accept_suggestion(paths, sid, count=1, auto_render=True, actor="auto_trend")
-            except Exception as auto_exc:
-                logger.warning("Auto-produce suggestion #%d skipped: %s", sid, auto_exc)
 
     if notify:
         try:

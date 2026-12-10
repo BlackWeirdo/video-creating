@@ -94,18 +94,13 @@ def test_vcx_backup_export_and_cross_machine_restore_api(tmp_path: Path) -> None
             },
         )
         client_a.post(
-            "/api/v1/workflows",
-            json={
-                "name": "Portable Workflow V2",
-                "description": "Migrated via .vcx",
-                "nodes": [{"id": "n1", "type": "voice_node", "data": {"label": "Voice"}}],
-                "edges": [],
-            },
+            "/api/v1/products",
+            json={"name": "Portable Product V2", "material": "Silver 925", "facts": {}},
         )
 
         sum_a = client_a.get("/api/v1/backup/summary").json()
         assert sum_a["workspaces"] >= 2
-        assert sum_a["workflows"] >= 1
+        assert sum_a["products"] >= 1
         assert sum_a["secrets_count"] >= 2
 
         exp = client_a.post(
@@ -152,5 +147,5 @@ def test_vcx_backup_export_and_cross_machine_restore_api(tmp_path: Path) -> None
         voices_cat = client_b.get("/api/v1/voices").json()["catalog"]
         assert all(v["provider"] != "local" for v in voices_cat)
 
-        wfs = client_b.get("/api/v1/workflows").json()["workflows"]
-        assert any(w["name"] == "Portable Workflow V2" for w in wfs)
+        prods = client_b.get("/api/v1/products").json()["products"]
+        assert any(p["name"] == "Portable Product V2" for p in prods)

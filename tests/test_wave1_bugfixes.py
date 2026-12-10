@@ -263,7 +263,7 @@ def test_bug_1_5_vcx_restore_rejects_newer_schema_and_recovers_running_jobs(tmp_
     migrate(dst_paths.db_file)
 
     # 1. Put a `running` job into src_machine before exporting `.vcx`
-    jid = enqueue_job(src_paths.db_file, "novel_render", ref_id=1, lane="compute")
+    jid = enqueue_job(src_paths.db_file, "render", ref_id=1, lane="compute")
     claim_next_queued_job(src_paths.db_file, lane="compute")
     row_before = query_one(src_paths.db_file, "SELECT status FROM jobs WHERE id = ?", (jid,))
     assert row_before is not None and row_before["status"] == "running"

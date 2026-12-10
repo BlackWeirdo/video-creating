@@ -115,7 +115,7 @@ export function BackupRestoreTab({
             {backupSummary.workspaces} Workspaces
           </Badge>
           <Badge tone="sky" className="tabular-nums">
-            {backupSummary.products} sản phẩm • {backupSummary.workflows} quy trình
+            {backupSummary.products} sản phẩm
           </Badge>
           <Badge tone="emerald" className="tabular-nums">
             {backupSummary.secrets_count} khóa bảo mật

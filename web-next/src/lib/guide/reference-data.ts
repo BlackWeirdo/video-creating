@@ -30,7 +30,7 @@ export const GLOSSARY_ITEMS: GlossaryItem[] = [
     term: "Hook (Câu mở đầu 3 giây)",
     plainMeaning:
       "Câu nói hoặc hình ảnh xuất hiện ngay 3 giây đầu tiên quyết định người xem dừng lại coi tiếp hay lướt bỏ qua.",
-    whereUsed: "Xu hướng (/trends), Kịch bản (/videos), Hàng loạt A/B (/batch)",
+    whereUsed: "Xu hướng (/trends), Kịch bản (/videos)",
   },
   {
     term: "Ngân sách âm tiết (Syllable budget)",
@@ -174,16 +174,6 @@ export const FALLBACK_BADGE_GUIDES: FallbackBadgeGuide[] = [
     upgradeLabel: "Tải rembg tách nền",
   },
   {
-    flag: "lipsync_waveform_preview",
-    badgeText: "Xem trước khung nhịp âm thanh (Chưa gắn GPU Lipsync)",
-    whyItAppears:
-      "Studio Nhép môi đang chạy chế độ xem trước cục bộ trên CPU không có card rời chuyên dụng.",
-    howToUpgradeRealAi:
-      "Dùng để kiểm tra lời thoại & khung hình; khi cần nhép khẩu hình thực tế hãy kết nối máy chủ GPU ngoài hoặc dùng Muse Studio.",
-    upgradeHref: "/muse",
-    upgradeLabel: "Mở Muse Studio",
-  },
-  {
     flag: "muse_video_partial",
     badgeText: "Muse Storyboard hoàn tất một phần cảnh",
     whyItAppears:
@@ -317,7 +307,7 @@ export const TROUBLESHOOTING_ITEMS: TroubleshootingItem[] = [
       "Nhìn xuống thanh Tiến trình nền sát đáy màn hình: nếu nút đang hiện chữ 'Tiếp tục' (màu vàng), hãy bấm vào đó để mở khóa cho hàng đợi chạy tiếp.",
   },
   {
-    symptom: "Vào Studio Việt hóa / Truyện / Nhép môi thấy khóa không cho bấm tạo dự án",
+    symptom: "Vào Studio Việt hóa hoặc Muse Storyboard thấy khóa không cho bấm tạo dự án",
     cause:
       "Workspace hiện tại đang đặt chính sách 'Hàng thật (strict_footage)' nên tự động khóa các công cụ dùng video ngoại hoặc ảnh AI giả lập.",
     solution:
@@ -445,43 +435,6 @@ export const ADVANCED_TOPIC_GUIDES: AdvancedTopicGuide[] = [
     notes: [
       "Hệ thống bảo mật 2 lớp: ai không nằm trong danh sách ID cho phép sẽ bị Bot từ chối hoàn toàn.",
       "5 lệnh xem báo cáo dành cho mọi thành viên nhóm; 11 lệnh điều khiển & duyệt chỉ người có ID trong Approver mới bấm được.",
-    ],
-  },
-  {
-    id: "autopilot_ops",
-    title: "Vận hành Kênh Tự động (Autopilot) an toàn không sợ lố ngân sách",
-    summary:
-      "Thiết lập dây chuyền tự sản xuất video mới mỗi ngày nhưng vẫn giữ chốt chặn kiểm duyệt của con người và trần chi tiêu USD cứng.",
-    href: "/autopilot",
-    hrefLabel: "Mở Kênh tự động (/autopilot)",
-    whenToUse:
-      "Chỉ bật sau khi bạn đã tự làm tay ít nhất 3–5 video ưng ý về giọng đọc, mẫu chữ và kho cảnh.",
-    steps: [
-      "Đặt trần 'Hạn mức chi phí API / ngày (USD)' tại Cài đặt (ví dụ $2–$5/ngày) để máy tự dừng nếu chạm trần.",
-      "Mở /autopilot, chọn nguồn đầu vào phù hợp với chính sách của kênh (kênh Hàng thật chỉ dùng sản phẩm & cảnh thật).",
-      "Giới hạn số lượng nhỏ (1–3 video/ngày) trong tuần đầu rồi mới tăng dần.",
-      "Mỗi sáng vào /approval (hoặc gõ /pending trên Telegram) xem lướt và bấm Duyệt đăng.",
-    ],
-    notes: [
-      "Autopilot luôn đẩy video về trạng thái Chờ duyệt chứ không tự ý đăng thẳng nếu kênh bật chế độ kiểm duyệt.",
-    ],
-  },
-  {
-    id: "workflow_dag",
-    title: "Thiết kế Sơ đồ Quy trình Tùy biến (Workflow DAG)",
-    summary:
-      "Dành cho người vận hành nâng cao muốn ghép nối chuỗi bước xử lý riêng biệt thành một kịch bản tự động có thể xuất/nhập tệp JSON.",
-    href: "/workflows",
-    hrefLabel: "Mở Quy trình Workflow (/workflows)",
-    whenToUse:
-      "Khi đội nhóm có công thức sản xuất cố định nhiều công đoạn lặp đi lặp lại cho hàng chục sản phẩm.",
-    steps: [
-      "Mở /workflows, chọn các khối chức năng theo thứ tự một chiều từ đầu vào tới đầu ra.",
-      "Bấm 'Lưu Đồ Thị' để hệ thống xác thực không có vòng lặp lỗi.",
-      "Bấm 'Chạy Quy Trình' hoặc bấm 'Xuất JSON' để gửi công thức chuẩn đó cho nhân sự máy khác nhập vào dùng ngay.",
-    ],
-    notes: [
-      "Mỗi Workspace lưu danh sách sơ đồ riêng nên không ảnh hưởng sang kênh khác.",
     ],
   },
   {

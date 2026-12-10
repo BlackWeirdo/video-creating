@@ -1,19 +1,14 @@
 import {
-  BookOpen,
-  Bot,
   CheckCircle2,
   Clapperboard,
   Film,
   Flame,
   FolderKanban,
   Languages,
-  Layers,
   LayoutDashboard,
   LifeBuoy,
   LucideIcon,
-  Mic,
   Network,
-  Newspaper,
   Palette,
   Rocket,
   Scissors,
@@ -21,7 +16,6 @@ import {
   Sparkles,
   Tag,
   UserCheck,
-  Workflow,
 } from "lucide-react";
 
 export type ClusterId = "source" | "produce" | "adapt" | "edit" | "publish";
@@ -213,30 +207,6 @@ export const NAV_CLUSTERS: NavClusterConfig[] = [
         keywords: "viet hoa remix reup douyin dich long tieng vieneu",
       },
       {
-        href: "/news",
-        label: "Tin tức → Video",
-        icon: Newspaper,
-        clusterId: "adapt",
-        clusterLabel: "Nâng cao",
-        keywords: "tin tuc news bao chi diem tin",
-      },
-      {
-        href: "/novel",
-        label: "Truyện → Video",
-        icon: BookOpen,
-        clusterId: "adapt",
-        clusterLabel: "Nâng cao",
-        keywords: "truyen tieu thuyet novel ke chuyen",
-      },
-      {
-        href: "/podcast",
-        label: "Podcast Sóng nhạc",
-        icon: Mic,
-        clusterId: "adapt",
-        clusterLabel: "Nâng cao",
-        keywords: "podcast song nhac doi thoai mc",
-      },
-      {
         href: "/studio",
         label: "Studio AI (Remotion)",
         icon: Sparkles,
@@ -245,36 +215,12 @@ export const NAV_CLUSTERS: NavClusterConfig[] = [
         keywords: "studio ai remotion hieu ung do hoa",
       },
       {
-        href: "/batch",
-        label: "Sản xuất hàng loạt (A/B)",
-        icon: Layers,
-        clusterId: "adapt",
-        clusterLabel: "Nâng cao",
-        keywords: "san xuat hang loat batch ab test",
-      },
-      {
         href: "/editor",
         label: "Trình dựng (FreeCut)",
         icon: Scissors,
         clusterId: "adapt",
         clusterLabel: "Nâng cao",
         keywords: "trinh dung freecut cat ghep timeline",
-      },
-      {
-        href: "/workflows",
-        label: "Quy trình tự động (Workflow)",
-        icon: Workflow,
-        clusterId: "adapt",
-        clusterLabel: "Nâng cao",
-        keywords: "quy trinh tu dong workflow node dag",
-      },
-      {
-        href: "/autopilot",
-        label: "Kênh tự động (Autopilot)",
-        icon: Bot,
-        clusterId: "adapt",
-        clusterLabel: "Nâng cao",
-        keywords: "kenh tu dong autopilot quy tac",
       },
     ],
   },
@@ -299,14 +245,6 @@ export function resolveRouteMeta(pathname: string): {
   itemLabel: string;
   href: string;
 } {
-  if (pathname.startsWith("/lipsync")) {
-    return {
-      clusterId: "adapt",
-      clusterLabel: "Nâng cao",
-      itemLabel: "Nhép môi chân dung",
-      href: "/lipsync",
-    };
-  }
   for (const item of ALL_NAV_ITEMS) {
     if (isRouteActive(pathname, item.href)) {
       return {

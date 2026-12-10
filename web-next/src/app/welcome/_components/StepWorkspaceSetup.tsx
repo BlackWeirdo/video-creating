@@ -100,7 +100,7 @@ export function StepWorkspaceSetup({
               Hybrid Remix (Việt hóa + chèn cảnh quay thật)
             </option>
             <option value="full_ai">
-              Full AI (Truyện, Bản tin, Podcast, Việt hóa)
+              Full AI (Muse Studio, Nhân vật AI, Việt hóa)
             </option>
           </SelectBox>
         </div>

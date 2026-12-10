@@ -124,8 +124,7 @@ export default function VideosPage() {
           (j) =>
             (j.kind === "plan" ||
               j.kind === "replan" ||
-              j.kind === "render" ||
-              j.kind === "batch_run") &&
+              j.kind === "render") &&
             (j.status === "queued" ||
               j.status === "running" ||
               j.status === "waiting_quota")

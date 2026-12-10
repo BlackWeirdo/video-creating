@@ -176,15 +176,25 @@ def test_derive_stage_pure_mappings() -> None:
     assert derive_stage() == "idea"
 
 
+def test_load_settings_ignores_legacy_removed_trends_keys(tmp_path: Path) -> None:
+    cfg_file = tmp_path / "config.toml"
+    cfg_file.write_text(
+        '[trends]\nlookback_days = 14\nauto_produce_top_n = 2\nrender_mode = "ffmpeg_enhanced"\n',
+        encoding="utf-8",
+    )
+    loaded = load_settings(cfg_file)
+    assert loaded.trends.lookback_days == 14
+    assert loaded.trends.render_mode == "ffmpeg_enhanced"
+    assert not hasattr(loaded.trends, "auto_produce_top_n")
+
+
 def test_conductor_mix_50_50_traffic_only_dedupe_and_suggestion_isolation(
     tmp_path: Path,
 ) -> None:
     app = create_app(data_dir=tmp_path / "data_mix", start_worker=False)
     paths = app.state.paths
 
-    # Enable auto_produce_top_n=3 in settings to prove Conductor suggestions are NEVER auto-produced
     cfg = load_settings(paths.config_file)
-    cfg.trends.auto_produce_top_n = 3
     cfg.trends.render_mode = "ffmpeg_enhanced"
     save_settings(paths.config_file, cfg)
 
@@ -276,7 +286,7 @@ def test_conductor_mix_50_50_traffic_only_dedupe_and_suggestion_isolation(
     assert suggest_after_analysis(paths, extra_tids[0], pinned=True, writer_provider=writer) == []
     assert suggest_after_analysis(paths, extra_tids[0], pinned=False, writer_provider=writer) == []
 
-    # Also `make_suggestions` auto_produce_top_n skips workspaces with an active campaign!
+    # Manual `make_suggestions` creates suggestions in `status == 'new'`
     manual_sids = make_suggestions(
         paths,
         writer_provider=writer,
@@ -284,7 +294,6 @@ def test_conductor_mix_50_50_traffic_only_dedupe_and_suggestion_isolation(
         trend_item_ids=extra_tids,
         workspace_id=ws_promo,
         notify=False,
-        auto_produce=True,
     )
     assert len(manual_sids) == 1
     m_row = query_one(paths.db_file, "SELECT status FROM suggestions WHERE id = ?", (manual_sids[0],))

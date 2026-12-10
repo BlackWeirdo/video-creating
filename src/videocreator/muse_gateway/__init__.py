@@ -57,9 +57,7 @@ from videocreator.muse_gateway.storyboard import (
     update_storyboard,
 )
 from videocreator.muse_gateway.studio_bridge import (
-    MuseMediaPendingError,
     create_trend_motion_remix_task,
-    ensure_project_muse_shots,
 )
 from videocreator.muse_gateway.webhook import (
     process_muse_webhook_event,
@@ -71,7 +69,6 @@ __all__ = [
     "MuseGatewayClient",
     "MuseGatewayError",
     "MuseInputError",
-    "MuseMediaPendingError",
     "MuseNotFound",
     "MuseQuotaWait",
     "MuseUnavailable",
@@ -87,7 +84,6 @@ __all__ = [
     "create_trend_motion_remix_task",
     "delete_storyboard",
     "ensure_muse_sidecar_running",
-    "ensure_project_muse_shots",
     "get_muse_task",
     "get_sidecar_runtime_status",
     "get_storyboard",

@@ -420,7 +420,6 @@ def test_make_suggestions_injects_papercraft_block_and_normalizes_beats(tmp_path
         workspace_id=full_ws_on,
         content_kind="growth",
         notify=False,
-        auto_produce=False,
     )
     assert len(created_on) == 1
     assert len(writer_on.prompts) == 1
@@ -460,7 +459,6 @@ def test_make_suggestions_injects_papercraft_block_and_normalizes_beats(tmp_path
         workspace_id=full_ws_off,
         content_kind="growth",
         notify=False,
-        auto_produce=False,
     )
     assert len(created_off) == 1
     assert "visual_source='papercraft'" not in writer_off.prompts[0]

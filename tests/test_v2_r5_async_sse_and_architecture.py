@@ -81,12 +81,10 @@ def test_zero_cross_module_private_imports_in_src() -> None:
     assert violations == [], "Architecture import violations found:\n" + "\n".join(violations)
 
 
-def test_localize_and_autopilot_split_into_modular_packages() -> None:
-    """`pipeline/localize/` and `autopilot/` must be clean multi-module packages with no monolithic file."""
+def test_localize_split_into_modular_package() -> None:
+    """`pipeline/localize/` must be a clean multi-module package with no monolithic file."""
     loc_pkg = REPO_ROOT / "src" / "videocreator" / "pipeline" / "localize"
-    auto_pkg = REPO_ROOT / "src" / "videocreator" / "autopilot"
     assert not (REPO_ROOT / "src" / "videocreator" / "pipeline" / "localize.py").exists()
-    assert not (REPO_ROOT / "src" / "videocreator" / "autopilot.py").exists()
 
     for expected in (
         "__init__.py",
@@ -101,10 +99,6 @@ def test_localize_and_autopilot_split_into_modular_packages() -> None:
         assert mod_file.is_file(), f"Missing localize submodule: {expected}"
         line_count = len(mod_file.read_text(encoding="utf-8").splitlines())
         assert line_count < 600, f"{expected} too large ({line_count} lines)"
-
-    for expected in ("__init__.py", "sources.py", "rules.py"):
-        mod_file = auto_pkg / expected
-        assert mod_file.is_file(), f"Missing autopilot submodule: {expected}"
 
 
 def test_web_next_uses_async_sync_false_sse_banner_and_real_eslint() -> None:
@@ -139,10 +133,10 @@ def test_consolidated_runtime_and_port_discovery_in_paths() -> None:
     assert is_port_available("127.0.0.1", chosen_port) is True
 
 
-def test_async_novel_and_editor_renders_emit_step_progress_and_sse_done(
+def test_async_editor_render_emits_step_progress_and_sse_done(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`sync: false` enqueues compute job, records per-chapter steps, and streams `done` over `/api/v1/events`."""
+    """`sync: false` enqueues compute job, records progress steps, and streams `done` over `/api/v1/events`."""
     paths = get_paths(tmp_path / "data")
     paths.config_file.write_text('[voice]\nvi_provider = "test_tone"\n', encoding="utf-8")
 
@@ -170,55 +164,7 @@ def test_async_novel_and_editor_renders_emit_step_progress_and_sse_done(
         assert ws_res.status_code in (200, 201)
         ws_id = int(ws_res.json()["workspace"]["id"])
 
-        # 1. Async 2-chapter Novel render (`sync: false`)
-        cr_nov = client.post(
-            "/api/v1/novels/projects",
-            json={
-                "workspace_id": ws_id,
-                "title": "Truyen Bat Dong Bo",
-                "source_text": (
-                    "Chương 1: Khởi hành\nĐoàn tàu rời ga lúc bình minh rực rỡ.\n\n"
-                    "Chương 2: Đích đến\nThành phố biển hiện ra cuối chân trời xanh."
-                ),
-            },
-        )
-        assert cr_nov.status_code == 201
-        nov_id = int(cr_nov.json()["project"]["id"])
-
-        rn_nov = client.post(
-            f"/api/v1/novels/projects/{nov_id}/render",
-            json={"sync": False, "force": False},
-        )
-        assert rn_nov.status_code == 202
-        nov_job_id = int(rn_nov.json()["job_id"])
-
-        worker: JobWorker = app.state.worker
-        assert worker.run_next_once(lane="compute") is True
-
-        # Verify real per-chapter step messages were reported during worker execution
-        chapter_steps = [s for _, s in recorded_steps if "Đang dựng chương" in s]
-        assert any("1/2" in s for s in chapter_steps), recorded_steps
-        assert any("2/2" in s for s in chapter_steps), recorded_steps
-
-        # Verify SSE `/api/v1/events?once=true` streams the completed job snapshot
-        sse_resp = client.get(f"/api/v1/events?once=true&workspace_id={ws_id}")
-        assert sse_resp.status_code == 200
-        assert "event: queue_snapshot" in sse_resp.text
-        data_line = next(
-            ln[len("data: ") :]
-            for ln in sse_resp.text.splitlines()
-            if ln.startswith("data: ")
-        )
-        snap = json.loads(data_line)
-        matched_job = next(j for j in snap["recent_jobs"] if int(j["id"]) == nov_job_id)
-        assert matched_job["status"] == "done"
-        assert float(matched_job["progress"]) == 1.0
-
-        nov_done = client.get(f"/api/v1/novels/projects/{nov_id}").json()["project"]
-        assert nov_done["status"] == "completed"
-        assert nov_done["ready_chapters"] == 2
-
-        # 2. Async Timeline Editor render (`sync: false`)
+        # Async Timeline Editor render (`sync: false`)
         sample_clip = paths.footage_dir / "ed_async_clip.mp4"
         sample_clip.parent.mkdir(parents=True, exist_ok=True)
         run_ffmpeg(
@@ -270,9 +216,27 @@ def test_async_novel_and_editor_renders_emit_step_progress_and_sse_done(
             json={"style_preset": "tiktok_karaoke", "sync": False},
         )
         assert rn_ed.status_code == 202
-        assert int(rn_ed.json()["job_id"]) > 0
+        ed_job_id = int(rn_ed.json()["job_id"])
+        assert ed_job_id > 0
 
+        worker: JobWorker = app.state.worker
         assert worker.run_next_once(lane="compute") is True
+        assert len(recorded_steps) >= 1
+
+        # Verify SSE `/api/v1/events?once=true` streams the completed job snapshot
+        sse_resp = client.get(f"/api/v1/events?once=true&workspace_id={ws_id}")
+        assert sse_resp.status_code == 200
+        assert "event: queue_snapshot" in sse_resp.text
+        data_line = next(
+            ln[len("data: ") :]
+            for ln in sse_resp.text.splitlines()
+            if ln.startswith("data: ")
+        )
+        snap = json.loads(data_line)
+        matched_job = next(j for j in snap["recent_jobs"] if int(j["id"]) == ed_job_id)
+        assert matched_job["status"] == "done"
+        assert float(matched_job["progress"]) == 1.0
+
         ed_done = client.get(f"/api/v1/editor/projects/{ed_id}").json()["project"]
         assert ed_done["status"] == "completed"
         assert ed_done["output_video_id"] is not None

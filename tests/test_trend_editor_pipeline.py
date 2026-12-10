@@ -671,14 +671,13 @@ def test_end_to_end_trend_to_studio_api_router_trend_alignment_and_auto_revision
     app = create_app(data_dir=tmp_path, start_worker=False)
     paths = app.state.paths
 
-    # Configure API key + auto_produce_top_n=1 + studio_preferred + api_fallback="auto"
+    # Configure API key + studio_preferred + api_fallback="auto"
     secrets = SecretsStore(paths.secrets_file)
     secrets.set("ANTHROPIC_API_KEY", "sk-ant-test-local-key")
 
     cfg = load_settings(paths.config_file)
     cfg.ai.policy.api_fallback = "auto"
     cfg.ai.routes.studio = ["claude_api"]
-    cfg.trends.auto_produce_top_n = 1
     cfg.trends.render_mode = "studio_preferred"
     cfg.quality.min_score = 8.0
     cfg.quality.max_retries = 1
@@ -764,9 +763,10 @@ def test_end_to_end_trend_to_studio_api_router_trend_alignment_and_auto_revision
     winners = winning_formulas_summary(paths.db_file)
     assert len(winners) == 1 and winners[0]["formula"] == "kinetic-closeup"
 
-    # 1. make_suggestions with auto_produce_top_n=1 auto-accepts suggestion #1 into Studio!
-    sids = make_suggestions(paths, writer_provider=_SuggestionBatchWriter(), max_suggestions=2)
+    # 1. make_suggestions creates 2 suggestions; accepting suggestion #1 sends it into Studio!
+    sids = make_suggestions(paths, writer_provider=_SuggestionBatchWriter(), max_suggestions=2, notify=False)
     assert len(sids) == 2
+    accept_suggestion(paths, sids[0], count=1, auto_render=True, actor="ui")
 
     s1_row = query_one(paths.db_file, "SELECT * FROM suggestions WHERE id = ?", (sids[0],))
     s2_row = query_one(paths.db_file, "SELECT * FROM suggestions WHERE id = ?", (sids[1],))

@@ -70,168 +70,12 @@ export const STUDIOS_AND_PUBLISH_GUIDES: PageGuide[] = [
     keywords: "viet hoa localize hybrid remix reup douyin bilibili tach nhac long tieng",
   },
   {
-    route: "/news",
-    title: "Studio Tin tức → Video Điểm tin",
-    clusterId: "adapt",
-    clusterLabel: "Studio chuyển thể",
-    isStudio: true,
-    studioOrder: 3,
-    studioBadge: "Chính thức",
-    allowedPolicies: ["strict_footage", "hybrid_remix", "full_ai"],
-    purpose:
-      "Biến một bài báo hoặc bản tin văn bản thành video điểm tin ngắn có khung dẫn chương trình chuyên nghiệp, tự động giữ nguyên con số/ngày tháng chính xác để không sai lệch thông tin.",
-    doBefore: [
-      {
-        label: "Nhân vật & Ảnh AI (/characters)",
-        href: "/characters",
-        reason: "Tạo sẵn MC dẫn bản tin cố định (tùy chọn nhưng giúp kênh chuyên nghiệp hơn hẳn).",
-      },
-    ],
-    prerequisites: [
-      "Nội dung văn bản bài tin hoặc đường link nguồn tin + ảnh minh họa sự kiện (hoặc cảnh Shot liên quan).",
-    ],
-    steps: [
-      {
-        title: "Nhập tiêu đề, dán nội dung bài báo & chọn MC dẫn tin",
-        detail:
-          "Điền rõ tên nguồn tin (ví dụ VnExpress, CafeF...) để hiển thị trích dẫn minh bạch trên khung hình.",
-        buttonLabel: "Tạo Bản Tin",
-      },
-      {
-        title: "Bấm 'Tóm tắt & Giữ số liệu' để kiểm chứng con số",
-        detail:
-          "Hệ thống rút gọn thành lời đọc súc tích 30–60 giây và đối chiếu từng con số %, giá tiền, ngày tháng với bài gốc để cảnh báo nếu thiếu/lệch.",
-        buttonLabel: "Tóm tắt & Giữ số liệu",
-      },
-      {
-        title: "Bấm 'Xuất MP4 + Gói .zip'",
-        detail:
-          "Ghép giao diện bản tin, thanh chữ chạy, giọng đọc MC và phụ đề thành video hoàn chỉnh.",
-        buttonLabel: "Xuất MP4 + Gói .zip",
-      },
-    ],
-    outputWhere:
-      "Tải trực tiếp MP4 / gói .zip ngay tại dự án bản tin và tự động gửi sang Duyệt & Lịch đăng (/approval).",
-    doAfter: [{ label: "Duyệt & Lịch đăng", href: "/approval" }],
-    commonErrors: [
-      {
-        problem: "Cảnh báo lệch số liệu sau khi bấm Tóm tắt",
-        fix: "Đọc dòng cảnh báo màu vàng, sửa lại lời đọc sao cho các con số khớp chính xác với bài gốc trước khi bấm xuất MP4.",
-      },
-    ],
-    keywords: "tin tuc news bao chi diem tin giu so lieu mc",
-  },
-  {
-    route: "/novel",
-    title: "Studio Truyện & Tiểu thuyết → Chuỗi Video nhiều tập",
-    clusterId: "adapt",
-    clusterLabel: "Studio chuyển thể",
-    isStudio: true,
-    studioOrder: 4,
-    studioBadge: "Chính thức",
-    allowedPolicies: ["hybrid_remix", "full_ai"],
-    policyNote:
-      "Bị khóa ở kênh 'Hàng thật (strict_footage)'. Cần chọn Workspace có chính sách 'Phối trộn' hoặc 'AI hoàn toàn'.",
-    purpose:
-      "Nạp văn bản truyện dài hoặc tiểu thuyết nhiều chương, tự động tách chương thông minh, phân giọng người dẫn truyện và nhân vật, ghép nền minh họa để xuất lần lượt từng tập phim nghe truyện.",
-    doBefore: [
-      {
-        label: "Nhân vật & Ảnh AI (/characters)",
-        href: "/characters",
-        reason: "Tạo bộ ảnh bối cảnh hoặc nhân vật chính để dùng xuyên suốt bộ truyện.",
-      },
-    ],
-    prerequisites: [
-      "Workspace đang đặt chế độ 'Phối trộn' hoặc 'AI hoàn toàn' + nội dung văn bản truyện (có thể chia theo 'Chương 1', 'Chương 2'...).",
-    ],
-    steps: [
-      {
-        title: "Đặt tên bộ truyện, dán nội dung văn bản & bấm 'Tạo Dự Án Truyện'",
-        detail:
-          "Hệ thống tự động cắt văn bản dài thành danh sách các chương/tập có độ dài vừa phải để người nghe không bị ngợp.",
-        buttonLabel: "Tạo Dự Án Truyện",
-      },
-      {
-        title: "Kiểm tra danh sách chương & chọn giọng kể chuyện",
-        detail:
-          "Xem độ dài từng chương, chỉnh tiêu đề tập (Tập 1, Tập 2...) và chọn giọng đọc trầm ấm phù hợp thể loại truyện.",
-      },
-      {
-        title: "Bấm 'Xuất tiếp chương còn thiếu' (hoặc xuất từng chương)",
-        detail:
-          "Nút thông minh này chỉ dựng những chương chưa có MP4 nên hôm sau bạn dán thêm chương mới vào cũng không bị dựng trùng lại tập cũ.",
-        buttonLabel: "Xuất tiếp chương còn thiếu",
-      },
-    ],
-    outputWhere:
-      "Mỗi chương hoàn tất tạo thành 1 tập video riêng trong dự án truyện và tự động xếp vào Duyệt & Lịch đăng (/approval).",
-    doAfter: [{ label: "Duyệt & Lịch đăng", href: "/approval" }],
-    commonErrors: [
-      {
-        problem: "Trang hiện thông báo bị chặn bởi chính sách 'strict_footage'",
-        fix: "Bấm ô chọn Workspace góc trên bên trái, chuyển sang kênh có chính sách 'AI hoàn toàn' hoặc tạo một Workspace mới riêng cho kênh kể truyện.",
-      },
-    ],
-    keywords: "truyen novel tieu thuyet ke chuyen nhieu tap chuong",
-  },
-  {
-    route: "/podcast",
-    title: "Studio Podcast & Đối thoại Sóng nhạc",
-    clusterId: "adapt",
-    clusterLabel: "Studio chuyển thể",
-    isStudio: true,
-    studioOrder: 5,
-    studioBadge: "Chính thức",
-    allowedPolicies: ["strict_footage", "hybrid_remix", "full_ai"],
-    purpose:
-      "Tạo video đối thoại 2 người dẫn (Host & Khách mời) hoặc độc thoại radio tâm sự/kiến thức với hiệu ứng sóng âm thanh (Waveform) chuyển động nhịp nhàng theo giọng nói của từng người.",
-    doBefore: [
-      {
-        label: "Nhân vật & Ảnh AI (/characters)",
-        href: "/characters",
-        reason: "Tạo ảnh đại diện tròn cho 2 người dẫn (MC A và MC B) để hiển thị sáng đèn khi tới lượt ai nói.",
-      },
-    ],
-    prerequisites: [
-      "Chủ đề cuộc trò chuyện hoặc kịch bản các lượt lời qua lại giữa 2 người (ví dụ Người A hỏi, Người B giải đáp).",
-    ],
-    steps: [
-      {
-        title: "Đặt tiêu đề tập Podcast, chọn 2 giọng đọc đối đáp (ví dụ 1 Nam - 1 Nữ)",
-        detail:
-          "Nhập các lượt thoại hoặc nhờ AI triển khai cuộc trò chuyện tự nhiên xoay quanh chủ đề bạn đưa ra.",
-        buttonLabel: "Tạo Tập Podcast",
-      },
-      {
-        title: "Kiểm tra kịch bản lượt lời & kiểu sóng nhạc",
-        detail:
-          "Chỉnh lại câu chữ cho đời thường, ngắn gọn như đang trò chuyện thật.",
-      },
-      {
-        title: "Bấm 'Xuất MP4' để tổng hợp giọng đôi & sóng âm",
-        detail:
-          "Hệ thống thu âm từng lượt lời, nối nhịp nghỉ tự nhiên, vẽ sóng nhạc trực quan và chuẩn hóa âm lượng -14 LUFS.",
-        buttonLabel: "Xuất MP4",
-      },
-    ],
-    outputWhere:
-      "Phát thử ngay trong trang Podcast và tự động đưa sang Duyệt & Lịch đăng (/approval).",
-    doAfter: [{ label: "Duyệt & Lịch đăng", href: "/approval" }],
-    commonErrors: [
-      {
-        problem: "Hai nhân vật nói cùng một giọng giống hệt nhau",
-        fix: "Hãy chọn 2 mã giọng khác nhau rõ rệt cho Người dẫn 1 và Người dẫn 2 (ví dụ Hoài My Nữ và Nam Minh Nam) trước khi bấm Xuất MP4.",
-      },
-    ],
-    keywords: "podcast song nhac waveform doi thoai 2 mc radio",
-  },
-  {
     route: "/studio",
     title: "Studio AI Đồ họa Chuyển động (Remotion)",
     clusterId: "edit",
     clusterLabel: "Dựng & Phong cách",
     isStudio: true,
-    studioOrder: 6,
+    studioOrder: 3,
     studioBadge: "Chính thức",
     allowedPolicies: ["strict_footage", "hybrid_remix", "full_ai"],
     purpose:
@@ -283,7 +127,7 @@ export const STUDIOS_AND_PUBLISH_GUIDES: PageGuide[] = [
     clusterId: "edit",
     clusterLabel: "Dựng & Phong cách",
     isStudio: true,
-    studioOrder: 8,
+    studioOrder: 4,
     studioBadge: "Chính thức",
     allowedPolicies: ["strict_footage", "hybrid_remix", "full_ai"],
     purpose:
@@ -328,52 +172,6 @@ export const STUDIOS_AND_PUBLISH_GUIDES: PageGuide[] = [
     keywords: "trinh dung editor freecut cat ghep timeline ghep nhanh da doan",
   },
   {
-    route: "/lipsync",
-    title: "Studio Nhép môi Chân dung (Thử nghiệm)",
-    clusterId: "adapt",
-    clusterLabel: "Studio chuyển thể",
-    isStudio: true,
-    studioOrder: 9,
-    studioBadge: "Thử nghiệm",
-    allowedPolicies: ["hybrid_remix", "full_ai"],
-    policyNote:
-      "Tính năng thử nghiệm (truy cập qua thanh tìm kiếm Ctrl+K hoặc đường dẫn /lipsync). Bị khóa ở kênh 'Hàng thật (strict_footage)'.",
-    purpose:
-      "Tạo video nhân vật chân dung đọc lời thoại kèm chuyển động nhịp miệng (hiện chạy ở chế độ xem trước nhịp âm thanh cục bộ hoặc nối qua backend nhép môi chuyên dụng).",
-    doBefore: [
-      {
-        label: "Nhân vật & Ảnh AI (/characters)",
-        href: "/characters",
-        reason: "Chuẩn bị ảnh chân dung nhìn thẳng rõ khuôn mặt.",
-      },
-    ],
-    prerequisites: [
-      "Workspace ở chế độ 'Phối trộn' hoặc 'AI hoàn toàn' + ảnh chân dung + đoạn lời thoại ngắn.",
-    ],
-    steps: [
-      {
-        title: "Chọn nhân vật / ảnh chân dung & nhập lời thoại",
-        detail:
-          "Giữ câu thoại súc tích dưới 30 giây để tốc độ xử lý nhanh và tự nhiên nhất.",
-      },
-      {
-        title: "Chọn giọng đọc & bấm tạo video nhép môi",
-        detail:
-          "Nếu chưa gắn GPU backend ngoài, bản xuất sẽ gắn nhãn vàng 'lipsync_waveform_preview' để bạn kiểm tra bố cục và giọng đọc trước.",
-      },
-    ],
-    outputWhere:
-      "Lưu kết quả tại trang /lipsync và hàng chờ Duyệt & Lịch đăng (/approval).",
-    doAfter: [{ label: "Duyệt & Lịch đăng", href: "/approval" }],
-    commonErrors: [
-      {
-        problem: "Không thấy mục Nhép môi trên thanh menu trái",
-        fix: "Đây là Studio thử nghiệm nên được ẩn gọn khỏi menu chính; bạn mở nhanh bằng phím tắt Ctrl+K gõ 'lipsync' hoặc bấm nút Mở trang ngay từ Hướng dẫn này.",
-      },
-    ],
-    keywords: "nhep moi lipsync chan dung avatar thu nghiem",
-  },
-  {
     route: "/video-style",
     title: "Phong cách Phụ đề & Thư viện Âm thanh",
     clusterId: "edit",
@@ -405,7 +203,7 @@ export const STUDIOS_AND_PUBLISH_GUIDES: PageGuide[] = [
       },
     ],
     outputWhere:
-      "Mẫu phong cách và nhạc nền lưu vào kênh hiện tại, tự động áp dụng khi xuất video ở /videos, /batch và các Studio.",
+      "Mẫu phong cách và nhạc nền lưu vào kênh hiện tại, tự động áp dụng khi xuất video ở /videos và các Studio.",
     doAfter: [{ label: "Kịch bản & Sản xuất", href: "/videos" }],
     commonErrors: [
       {
@@ -454,10 +252,10 @@ export const STUDIOS_AND_PUBLISH_GUIDES: PageGuide[] = [
     ],
     outputWhere:
       "Tệp .zip tải thẳng về máy tính, hoặc bài viết vào lịch hẹn đăng tự động lên các kênh mạng xã hội đã kết nối.",
-    doAfter: [{ label: "Kênh tự động (Autopilot)", href: "/autopilot" }],
+    doAfter: [{ label: "Chiến dịch & Kanban", href: "/campaigns" }],
     commonErrors: [
       {
-        problem: "Xuất video ở Studio Tin tức / Việt hóa / Truyện xong không biết tệp nằm đâu",
+        problem: "Xuất video ở Studio Việt hóa / Muse xong không biết tệp nằm đâu",
         fix: "Luôn nằm ngay tại trang Duyệt & Lịch đăng (/approval) này! Hãy chọn đúng Workspace của dự án đó là sẽ thấy video đang chờ duyệt.",
       },
       {
@@ -468,57 +266,13 @@ export const STUDIOS_AND_PUBLISH_GUIDES: PageGuide[] = [
     keywords: "duyet bai approval lich dang youtube tiktok facebook threads goi 5 mxh zip",
   },
   {
-    route: "/autopilot",
-    title: "Kênh Tự động (Autopilot)",
-    clusterId: "publish",
-    clusterLabel: "Phát hành",
-    allowedPolicies: ["strict_footage", "hybrid_remix", "full_ai"],
-    policyNote:
-      "Các nguồn tự động 'Việt hóa xu hướng' và 'Muse Video' tự khóa nếu kênh đang đặt chính sách 'Hàng thật (strict_footage)'.",
-    purpose:
-      "Cài đặt lịch trình để phần mềm tự động lặp lại chu trình tìm ý tưởng → sinh kịch bản → dựng video theo số lượng giới hạn mỗi ngày và đẩy sẵn vào hàng chờ duyệt cho bạn.",
-    doBefore: [
-      {
-        label: "Tự sản xuất & duyệt tay 3–5 video mẫu trước",
-        href: "/approval",
-        reason: "Đảm bảo giọng đọc, mẫu phụ đề và kho cảnh của kênh đã hoàn chỉnh trước khi cho chạy tự động.",
-      },
-    ],
-    prerequisites: [
-      "Khóa AI ổn định, hạn mức ngân sách ngày phù hợp và kho dữ kiện/cảnh quay đủ dùng.",
-    ],
-    steps: [
-      {
-        title: "Chọn nguồn nội dung tự động & tần suất chạy",
-        detail:
-          "Chọn số video tối đa sinh ra mỗi ngày và khung giờ chạy để không vượt chi phí mong muốn.",
-      },
-      {
-        title: "Bấm 'Lưu Quy Tắc' để kích hoạt lịch trình",
-        detail:
-          "Có thể bấm 'Chạy ngay' một chu kỳ thử nghiệm để xem hệ thống tạo video đầu tiên thế nào.",
-        buttonLabel: "Lưu Quy Tắc / Chạy ngay",
-      },
-    ],
-    outputWhere:
-      "Các video do Autopilot tạo ra đều đi vào Duyệt & Lịch đăng (/approval) để bạn kiểm soát an toàn trước khi đăng.",
-    doAfter: [{ label: "Duyệt & Lịch đăng", href: "/approval" }],
-    commonErrors: [
-      {
-        problem: "Autopilot đến giờ nhưng không sinh video mới",
-        fix: "Kiểm tra xem hàng đợi nền ở thanh đáy màn hình có đang bị bấm 'Tạm dừng' hay hạn mức chi tiêu ngày đã đầy hay không.",
-      },
-    ],
-    keywords: "kenh tu dong autopilot quy tac chay dinh ky hen gio",
-  },
-  {
     route: "/guide",
     title: "Trung tâm Hướng dẫn Sử dụng Toàn diện",
     clusterId: "overview",
     clusterLabel: "Trợ giúp",
     allowedPolicies: ["strict_footage", "hybrid_remix", "full_ai"],
     purpose:
-      "Sổ tay cầm tay chỉ việc ngay trong phần mềm cho người mới lẫn người vận hành chuyên sâu: từ Lộ trình bắt đầu tự đánh dấu, 5 luồng công việc chuẩn, cách dùng 9 Studio đến bảng giải thích nhãn vàng và xử lý sự cố.",
+      "Sổ tay cầm tay chỉ việc ngay trong phần mềm cho người mới lẫn người vận hành chuyên sâu: từ Lộ trình bắt đầu tự đánh dấu, các luồng công việc chuẩn, cách dùng Studio đến bảng giải thích nhãn vàng và xử lý sự cố.",
     doBefore: [],
     prerequisites: [
       "Bạn có thể gõ từ khóa bất kỳ vào ô tìm kiếm trên đầu trang để lọc ngay mục đang vướng mắc.",

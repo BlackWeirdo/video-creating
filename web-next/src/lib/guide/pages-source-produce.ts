@@ -443,7 +443,7 @@ export const SOURCE_AND_PRODUCE_GUIDES: PageGuide[] = [
       },
     ],
     outputWhere:
-      "Sản phẩm xuất hiện trong danh sách kênh hiện tại và hiển thị trong ô chọn của Kho Footage (/footage), Kịch bản (/videos) và Hàng loạt A/B (/batch).",
+      "Sản phẩm xuất hiện trong danh sách kênh hiện tại và hiển thị trong ô chọn của Kho Footage (/footage) và Kịch bản (/videos).",
     doAfter: [
       { label: "Kho Footage & Shot (tải video quay sản phẩm)", href: "/footage" },
       { label: "Kịch bản & Sản xuất", href: "/videos" },
@@ -493,7 +493,7 @@ export const SOURCE_AND_PRODUCE_GUIDES: PageGuide[] = [
       },
     ],
     outputWhere:
-      "Sinh ra các cảnh cắt ngắn (Shot) trong Kho Shot của kênh, sẵn sàng cho Kịch bản (/videos), Hàng loạt A/B (/batch) và tráo cảnh Việt hóa (/localize).",
+      "Sinh ra các cảnh cắt ngắn (Shot) trong Kho Shot của kênh, sẵn sàng cho Kịch bản (/videos) và tráo cảnh Việt hóa (/localize).",
     doAfter: [
       { label: "Kịch bản & Sản xuất", href: "/videos" },
       { label: "Việt hóa & Remix (tráo cảnh thật)", href: "/localize" },
@@ -517,7 +517,7 @@ export const SOURCE_AND_PRODUCE_GUIDES: PageGuide[] = [
     clusterLabel: "Nguồn & Tài nguyên",
     allowedPolicies: ["strict_footage", "hybrid_remix", "full_ai"],
     purpose:
-      "Tạo các nhân vật đại diện / MC cố định (có ảnh chân dung tách nền trong suốt + giọng đọc mặc định riêng) và quản lý kho ảnh minh họa dùng cho Bản tin, Truyện, Podcast hoặc Muse Studio.",
+      "Tạo các nhân vật đại diện / MC cố định (có ảnh chân dung tách nền trong suốt + giọng đọc mặc định riêng) và quản lý kho ảnh minh họa dùng cho Muse Studio và dựng video.",
     doBefore: [
       {
         label: "Mô hình AI CPU (/settings?tab=models)",
@@ -537,16 +537,15 @@ export const SOURCE_AND_PRODUCE_GUIDES: PageGuide[] = [
       {
         title: "Tải ảnh đại diện & bấm Tách nền trong suốt",
         detail:
-          "Hệ thống tách sạch phông nền thành tệp PNG trong suốt để khi ghép lên góc bản tin (/news) hoặc bìa truyện không bị viền trắng.",
+          "Hệ thống tách sạch phông nền thành tệp PNG trong suốt để khi ghép lên khung hình không bị viền trắng.",
         buttonLabel: "Tạo Nhân vật",
       },
     ],
     outputWhere:
-      "Nhân vật lưu trong kênh hiện tại, chọn được ngay trong Tin tức (/news), Truyện (/novel), Podcast (/podcast), Muse (/muse) và Nhép môi (/lipsync).",
+      "Nhân vật lưu trong kênh hiện tại, chọn được ngay trong Muse Studio (/muse).",
     doAfter: [
-      { label: "Tin tức → Video", href: "/news" },
-      { label: "Truyện → Video", href: "/novel" },
-      { label: "Podcast Sóng nhạc", href: "/podcast" },
+      { label: "Muse Studio (Đa luồng)", href: "/muse" },
+      { label: "Kịch bản & Sản xuất", href: "/videos" },
     ],
     commonErrors: [
       {
@@ -710,108 +709,5 @@ export const SOURCE_AND_PRODUCE_GUIDES: PageGuide[] = [
       },
     ],
     keywords: "chi tiet video luu kich ban dung video nghe thu goi 5 mxh zip",
-  },
-  {
-    route: "/batch",
-    title: "Sản xuất Hàng loạt & Thử nghiệm A/B",
-    clusterId: "produce",
-    clusterLabel: "Sản xuất video",
-    isStudio: true,
-    studioOrder: 7,
-    studioBadge: "Chính thức",
-    allowedPolicies: ["strict_footage", "hybrid_remix", "full_ai"],
-    purpose:
-      "Studio nhân bản tốc độ cao: từ 1 sản phẩm hoặc chủ đề, tự động sinh cùng lúc nhiều biến thể video với các câu mở đầu (Hook) và cách sắp xếp cảnh quay khác nhau để tìm ra phiên bản hiệu quả nhất.",
-    doBefore: [
-      {
-        label: "Sản phẩm & Dữ kiện (/products)",
-        href: "/products",
-        reason: "Cần ít nhất 1 sản phẩm có đầy đủ thông tin gốc.",
-      },
-      {
-        label: "Kho Footage & Shot (/footage)",
-        href: "/footage",
-        reason: "Nên có từ 8–15 cảnh Shot để các biến thể đảo cảnh đa dạng.",
-      },
-    ],
-    prerequisites: [
-      "Khóa AI đã cấu hình và hạn mức chi tiêu ngày (Daily USD) đủ cho số lượng biến thể muốn chạy.",
-    ],
-    steps: [
-      {
-        title: "Chọn sản phẩm, mẫu phong cách & số lượng biến thể (ví dụ 3–5 bản)",
-        detail:
-          "Không nên chạy quá nhiều ngay lần đầu; 3 biến thể A/B là con số vàng để so sánh câu mở đầu.",
-      },
-      {
-        title: "Bấm 'Chạy Lô & Sinh Biến Thể'",
-        detail:
-          "Hệ thống tự tạo lô (Batch), viết kịch bản khác góc nhìn cho từng bản và xếp hàng dựng MP4 lần lượt.",
-        buttonLabel: "Chạy Lô & Sinh Biến Thể",
-      },
-      {
-        title: "So sánh điểm chất lượng & chuyển sang Duyệt",
-        detail:
-          "Theo dõi bảng tiến độ từng biến thể ngay bên dưới để giữ lại những bản ưng ý nhất.",
-      },
-    ],
-    outputWhere:
-      "Mỗi biến thể hoàn chỉnh là 1 video độc lập nằm trong /videos và tự động xếp hàng tại Duyệt & Lịch đăng (/approval).",
-    doAfter: [{ label: "Duyệt & Lịch đăng (Duyệt Hàng Loạt)", href: "/approval" }],
-    commonErrors: [
-      {
-        problem: "Các biến thể trong lô bị dừng ở trạng thái 'Chờ hạn mức (waiting_quota)'",
-        fix: "Chi tiêu AI trong ngày đã chạm ngưỡng giới hạn bạn đặt. Vào Cài đặt → Giao diện & Hệ thống tăng 'Hạn mức chi phí API / ngày (USD)' nếu muốn chạy tiếp.",
-      },
-    ],
-    keywords: "san xuat hang loat batch ab test bien the hook nhan ban",
-  },
-  {
-    route: "/workflows",
-    title: "Quy trình Tự động Đa bước (Visual Workflow DAG)",
-    clusterId: "produce",
-    clusterLabel: "Sản xuất video",
-    allowedPolicies: ["strict_footage", "hybrid_remix", "full_ai"],
-    purpose:
-      "Công cụ nâng cao cho phép lắp ghép sơ đồ dây chuyền tùy biến bằng cách nối các khối (Quét xu hướng → Viết kịch bản → Lồng tiếng → Ghép video → Chờ duyệt) và lưu lại thành mẫu chạy 1 chạm.",
-    doBefore: [
-      {
-        label: "Làm thủ công ít nhất 1–2 video trước",
-        href: "/videos",
-        reason: "Hiểu rõ từng công đoạn lẻ trước khi ghép sơ đồ tự động hóa.",
-      },
-    ],
-    prerequisites: [
-      "Sơ đồ hợp lệ không được tạo vòng lặp khép kín (chu trình ngược).",
-    ],
-    steps: [
-      {
-        title: "Chọn mẫu quy trình có sẵn hoặc thêm khối (Node) lên bảng vẽ",
-        detail:
-          "Kéo dây nối đầu ra của bước trước vào đầu vào của bước tiếp theo theo đúng thứ tự xử lý.",
-      },
-      {
-        title: "Bấm 'Lưu Đồ Thị' trước khi chạy thử",
-        detail:
-          "Hệ thống tự kiểm tra tính hợp lệ của các đường nối và lưu sơ đồ vào kênh hiện tại.",
-        buttonLabel: "Lưu Đồ Thị",
-      },
-      {
-        title: "Bấm 'Chạy Quy Trình' và theo dõi trạng thái từng bước",
-        detail:
-          "Toàn bộ sơ đồ được thực thi tuần tự trong hàng đợi nền, có thể xuất ra tệp JSON để chia sẻ cho máy khác.",
-        buttonLabel: "Chạy Quy Trình",
-      },
-    ],
-    outputWhere:
-      "Kết quả cuối của sơ đồ sinh ra video nằm trong /videos và hàng chờ Duyệt & Lịch đăng (/approval).",
-    doAfter: [{ label: "Duyệt & Lịch đăng", href: "/approval" }],
-    commonErrors: [
-      {
-        problem: "Không lưu được sơ đồ do báo lỗi chu trình (DAG cycle)",
-        fix: "Có một đường dây nối ngược từ bước sau quay lại bước trước. Hãy xóa dây nối ngược đó để luồng đi một chiều từ trái sang phải.",
-      },
-    ],
-    keywords: "quy trinh tu dong workflow so do keo tha node dag",
   },
 ];

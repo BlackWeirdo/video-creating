@@ -215,7 +215,7 @@ def get_guide_progress(
             {
                 "id": "ai_assets",
                 "title": "Tải Mô hình AI CPU hoặc tạo Nhân vật MC / bật Muse",
-                "description": "Tải model tách nhạc/chép lời cho Việt hóa, hoặc tạo Nhân vật cố định cho Bản tin, Truyện & Muse.",
+                "description": "Tải model tách nhạc/chép lời cho Việt hóa, hoặc tạo Nhân vật cố định cho Muse Studio.",
                 "done": res_ready,
                 "detail": (
                     "Đã chuẩn bị: " + ", ".join(res_parts)
@@ -229,8 +229,8 @@ def get_guide_progress(
         steps.append(
             {
                 "id": "first_video",
-                "title": "Sản xuất video AI đầu tiên (Việt hóa, Tin tức, Truyện, Podcast, Muse)",
-                "description": "Chọn bất kỳ Studio chuyển thể hoặc Muse Studio để dựng video MP4 đầu tiên.",
+                "title": "Sản xuất video AI đầu tiên (Việt hóa, Muse)",
+                "description": "Chọn Studio Việt hóa hoặc Muse Studio để dựng video MP4 đầu tiên.",
                 "done": videos_rendered > 0,
                 "detail": (
                     f"Đã xuất {videos_rendered} video thành phẩm"

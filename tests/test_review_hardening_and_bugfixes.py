@@ -16,9 +16,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from videocreator.app import create_app
-from videocreator.autopilot.crud import create_autopilot_rule
-from videocreator.autopilot.runner import run_autopilot_tick
-from videocreator.autopilot.sources import parse_rss_or_atom_items
 from videocreator.config import load_settings
 from videocreator.db import get_conn, migrate, query_all, query_one
 from videocreator.job_store import (
@@ -207,69 +204,6 @@ def test_vcx_export_encrypts_config_and_db_and_validates_before_overwrite(tmp_pa
     import_config_bundle(dst_paths, poison_bundle, "StrongPass123!")
     loaded = load_settings(dst_paths.config_file)
     assert loaded.muse_gateway.sidecar.gateway_entry == ""
-
-
-def test_autopilot_muse_video_queues_once_and_counts_toward_daily_cap(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
-    ws_id = create_workspace(
-        paths.db_file,
-        name="Full AI Channel",
-        niche="ai",
-        content_policy="full_ai",
-        approval_mode="autopilot",
-    )
-    rss_file = tmp_path / "muse_feed.xml"
-    rss_file.write_text(
-        """<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0"><channel><title>AI Feed</title>
-<item><guid>item-muse-1</guid><title>Cận cảnh chế tác bạc thủ công</title>
-<description>Ánh đèn vàng ấm trên bàn thợ kim hoàn</description></item>
-</channel></rss>""",
-        encoding="utf-8",
-    )
-    rule = create_autopilot_rule(
-        paths,
-        workspace_id=ws_id,
-        name="Muse Auto Daily",
-        source_mode="muse_video",
-        feed_url=str(rss_file),
-        daily_cap=1,
-        enabled=True,
-    )
-    rule_id = int(rule["id"])
-
-    res1 = run_autopilot_tick(paths, rule_id=rule_id, force=True)
-    assert res1[0]["status"] == "queued"
-    assert res1[0]["muse_task_id"] is not None
-
-    tasks = query_all(paths.db_file, "SELECT * FROM muse_tasks WHERE workspace_id = ?", (ws_id,))
-    assert len(tasks) == 1
-    runs = query_all(paths.db_file, "SELECT * FROM autopilot_runs WHERE rule_id = ?", (rule_id,))
-    assert len(runs) == 1 and runs[0]["status"] == "queued"
-
-    # Tick 2 hits daily_cap_reached because queued runs count toward daily_cap
-    res2 = run_autopilot_tick(paths, rule_id=rule_id, force=True)
-    assert res2[0]["status"] == "daily_cap_reached"
-
-    # Raising daily_cap still does not re-queue the exact same source_key
-    with get_conn(paths.db_file) as conn:
-        conn.execute("UPDATE autopilot_rules SET daily_cap = 5 WHERE id = ?", (rule_id,))
-    res3 = run_autopilot_tick(paths, rule_id=rule_id, force=True)
-    assert res3[0]["status"] == "no_new_items"
-    assert len(query_all(paths.db_file, "SELECT id FROM muse_tasks WHERE workspace_id = ?", (ws_id,))) == 1
-
-
-def test_rss_source_blocks_file_uri_non_xml_local_and_metadata_ip(tmp_path: Path) -> None:
-    secret_txt = tmp_path / "secret.txt"
-    secret_txt.write_text("top secret", encoding="utf-8")
-
-    with pytest.raises(ValueError, match="file://"):
-        parse_rss_or_atom_items(f"file:///{secret_txt.as_posix()}")
-    with pytest.raises(ValueError, match=r"\.xml"):
-        parse_rss_or_atom_items(str(secret_txt))
-    with pytest.raises(ValueError, match="bị chặn"):
-        parse_rss_or_atom_items("http://169.254.169.254/latest/meta-data/")
 
 
 def test_youtube_resumable_upload_saves_session_and_resumes_without_duplicate(
@@ -548,7 +482,6 @@ def test_app_scheduler_respects_role_and_registers_all_background_jobs(tmp_path:
 
     registered = asyncio.run(_exercise())
     assert registered == [
-        "autopilot_tick",
         "bio_pages_tick",
         "campaign_digest",
         "check_expiring_tokens",

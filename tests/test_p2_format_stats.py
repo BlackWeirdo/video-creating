@@ -661,7 +661,6 @@ def test_select_suggestion_candidates_preferred_format_and_conductor_wiring_and_
         workspace_id=ws_fallback,
         content_kind="growth",
         notify=False,
-        auto_produce=False,
     )
     assert len(sids_fb) == 1
     assert "Format Chốt Đơn Đỉnh" not in writer_fb.prompts[0]

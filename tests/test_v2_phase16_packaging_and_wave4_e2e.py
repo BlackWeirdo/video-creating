@@ -335,7 +335,7 @@ def test_wave4_nextjs_standalone_views_and_proxy(tmp_path: Path) -> None:
         )
         assert ui_proc is not None
 
-        for route in ("/welcome", "/novel", "/podcast", "/lipsync", "/settings"):
+        for route in ("/welcome", "/guide", "/characters", "/editor", "/settings"):
             st, raw = _get(f"{ui_base}{route}")
             assert st == 200, f"Unexpected status {st} on {route}"
             assert len(raw) > 200
@@ -343,9 +343,6 @@ def test_wave4_nextjs_standalone_views_and_proxy(tmp_path: Path) -> None:
         for api_ep in (
             "/api/v1/onboarding/status",
             "/api/v1/backup/summary",
-            "/api/v1/novels/projects",
-            "/api/v1/podcasts/projects",
-            "/api/v1/lipsync/projects",
         ):
             st, raw = _get(f"{ui_base}{api_ep}")
             assert st == 200, f"Unexpected status {st} on {api_ep}"

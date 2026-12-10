@@ -307,32 +307,6 @@ export default function TrendsPage() {
     }
   };
 
-  const sendTrendToBatch = async (trendId: number) => {
-    setErr("");
-    try {
-      const res = await apiFetch<{ batch: { id: number } }>(
-        "/api/v1/trends/send-to-batch",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            workspace_id: activeWorkspaceId,
-            trend_ids: [trendId],
-            ab_count: 2,
-          }),
-        }
-      );
-      const m = `Đã tạo lô thử nghiệm A/B #${res.batch.id} từ video #${trendId}.`;
-      setMsg(m);
-      toast.success(m);
-    } catch (e2) {
-      setErr(
-        e2 instanceof Error
-          ? e2.message
-          : "Không thể chuyển sang Sản xuất hàng loạt"
-      );
-    }
-  };
-
   return (
     <div className="max-w-6xl mx-auto space-y-5">
       <PageHeader
@@ -533,7 +507,6 @@ export default function TrendsPage() {
             onRetryFailed={retryFailedAnalyses}
             retryingFailed={retryingFailed}
             onSendToLocalize={sendTrendToLocalize}
-            onSendToBatch={sendTrendToBatch}
             onMuseRemix={(t) => {
               setRemixTarget(t);
               setRemixPrompt(t.title || "");

@@ -394,17 +394,16 @@ def render_styled_still_png(
     return dest_png
 
 
-def concat_podcast_turns_padded(
-    turn_tracks: list[tuple[Path, str, str, str]],
+def concat_wavs_padded(
+    turn_tracks: list[tuple[Path, str, str]],
     dest_wav: Path,
     *,
     min_total_s: float = 5.4,
-) -> tuple[Path, list[SubtitleEvent], list[tuple[float, float, str]], float]:
-    """Concatenate mono 48kHz PCM turn WAVs with sample-accurate subtitle & host-turn timings."""
+) -> tuple[Path, list[SubtitleEvent], float]:
+    """Concatenate mono 48kHz speech turns with sample-accurate subtitle timings and pad up to `min_total_s`."""
     dest_wav.parent.mkdir(parents=True, exist_ok=True)
     sample_rate = 48000
     events: list[SubtitleEvent] = []
-    turn_windows: list[tuple[float, float, str]] = []
     cursor_frames = 0
     gap_frames = int(0.18 * sample_rate)
 
@@ -413,7 +412,7 @@ def concat_podcast_turns_padded(
         out_wf.setsampwidth(2)
         out_wf.setframerate(sample_rate)
 
-        for idx, (wav_path, speaker, text, host_slot) in enumerate(turn_tracks):
+        for idx, (wav_path, speaker, text) in enumerate(turn_tracks):
             norm_wav = dest_wav.parent / f"_norm_{idx:03d}_{wav_path.stem}_48k.wav"
             try:
                 run_ffmpeg(
@@ -443,8 +442,6 @@ def concat_podcast_turns_padded(
             start_s = cursor_frames / sample_rate
             cursor_frames += n_frames
             end_s = cursor_frames / sample_rate
-            if end_s > start_s:
-                turn_windows.append((round(start_s, 3), round(end_s, 3), host_slot))
             label = f"{speaker}: {text}" if speaker else text
             if label.strip() and end_s > start_s:
                 events.append(
@@ -465,19 +462,4 @@ def concat_podcast_turns_padded(
             out_wf.writeframes(b"\x00\x00" * pad_frames)
             total_frames = min_frames
 
-    return dest_wav, events, turn_windows, round(total_frames / sample_rate, 3)
-
-
-def concat_wavs_padded(
-    turn_tracks: list[tuple[Path, str, str]],
-    dest_wav: Path,
-    *,
-    min_total_s: float = 5.4,
-) -> tuple[Path, list[SubtitleEvent], float]:
-    """Concatenate mono 48kHz speech turns and pad up to `min_total_s`."""
-    out_wav, events, _tw, dur = concat_podcast_turns_padded(
-        [(w, spk, txt, "A") for w, spk, txt in turn_tracks],
-        dest_wav,
-        min_total_s=min_total_s,
-    )
-    return out_wav, events, dur
+    return dest_wav, events, round(total_frames / sample_rate, 3)

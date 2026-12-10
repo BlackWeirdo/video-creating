@@ -39,18 +39,11 @@ JOB_KIND_TO_ROUTE: dict[str, str] = {
     "render": "/videos",
     "revoice_video": "/videos",
     "videogen": "/videos",
-    "batch_run": "/batch",
-    "workflow_run": "/workflows",
     "localize_extract": "/localize",
     "localize_render": "/localize",
-    "news_render": "/news",
-    "novel_render": "/novel",
-    "podcast_render": "/podcast",
     "editor_render": "/editor",
     "restyle_video": "/video-style",
-    "autopilot_tick": "/autopilot",
     "download_model": "/settings",
-    "lipsync_render": "/lipsync",
 }
 
 

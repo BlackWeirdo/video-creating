@@ -143,7 +143,6 @@ def test_make_suggestions_skips_invalid_trend_item_id(tmp_path: Path) -> None:
         paths,
         writer_provider=_InvalidTidSuggestWriter(),
         notify=False,
-        auto_produce=False,
     )
     assert created == []
     assert query_all(paths.db_file, "SELECT id FROM suggestions") == []

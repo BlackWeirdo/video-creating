@@ -26,7 +26,6 @@ from videocreator.muse_gateway.storyboard import (
 from videocreator.paths import AppPaths
 from videocreator.pipeline.ai_images import generate_ai_image
 from videocreator.pipeline.broll_generate import generate_broll
-from videocreator.pipeline.news_studio import create_news_project, render_news_project
 from videocreator.pipeline.probe import probe_duration
 from videocreator.transfer import export_config_bundle, import_config_bundle
 from videocreator.tts.synthesizer import synthesize_speech_segments
@@ -243,22 +242,6 @@ def test_content_policy_guards_news_nonblocking_resume_and_admin_secret_strippin
             cfg_rem.muse_gateway.mode = "local_sidecar"
             cfg_rem.muse_gateway.base_url = gw.base_url
             save_settings(paths.config_file, cfg_rem)
-
-        # News Studio non-blocking waiting_media -> dispatcher tick -> completed render
-        np = create_news_project(
-            paths,
-            workspace_id=ws_ai,
-            title="Bản tin Muse",
-            raw_text="Doanh thu ngành bán dẫn tăng 42% trong quý 4 năm 2026.",
-            visual_source="muse_video",
-        )
-        parked = render_news_project(paths, int(np["id"]), build_pack=False)
-        assert parked["status"] == "waiting_media"
-        run_muse_dispatcher_tick(paths)
-        run_muse_dispatcher_tick(paths)
-        finished_np = render_news_project(paths, int(np["id"]), build_pack=False)
-        assert finished_np["status"] == "completed"
-        assert finished_np["output_video_id"] is not None
 
         # Encrypted .vcx export & restore with Muse Gateway backup embedded
         vcx_file = tmp_path / "bundle_with_muse.vcx"

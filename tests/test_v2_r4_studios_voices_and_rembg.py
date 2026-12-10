@@ -1,25 +1,22 @@
-"""Tests for Stage R4: Real Voices in Podcast/Novel, Consented Channel Voices, Rembg U2Net Cutout & Turn-Synced Host Avatars."""
+"""Tests for Stage R4: Consented Channel Voices and Rembg U2Net Cutout."""
 from __future__ import annotations
 
-import json
 import math
 import struct
 import wave
 from pathlib import Path
 
-import cv2
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 
 from videocreator.app import create_app
-from videocreator.db import get_conn, migrate, query_all, query_one
+from videocreator.db import get_conn, migrate, query_all
 from videocreator.models_manager import get_local_model, install_local_model
 from videocreator.paths import AppPaths, get_paths
 from videocreator.pipeline.characters import create_character, cutout_character, save_character_ref_image
-from videocreator.pipeline.novel_studio import create_novel_project, render_novel_project
-from videocreator.pipeline.podcast_studio import create_podcast_project, render_podcast_project
+from videocreator.tts.synthesizer import synthesize_speech_segments
 
 
 def _make_speech_like_wav_bytes(duration_s: float = 4.2, sr: int = 24000) -> bytes:
@@ -59,8 +56,8 @@ def _seed_r4_models(target_paths: AppPaths, model_ids: list[str]) -> None:
 
 
 @pytest.mark.local
-def test_r4_channel_voice_consent_api_and_podcast_avatar_turn_illumination(tmp_path: Path) -> None:
-    """Verifies Channel Voice consent enforcement + audit logging, and Podcast host avatar illumination per turn."""
+def test_r4_channel_voice_consent_api_and_character_binding(tmp_path: Path) -> None:
+    """Verifies Channel Voice consent enforcement, character binding, and audit logging."""
     paths = get_paths(tmp_path / "data")
     app = create_app(paths.data_dir)
     wav_bytes = _make_speech_like_wav_bytes(4.5)
@@ -101,59 +98,10 @@ def test_r4_channel_voice_consent_api_and_podcast_avatar_turn_illumination(tmp_p
         audits = query_all(paths.db_file, "SELECT action FROM audit_log WHERE object_type = 'channel_voice'")
         assert any(a["action"] == "create_channel_voice" for a in audits)
 
-        # 3. Podcast Host Avatar turn-synced illumination verification (fast test_tone mode for -m local)
-        pod = create_podcast_project(
-            paths,
-            workspace_id=1,
-            title="Avatar Highlight Check",
-            host_a_name="Lan Anh",
-            host_b_name="Minh Quân",
-            dialogue=[
-                {"speaker": "Lan Anh", "text": "Xin chào quý vị khán giả đã quay trở lại chương trình hôm nay."},
-                {"speaker": "Minh Quân", "text": "Cảm ơn Lan Anh, hôm nay chúng ta cùng bàn về công nghệ dựng video mới."},
-            ],
-            aspect_ratio="16:9",
-            waveform_style="cline",
-        )
-        done = render_podcast_project(paths, int(pod["id"]), tts_provider="test_tone")
-        assert done["status"] == "completed"
-        v_row = query_one(paths.db_file, "SELECT plan_json, output_path FROM videos WHERE id = ?", (done["output_video_id"],))
-        assert v_row is not None
-        plan = json.loads(str(v_row["plan_json"]))
-        turns = plan["turn_windows"]
-        layout = plan["avatar_layout"]
-        assert len(turns) == 2 and turns[0]["slot"] == "A" and turns[1]["slot"] == "B"
-
-        out_mp4 = paths.media_dir / str(v_row["output_path"])
-        cap = cv2.VideoCapture(str(out_mp4))
-        fps = float(cap.get(cv2.CAP_PROP_FPS) or 30.0)
-        av_s = int(layout["size"])
-        av_y = int(layout["y"])
-        ax = int(layout["host_a_x"])
-        bx = int(layout["host_b_x"])
-
-        def _read_avatar_means(time_s: float) -> tuple[float, float]:
-            cap.set(cv2.CAP_PROP_POS_FRAMES, int(round(time_s * fps)))
-            ok, frm = cap.read()
-            assert ok and frm is not None
-            mean_a = float(frm[av_y : av_y + av_s, ax : ax + av_s].mean())
-            mean_b = float(frm[av_y : av_y + av_s, bx : bx + av_s].mean())
-            return mean_a, mean_b
-
-        t0_mid = 0.5 * (float(turns[0]["start_s"]) + float(turns[0]["end_s"]))
-        t1_mid = 0.5 * (float(turns[1]["start_s"]) + float(turns[1]["end_s"]))
-        a_at_t0, b_at_t0 = _read_avatar_means(t0_mid)
-        a_at_t1, b_at_t1 = _read_avatar_means(t1_mid)
-        cap.release()
-
-        # Host A is brightly lit on Turn 0 and dims on Turn 1; Host B is dimmed on Turn 0 and lights up on Turn 1!
-        assert a_at_t0 > b_at_t0 + 20.0, f"Expected Host A brighter than Host B on Turn 0: A={a_at_t0}, B={b_at_t0}"
-        assert b_at_t1 > a_at_t1 + 20.0, f"Expected Host B brighter than Host A on Turn 1: A={a_at_t1}, B={b_at_t1}"
-
 
 @pytest.mark.models
-def test_r4_real_rembg_u2net_cutout_and_vieneu_channel_voice_podcast_and_novel(tmp_path: Path) -> None:
-    """Runs real `rembg_u2net` background removal + real `VieNeu-TTS` Channel Voice & Edge TTS in Podcast & Novel."""
+def test_r4_real_rembg_u2net_cutout_and_vieneu_channel_voice(tmp_path: Path) -> None:
+    """Runs real `rembg_u2net` background removal + real `VieNeu-TTS` consented Channel Voice synthesis."""
     import io
 
     paths = get_paths(tmp_path / "data")
@@ -171,7 +119,6 @@ def test_r4_real_rembg_u2net_cutout_and_vieneu_channel_voice_podcast_and_novel(t
     draw = ImageDraw.Draw(img)
     for y in range(320):
         draw.line((0, y, 320, y), fill=(40 + y // 3, 70 + y // 4, 110 + y // 5))
-    # High-contrast foreground person/object silhouette in center
     draw.ellipse((110, 55, 210, 155), fill=(245, 215, 190), outline=(20, 20, 20), width=4)
     draw.rounded_rectangle((85, 150, 235, 305), radius=28, fill=(220, 45, 55), outline=(20, 20, 20), width=4)
     bio = io.BytesIO()
@@ -188,7 +135,7 @@ def test_r4_real_rembg_u2net_cutout_and_vieneu_channel_voice_podcast_and_novel(t
         f"Expected U2Net transparent background & opaque subject: corner={corner_alpha}, center={center_alpha}"
     )
 
-    # 2. Consented Channel Voice synthesized via real VieNeu-TTS v3 Nano in both Podcast & Novel Studios
+    # 2. Consented Channel Voice synthesized via real VieNeu-TTS v3 Nano
     from videocreator.pipeline.channel_voices import create_channel_voice
 
     cv = create_channel_voice(
@@ -202,32 +149,12 @@ def test_r4_real_rembg_u2net_cutout_and_vieneu_channel_voice_podcast_and_novel(t
         character_id=int(ch["id"]),
     )
 
-    pod = create_podcast_project(
+    track = synthesize_speech_segments(
         paths,
-        workspace_id=ws_id,
-        title="Podcast Giọng Thật",
-        host_a_name="Minh",
-        host_b_name="Trúc Ly",
-        host_a_voice=cv["voice_token"],
-        host_b_voice="vieneu:Trúc Ly",
-        dialogue=[
-            {"speaker": "Minh", "text": "Chào mừng các bạn đến với bản tin sáng nay."},
-            {"speaker": "Trúc Ly", "text": "Hôm nay chúng ta có nhiều thông tin rất thú vị."},
-        ],
-        aspect_ratio="16:9",
-        waveform_style="spectrum",
+        [{"text": "Chào mừng các bạn đến với bản tin sáng nay.", "duration_s": 4.0}],
+        lang="vi",
+        work_dir=tmp_path / "vieneu_cv_out",
+        voice_override=cv["voice_token"],
     )
-    done_pod = render_podcast_project(paths, int(pod["id"]))
-    assert done_pod["status"] == "completed"
-    assert "tts_tone_placeholder" not in done_pod["simulation_flags"]
-
-    novel = create_novel_project(
-        paths,
-        workspace_id=ws_id,
-        title="Truyện Ngắn Giọng Kênh",
-        source_text="Chương 1: Khởi hành\nBuổi sáng mùa thu nắng dịu nhẹ trên con phố nhỏ.",
-        character_id=int(ch["id"]),
-    )
-    done_novel = render_novel_project(paths, int(novel["id"]))
-    assert done_novel["status"] == "completed"
-    assert "tts_tone_placeholder" not in done_novel["simulation_flags"]
+    assert track is not None and track.audio_path.is_file()
+    assert not any("âm hiệu nhịp kiểm thử" in w for w in track.warnings)

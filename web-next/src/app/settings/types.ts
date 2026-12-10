@@ -27,7 +27,6 @@ export interface BackupSummary {
   db_size_bytes: number;
   workspaces: number;
   products: number;
-  workflows: number;
   channels: number;
   pooled_keys: number;
   secrets_count: number;

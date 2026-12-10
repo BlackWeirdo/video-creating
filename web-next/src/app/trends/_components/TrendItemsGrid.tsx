@@ -10,7 +10,6 @@ import {
   ExternalLink,
   Flame,
   Languages,
-  Layers,
   Loader2,
   Music,
   Play,
@@ -262,7 +261,6 @@ export function TrendItemsGrid({
   onRetryFailed,
   retryingFailed = false,
   onSendToLocalize,
-  onSendToBatch,
   onMuseRemix,
 }: {
   trends: TrendItem[];
@@ -270,7 +268,6 @@ export function TrendItemsGrid({
   onRetryFailed?: () => Promise<void>;
   retryingFailed?: boolean;
   onSendToLocalize: (id: number) => Promise<void>;
-  onSendToBatch: (id: number) => Promise<void>;
   onMuseRemix?: (trend: TrendItem) => void;
 }) {
   const failedCount = trends.filter(
@@ -411,14 +408,6 @@ export function TrendItemsGrid({
                       onClick={() => void onSendToLocalize(t.id)}
                     >
                       <Languages className="w-3.5 h-3.5" /> Việt hóa
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="amber"
-                      onClick={() => void onSendToBatch(t.id)}
-                    >
-                      <Layers className="w-3.5 h-3.5" /> Tạo A/B
                     </Button>
                     {onMuseRemix && (
                       <Button

@@ -4,8 +4,6 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from videocreator.api.v1.routes_ai_v1 import router as ai_v1_router
-from videocreator.api.v1.routes_autopilot_v1 import router as autopilot_v1_router
-from videocreator.api.v1.routes_batch_v1 import router as batch_v1_router
 from videocreator.api.v1.routes_broll_v1 import router as broll_v1_router
 from videocreator.api.v1.routes_campaigns_v1 import router as campaigns_v1_router
 from videocreator.api.v1.routes_characters_v1 import router as characters_v1_router
@@ -22,7 +20,6 @@ from videocreator.api.v1.routes_muse_storyboards_v1 import router as muse_storyb
 from videocreator.api.v1.routes_muse_v1 import router as muse_v1_router
 from videocreator.api.v1.routes_muse_webhook_v1 import router as muse_webhook_v1_router
 from videocreator.api.v1.routes_network_v1 import router as network_v1_router
-from videocreator.api.v1.routes_news_v1 import router as news_v1_router
 from videocreator.api.v1.routes_offer_scout_v1 import router as offer_scout_v1_router
 from videocreator.api.v1.routes_offers_v1 import router as offers_v1_router
 from videocreator.api.v1.routes_onboarding_v1 import router as onboarding_v1_router
@@ -33,10 +30,8 @@ from videocreator.api.v1.routes_publishing import router as publishing_router
 from videocreator.api.v1.routes_resources import router as resources_router
 from videocreator.api.v1.routes_series_v1 import router as series_v1_router
 from videocreator.api.v1.routes_settings_v1 import router as settings_v1_router
-from videocreator.api.v1.routes_specialized_v1 import router as specialized_v1_router
 from videocreator.api.v1.routes_system import router as system_router
 from videocreator.api.v1.routes_trends_v1 import router as trends_v1_router
-from videocreator.api.v1.routes_workflows_v1 import router as workflows_v1_router
 from videocreator.api.v1.routes_workspaces import router as workspaces_router
 
 v1_router = APIRouter(prefix="/api/v1")
@@ -50,13 +45,8 @@ v1_router.include_router(publishing_router)
 v1_router.include_router(settings_v1_router)
 v1_router.include_router(models_v1_router)
 v1_router.include_router(localize_v1_router)
-v1_router.include_router(batch_v1_router)
-v1_router.include_router(autopilot_v1_router)
 v1_router.include_router(characters_v1_router)
-v1_router.include_router(news_v1_router)
 v1_router.include_router(editor_v1_router)
-v1_router.include_router(workflows_v1_router)
-v1_router.include_router(specialized_v1_router)
 v1_router.include_router(onboarding_v1_router)
 v1_router.include_router(broll_v1_router)
 v1_router.include_router(manual_v1_router)

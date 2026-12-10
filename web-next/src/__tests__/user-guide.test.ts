@@ -53,7 +53,7 @@ function discoverNavHrefs(): string[] {
 describe("in-app Vietnamese user guide completeness", () => {
   it("covers 100% of Next.js app/page.tsx routes and navigation.ts hrefs", () => {
     const appRoutes = discoverAppRoutes(path.join(SRC_DIR, "app"));
-    assert.ok(appRoutes.length >= 22, `Expected >=22 app routes, found ${appRoutes.length}`);
+    assert.ok(appRoutes.length >= 19, `Expected >=19 app routes, found ${appRoutes.length}`);
 
     for (const route of appRoutes) {
       const guide = PAGE_GUIDE_BY_ROUTE[route];
@@ -80,26 +80,19 @@ describe("in-app Vietnamese user guide completeness", () => {
     assert.equal(resolvePageGuide("/unknown-future-path").route, "/");
   });
 
-  it("documents all 9 Studios in explicit order 1..9", () => {
-    assert.equal(STUDIO_PAGE_GUIDES.length, 9);
+  it("documents all 4 Studios in explicit order 1..4", () => {
+    assert.equal(STUDIO_PAGE_GUIDES.length, 4);
     const routes = STUDIO_PAGE_GUIDES.map((s) => s.route);
     assert.deepEqual(routes, [
       "/muse",
       "/localize",
-      "/news",
-      "/novel",
-      "/podcast",
       "/studio",
-      "/batch",
       "/editor",
-      "/lipsync",
     ]);
-    const lipsync = PAGE_GUIDE_BY_ROUTE["/lipsync"];
-    assert.equal(lipsync.studioBadge, "Thử nghiệm");
   });
 
-  it("enforces content_policy visibility and explanations on the 5 goal-based workflows", () => {
-    assert.equal(WORKFLOW_GUIDES.length, 5);
+  it("enforces content_policy visibility and explanations on the 4 goal-based workflows", () => {
+    assert.equal(WORKFLOW_GUIDES.length, 4);
     const locWf = WORKFLOW_GUIDES.find((w) => w.id === "localize_hybrid_remix");
     assert.ok(locWf);
 
@@ -111,13 +104,13 @@ describe("in-app Vietnamese user guide completeness", () => {
     assert.equal(isWorkflowAllowedForPolicy(locWf, "full_ai").allowed, true);
   });
 
-  it("includes all 11 SimulationBadge fallbacks, 8 CPU models, glossary, troubleshooting, and 16 Telegram commands", () => {
-    assert.equal(ALL_PAGE_GUIDES.length, 27);
-    assert.equal(FALLBACK_BADGE_GUIDES.length, 11);
+  it("includes all 10 SimulationBadge fallbacks, 8 CPU models, glossary, troubleshooting, and 16 Telegram commands", () => {
+    assert.equal(ALL_PAGE_GUIDES.length, 20);
+    assert.equal(FALLBACK_BADGE_GUIDES.length, 10);
     assert.equal(CPU_MODEL_GUIDES.length, 8);
     assert.ok(GLOSSARY_ITEMS.length >= 12);
     assert.ok(TROUBLESHOOTING_ITEMS.length >= 10);
-    assert.equal(ADVANCED_TOPIC_GUIDES.length, 5);
+    assert.equal(ADVANCED_TOPIC_GUIDES.length, 3);
     assert.equal(TELEGRAM_COMMANDS.length, 16);
     assert.equal(TELEGRAM_COMMANDS.filter((c) => c.role === "viewer").length, 5);
     assert.equal(TELEGRAM_COMMANDS.filter((c) => c.role === "approver").length, 11);

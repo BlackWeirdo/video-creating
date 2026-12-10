@@ -645,7 +645,6 @@ def _run_conductor_tick_locked(
                         series=ser_payload,
                         enforce_daily_cap=False,
                         notify=False,
-                        auto_produce=False,
                     )
                 except Exception as exc:
                     logger.warning(
@@ -712,7 +711,6 @@ def _run_conductor_tick_locked(
                         cross_promo=cp_payload,
                         enforce_daily_cap=False,
                         notify=False,
-                        auto_produce=False,
                     )
                 except Exception as exc:
                     logger.warning(
@@ -830,7 +828,6 @@ def _run_conductor_tick_locked(
                     preferred_angle=pref_angle,
                     enforce_daily_cap=False,
                     notify=False,
-                    auto_produce=False,
                 )
             except Exception as exc:
                 logger.warning(

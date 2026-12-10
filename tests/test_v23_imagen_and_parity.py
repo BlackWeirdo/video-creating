@@ -13,7 +13,6 @@ from videocreator.config import load_settings, save_settings
 from videocreator.paths import get_paths
 from videocreator.pipeline.assembly import render_styled_still_png
 from videocreator.pipeline.characters import create_character, generate_ai_image
-from videocreator.pipeline.news_studio import create_news_project, render_news_project
 from videocreator.secrets_store import SecretsStore
 from videocreator.workspaces import create_workspace
 
@@ -80,22 +79,6 @@ def test_generate_ai_image_uses_gemini_imagen_when_key_and_budget_available(
     assert captured_calls[0]["model"] == "imagen-3.0-generate-002"
     assert "Linh Presenter" in captured_calls[0]["prompt"]
     assert round(get_daily_api_spend(paths.db_file, bucket="generative"), 4) == 0.03
-
-    # News studio with real Imagen character does NOT report ai_image_canvas_placeholder
-    cfg = load_settings(paths.config_file)
-    cfg.voice.vi_provider = "test_tone"
-    save_settings(paths.config_file, cfg)
-
-    news = create_news_project(
-        paths,
-        workspace_id=ws_id,
-        title="Ban tin kinh te",
-        source_kind="raw_text",
-        raw_text="Kim ngach xuat khau tang 14.5% trong quy 3. Doanh nghiep mo rong don hang sang EU.",
-        character_id=int(ch["id"]),
-    )
-    done_news = render_news_project(paths, int(news["id"]), build_pack=False)
-    assert "ai_image_canvas_placeholder" not in done_news["simulation_flags"]
 
 
 def test_generate_ai_image_falls_back_cleanly_when_budget_exhausted(

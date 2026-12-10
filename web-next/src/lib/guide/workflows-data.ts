@@ -179,15 +179,15 @@ export const WORKFLOW_GUIDES: WorkflowGuide[] = [
   },
   {
     id: "faceless_ai_channels",
-    title: "Luồng 4: Xây kênh nội dung AI không lộ mặt (Tin tức, Truyện, Podcast, Muse)",
+    title: "Luồng 4: Xây kênh nội dung AI không lộ mặt (Muse Studio & Storyboard)",
     subtitle:
-      "Biến bài báo mới, chương tiểu thuyết dài, kịch bản đối thoại 2 người hoặc câu lệnh mô tả cảnh thành chuỗi video định kỳ mà không cần tự quay.",
-    bestFor: "Kênh điểm tin, review truyện, radio tâm sự, hoạt hình / điện ảnh AI",
+      "Biến ý tưởng câu chuyện hoặc kịch bản nhiều phân cảnh thành chuỗi video định kỳ bằng Muse Studio và nhân vật AI mà không cần tự quay.",
+    bestFor: "Kênh hoạt hình / điện ảnh AI, kể chuyện minh họa, nội dung sáng tạo",
     estimatedTime: "5–12 phút mỗi tập",
     allowedPolicies: ["hybrid_remix", "full_ai"],
     blockedReasonByPolicy: {
       strict_footage:
-        "Kênh 'Hàng thật (strict_footage)' khóa Truyện AI và Muse Storyboard vì không cho phép dùng ảnh AI thay cảnh thật. Hãy tạo thêm một Workspace mới đặt chế độ 'AI hoàn toàn (full_ai)' để vận hành các kênh nội dung này tách biệt với kênh bán hàng.",
+        "Kênh 'Hàng thật (strict_footage)' khóa Muse Storyboard vì không cho phép dùng ảnh/video AI thay cảnh thật. Hãy tạo thêm một Workspace mới đặt chế độ 'AI hoàn toàn (full_ai)' để vận hành các kênh nội dung này tách biệt với kênh bán hàng.",
     },
     steps: [
       {
@@ -210,21 +210,21 @@ export const WORKFLOW_GUIDES: WorkflowGuide[] = [
       },
       {
         stepNum: 3,
-        title: "Mở đúng Studio theo định dạng nội dung muốn làm",
-        route: "/news",
-        routeLabel: "Tin tức / Truyện / Podcast / Muse",
+        title: "Phân tích phân cảnh trong Muse Studio",
+        route: "/muse",
+        routeLabel: "Muse Studio (Storyboard)",
         summary:
-          "Dán bài báo vào 'Tin tức → Video' (/news), dán tiểu thuyết nhiều chương vào 'Truyện → Video' (/novel), tạo cuộc trò chuyện ở 'Podcast' (/podcast), hoặc nối cảnh AI ở 'Muse Studio' (/muse).",
-        keyAction: "Tạo Dự Án trong Studio",
+          "Nhập ý tưởng câu chuyện tại thẻ Storyboard Nối Cảnh trong Muse Studio (/muse) để chia thành các phân cảnh liên kết đồng nhất.",
+        keyAction: "Phân tích Phân cảnh",
       },
       {
         stepNum: 4,
-        title: "Kiểm tra bản tóm tắt / phân cảnh rồi bấm Xuất MP4",
-        route: "/novel",
-        routeLabel: "Xuất video hàng loạt",
+        title: "Sinh các clip cảnh rồi bấm Dựng MP4 Hoàn Chỉnh",
+        route: "/muse",
+        routeLabel: "Muse Studio",
         summary:
-          "Đọc lướt nội dung AI đã biên tập (đặc biệt kiểm tra số liệu nếu làm bản tin), sau đó bấm xuất 1 tập hoặc xuất nối tiếp nhiều chương.",
-        keyAction: "Xuất MP4",
+          "Kiểm tra từng câu lệnh cảnh, sinh song song qua dàn tài khoản Muse rồi bấm ghép nối kèm lời đọc và phụ đề thành tệp MP4.",
+        keyAction: "Dựng MP4 Hoàn Chỉnh",
       },
       {
         stepNum: 5,
@@ -234,54 +234,6 @@ export const WORKFLOW_GUIDES: WorkflowGuide[] = [
         summary:
           "Duyệt các tập đã xuất và rải lịch đăng vào các khung giờ cố định để nuôi thuật toán đề xuất của nền tảng.",
         keyAction: "Duyệt Hàng Loạt & Hẹn lịch",
-      },
-    ],
-  },
-  {
-    id: "batch_ab_autopilot",
-    title: "Luồng 5: Sản xuất hàng loạt thử nghiệm A/B & Bật Kênh tự động (Autopilot)",
-    subtitle:
-      "Cùng 1 sản phẩm nhưng sinh ra 3–5 cách mở đầu khác nhau để thử xem câu nào ra đơn tốt nhất, sau đó giao cho máy tự chạy định kỳ.",
-    bestFor: "Đội ngũ chạy quảng cáo chuyển đổi, hệ thống nhiều kênh vệ tinh",
-    estimatedTime: "15 phút thiết lập, sau đó tự vận hành",
-    allowedPolicies: ["strict_footage", "hybrid_remix", "full_ai"],
-    steps: [
-      {
-        stepNum: 1,
-        title: "Chuẩn bị kho dữ kiện sản phẩm & nhiều góc quay Shot",
-        route: "/footage",
-        routeLabel: "Sản phẩm & Kho Footage",
-        summary:
-          "Nạp tối thiểu 8–15 cảnh quay khác nhau (cận cảnh chất liệu, cảnh sử dụng, đóng gói...) để các biến thể A/B có hình ảnh đa dạng.",
-        keyAction: "Nạp thêm Footage",
-      },
-      {
-        stepNum: 2,
-        title: "Sinh lô biến thể A/B nhiều câu mở đầu (Hook)",
-        route: "/batch",
-        routeLabel: "Sản xuất hàng loạt (A/B)",
-        summary:
-          "Chọn sản phẩm mục tiêu, chọn số biến thể muốn sinh cùng lúc để hệ thống tự viết nhiều góc tiếp cận (nỗi đau, so sánh, mở hộp...) và dựng song song.",
-        keyAction: "Chạy Lô & Sinh Biến Thể",
-      },
-      {
-        stepNum: 3,
-        title: "Kết nối kênh mạng xã hội & duyệt hàng loạt",
-        route: "/approval",
-        routeLabel: "Duyệt & Lịch đăng",
-        summary:
-          "Đăng nhập tài khoản YouTube / TikTok (hoặc nhập mã kênh Facebook / Instagram), chọn các video đạt điểm cao để duyệt một lượt.",
-        keyAction: "Duyệt Hàng Loạt",
-      },
-      {
-        stepNum: 4,
-        title: "Bật quy tắc Kênh tự động (Autopilot) khi đã quen tay",
-        route: "/autopilot",
-        routeLabel: "Kênh tự động (Autopilot)",
-        summary:
-          "Đặt chu kỳ chạy tự động, hạn mức số video tối đa mỗi ngày và giữ chế độ qua bước kiểm duyệt để bạn chỉ cần vào bấm Duyệt mỗi sáng.",
-        keyAction: "Lưu Quy Tắc / Chạy ngay",
-        tip: "Người mới nên tự làm tay 3–5 video đầu tiên cho ưng ý phong cách trước khi bật Autopilot.",
       },
     ],
   },

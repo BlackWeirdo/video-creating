@@ -318,7 +318,6 @@ def test_select_suggestion_candidates_ranks_by_format_trend_score_and_saves_form
         max_suggestions=1,
         workspace_id=ws_id,
         notify=False,
-        auto_produce=False,
     )
     assert len(sids) == 1
     sug_row = query_one(
@@ -466,7 +465,6 @@ def test_cross_workspace_format_id_is_ignored_in_ranking_and_suggestion(
         trend_item_ids=[t_foreign_fmt],
         workspace_id=ws_b,
         notify=False,
-        auto_produce=False,
     )
     assert len(sids) == 1
     sug_row = query_one(

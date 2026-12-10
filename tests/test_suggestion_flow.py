@@ -14,7 +14,6 @@ from fastapi.testclient import TestClient
 from _trend_helpers import PlanBatchWriterAdapter
 from videocreator.app import create_app
 from videocreator.db import get_conn, query_all, query_one
-from videocreator.pipeline.batch_studio import create_batch_run, run_batch_run
 from videocreator.pipeline.plan_request import run_plan_footage, save_plan_request_params
 from videocreator.pipeline.planner import create_remix_plans
 from videocreator.pipeline.qc import run_video_qc
@@ -202,31 +201,6 @@ def test_accept_suggestion_workspace_scoping_empty_library_and_clean_backdrop_re
         qc = run_video_qc(out_mp4, expect_voice=False)
         assert qc["passed"] is True
         assert qc["black_duration_s"] == 0.0
-
-        # 4. Trend Batch A/B ("Tạo A/B") sets proper title and never uses raw author handle as dialogue
-        batch = create_batch_run(
-            paths,
-            workspace_id=ai_ws_id,
-            title="Test Trend Batch",
-            source_kind="trends",
-            items=[20],
-            ab_count=2,
-            style_presets=["tiktok_karaoke", "neon_glow"],
-            aspect_ratio="9:16",
-            target_lang="vi",
-        )
-        finished_batch = run_batch_run(paths, int(batch["id"]))
-        assert finished_batch["status"] == "completed"
-        for b_item in finished_batch["items"]:
-            b_vid = query_one(
-                paths.db_file, "SELECT * FROM videos WHERE id = ?", (int(b_item["video_id"]),)
-            )
-            assert b_vid is not None
-            b_plan = json.loads(b_vid["plan_json"])
-            assert b_plan.get("title") and "Cận cảnh BST Bạc 925" in b_plan["title"]
-            for s in b_plan["shots"]:
-                assert "nanonaon_" not in s["text"]
-                assert not re.search(r"[#@]\S+", s["text"])
 
 
 @pytest.mark.local

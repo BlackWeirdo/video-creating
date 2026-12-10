@@ -291,7 +291,6 @@ def test_growth_and_promo_prompts_and_planner_offer_product_linking(tmp_path: Pa
         content_kind="growth",
         enforce_daily_cap=False,
         notify=False,
-        auto_produce=False,
     )
     assert len(g_ids) == 1
     growth_sug_prompt = writer.prompts[-1]
@@ -325,7 +324,6 @@ def test_growth_and_promo_prompts_and_planner_offer_product_linking(tmp_path: Pa
         offer_id=offer["id"],
         enforce_daily_cap=False,
         notify=False,
-        auto_produce=False,
     )
     assert len(p_ids) == 1
     promo_sug_prompt = writer.prompts[-1]

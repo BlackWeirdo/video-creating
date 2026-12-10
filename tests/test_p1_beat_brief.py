@@ -276,7 +276,6 @@ def test_five_beat_brief_creates_two_muse_tasks_one_text_card_and_passes_backdro
             trend_item_ids=[tid],
             workspace_id=ws_id,
             notify=False,
-            auto_produce=False,
         )
         assert len(sug_ids) == 1
         sid = sug_ids[0]
@@ -638,7 +637,6 @@ def test_text_card_shot_excluded_from_shared_library_except_when_preferred(
         workspace_id=ws_id,
         content_kind="growth",
         notify=False,
-        auto_produce=False,
     )
     assert len(sids_b) == 1
     assert f'"id": {tc_shot_a}' not in rec_writer.prompts[0]
