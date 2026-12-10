@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { apiFetch } from "@/lib/api";
 import { STORAGE_KEYS } from "@/config/navigation";
 import { VoiceOption } from "@/app/settings/types";
-import { WriterSubscriptionHint } from "@/app/settings/AiKeysPoolTab";
+import { WriterSubscriptionHint } from "@/app/settings/_components/ProviderNotices";
 import { Card, CardTitleRow, SectionHeading } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import {
