@@ -11,10 +11,14 @@ Layout (verified in spike S11 on Windows, Remotion 4.0.484):
 """
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 import json
 import os
 import shutil
 import subprocess
+import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -154,6 +158,50 @@ def scaffold_session(
     (session_dir / "brief.json").write_text(json.dumps(brief, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+@contextmanager
+def _remotion_render_lock(timeout_s: int) -> Iterator[None]:
+    """Serializes Remotion renders across OS processes to avoid localhost port-3000 & compositor collisions."""
+    lock_path = Path(tempfile.gettempdir()) / "videocreator-remotion-render.lock"
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR)
+    with os.fdopen(fd, "r+b") as fh:
+        if os.fstat(fh.fileno()).st_size == 0:
+            fh.write(b"0")
+            fh.flush()
+        deadline = time.monotonic() + timeout_s
+        if os.name == "nt":
+            import msvcrt
+
+            while True:
+                fh.seek(0)
+                try:
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    if time.monotonic() >= deadline:
+                        raise StudioRenderError(f"Chờ khóa Remotion quá {timeout_s} giây")
+                    time.sleep(0.25)
+            try:
+                yield
+            finally:
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            while True:
+                try:
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except OSError:
+                    if time.monotonic() >= deadline:
+                        raise StudioRenderError(f"Chờ khóa Remotion quá {timeout_s} giây")
+                    time.sleep(0.25)
+            try:
+                yield
+            finally:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
 def render_session(session_dir: Path, out_path: Path, *, timeout_s: int = 1800) -> None:
     """Runs `remotion render src/index.ts Main <out>` for the session with the shared workspace CLI."""
     _link_node_modules(session_dir)
@@ -166,31 +214,37 @@ def render_session(session_dir: Path, out_path: Path, *, timeout_s: int = 1800) 
         "Main",
         str(out_path),
         "--log=error",
-        "--offthreadvideo-cache-size-in-bytes=1073741824",
+        "--offthreadvideo-cache-size-in-bytes=536870912",
+        "--offthreadvideo-video-threads=1",
         f"--browser-executable={_headless_browser_path()}",
     ]
     env = {**os.environ, "CI": "1"}
     proc: subprocess.CompletedProcess[str] | None = None
-    for attempt in range(2):
-        try:
-            proc = subprocess.run(
-                cmd,
-                cwd=session_dir,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=timeout_s,
-                stdin=subprocess.DEVNULL,
-                env=env,
-            )
-        except subprocess.TimeoutExpired as exc:
-            raise StudioRenderError(f"remotion render quá {timeout_s} giây") from exc
-        if proc.returncode == 0 and out_path.exists():
-            return
-        combined = (proc.stderr or "") + (proc.stdout or "")
-        if attempt == 0 and "compositor" in combined.lower():
-            continue
-        raise StudioRenderError(combined.strip()[-1500:])
+    with _remotion_render_lock(timeout_s):
+        for attempt in range(2):
+            try:
+                proc = subprocess.run(
+                    cmd,
+                    cwd=session_dir,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=timeout_s,
+                    stdin=subprocess.DEVNULL,
+                    env=env,
+                )
+            except subprocess.TimeoutExpired as exc:
+                raise StudioRenderError(f"remotion render quá {timeout_s} giây") from exc
+            if proc.returncode == 0 and out_path.exists():
+                return
+            combined = (proc.stderr or "") + (proc.stdout or "")
+            if attempt == 0 and "compositor" in combined.lower():
+                continue
+            text = combined.strip()
+            msg = f"{text[:600]}\n...\n{text[-900:]}" if len(text) > 1500 else text
+            raise StudioRenderError(msg)
     assert proc is not None
-    raise StudioRenderError(((proc.stderr or "") + (proc.stdout or "")).strip()[-1500:])
+    text = ((proc.stderr or "") + (proc.stdout or "")).strip()
+    msg = f"{text[:600]}\n...\n{text[-900:]}" if len(text) > 1500 else text
+    raise StudioRenderError(msg)

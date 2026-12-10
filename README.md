@@ -39,8 +39,11 @@ ISCC.exe installer\videocreator.iss
 ## Chạy kiểm thử
 
 ```powershell
+# Toàn bộ suite mặc định chạy song song 4 tiến trình (~9 phút)
+uv run pytest -q -n 4
+
 # Bộ kiểm thử local chuẩn (không cần mạng / không cần GPU / bỏ qua đóng gói nặng)
-uv run pytest -m "local and not slow" -q
+uv run pytest -m "local and not slow" -q -n 4
 
 # Bộ kiểm thử đóng gói & E2E Next.js standalone
 uv run pytest -m slow -v

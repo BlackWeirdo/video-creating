@@ -30,7 +30,7 @@ Windows 10, Python 3.11 qua `uv`, Node 24. Repo: `C:\Users\ADMIN\video-creating`
 ```powershell
 uv sync --extra dev                                   # cài phụ thuộc
 uv run pytest -q tests/test_xxx.py                    # chạy test mục tiêu (khuyến nghị khi đang làm)
-uv run pytest -q                                      # full suite mặc định (~10–12 phút)
+uv run pytest -q -n 4                                 # full suite mặc định chạy song song 4 worker (~9 phút)
 cd web-next; npm run lint; npm test; npm run build    # frontend: eslint + tsc, unit test, build standalone
 ```
 

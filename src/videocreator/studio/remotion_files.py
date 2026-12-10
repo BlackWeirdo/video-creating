@@ -212,7 +212,7 @@ Config.setVideoImageFormat('jpeg');
 Config.setOverwriteOutput(true);
 Config.setChromiumOpenGlRenderer('angle');
 Config.setConcurrency(1);
-Config.setOffthreadVideoCacheSizeInBytes(1073741824);
+Config.setOffthreadVideoCacheSizeInBytes(536870912);
 """
 
 
