@@ -15,6 +15,7 @@ export type ContentStage =
   | "rendering"
   | "qa"
   | "ready"
+  | "approved"
   | "scheduled"
   | "posted"
   | "failed"
@@ -96,6 +97,7 @@ export interface ConductorTickResult {
   series?: number;
   cross_promo?: number;
   advanced: number;
+  auto_scheduled?: number;
   variants_resolved?: number;
   failed: number;
   held_by_budget: number;
@@ -145,6 +147,7 @@ export const KANBAN_COLUMNS: KanbanColumnSpec[] = [
   { id: "rendering", label: "Dựng", stages: ["rendering"] },
   { id: "qa", label: "Kiểm định", stages: ["qa"] },
   { id: "ready", label: "Sẵn sàng", stages: ["ready"] },
+  { id: "approved", label: "Đã duyệt · chờ lịch", stages: ["approved"] },
   { id: "scheduled", label: "Đã lên lịch", stages: ["scheduled"] },
   { id: "posted", label: "Đã đăng", stages: ["posted"] },
 ];

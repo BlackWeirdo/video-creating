@@ -26,6 +26,7 @@ VALID_CONTENT_STAGES: tuple[str, ...] = (
     "rendering",
     "qa",
     "ready",
+    "approved",
     "scheduled",
     "posted",
     "failed",

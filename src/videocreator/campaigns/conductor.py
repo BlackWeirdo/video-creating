@@ -20,6 +20,7 @@ from videocreator.campaigns.variants import (
     variant_group,
 )
 from videocreator.channels import current_mix
+from videocreator.config import load_settings
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.jobs import enqueue_job
 from videocreator.jsonutil import loads_or
@@ -30,6 +31,7 @@ from videocreator.pipeline.asset_resolver import (
     MAX_GENERATED_SCENES_PER_SUGGESTION,
     RESOLVE_ASSETS_JOB_KIND,
 )
+from videocreator.posting.slots import assign_auto_slots_for_video
 from videocreator.state import transition
 from videocreator.timeutil import local_day_start_utc_iso, parse_iso_utc, utc_now, utc_now_iso
 from videocreator.trends.suggest import make_suggestions
@@ -64,7 +66,9 @@ def derive_stage(
             return "qa"
         if v_st == "pending_approval":
             return "ready"
-        if v_st in ("approved", "scheduled", "partially_posted"):
+        if v_st == "approved":
+            return "approved"
+        if v_st in ("scheduled", "partially_posted"):
             return "scheduled"
         if v_st == "posted":
             return "posted"
@@ -181,12 +185,14 @@ def _run_conductor_tick_locked(
     now_utc = utc_now(now_dt)
     now_iso = utc_now_iso(now_utc)
     day_start = local_day_start_utc_iso(app_timezone(paths.db_file), now_dt=now_utc)
+    schedule_auto = load_settings(paths.config_file).schedule.auto
 
     stats = {
         "created": 0,
         "series": 0,
         "cross_promo": 0,
         "advanced": 0,
+        "auto_scheduled": 0,
         "variants_resolved": 0,
         "failed": 0,
         "held_by_budget": 0,
@@ -414,6 +420,17 @@ def _run_conductor_tick_locked(
             if p_job is not None:
                 plan_job_status = str(p_job["status"])
                 plan_job_error = str(p_job["error"]) if p_job.get("error") else None
+
+        if video_row is not None and video_status == "approved" and schedule_auto:
+            if assign_auto_slots_for_video(
+                paths.db_file,
+                int(video_row["id"]),
+                config_file=paths.config_file,
+                now_dt=now_utc,
+                actor="conductor",
+            ):
+                video_status = "scheduled"
+                stats["auto_scheduled"] += 1
 
         next_stage = derive_stage(
             video_status=video_status,

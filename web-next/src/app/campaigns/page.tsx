@@ -186,6 +186,7 @@ export default function CampaignsPage() {
               (counts.rendering || 0) +
               (counts.qa || 0);
             const readyCnt = counts.ready || 0;
+            const approvedCnt = counts.approved || 0;
             const postedCnt = (counts.scheduled || 0) + (counts.posted || 0);
             const failedCnt = counts.failed || 0;
             const isBusy = busyId === camp.id;
@@ -233,6 +234,11 @@ export default function CampaignsPage() {
                     <Badge tone="emerald" className="tabular-nums">
                       Sẵn sàng duyệt: {readyCnt}
                     </Badge>
+                    {approvedCnt > 0 && (
+                      <Badge tone="amber" className="tabular-nums">
+                        Đã duyệt · chờ lịch: {approvedCnt}
+                      </Badge>
+                    )}
                     <Badge tone="cluster" className="tabular-nums">
                       Lên lịch / Đăng: {postedCnt}
                     </Badge>

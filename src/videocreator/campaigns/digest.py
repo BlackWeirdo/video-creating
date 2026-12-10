@@ -24,6 +24,7 @@ STAGE_LABELS_VI: dict[str, str] = {
     "rendering": "Đang dựng",
     "qa": "Kiểm định",
     "ready": "Sẵn sàng",
+    "approved": "Đã duyệt · chờ lịch",
     "scheduled": "Đã lên lịch",
     "posted": "Đã đăng",
     "failed": "Lỗi",
