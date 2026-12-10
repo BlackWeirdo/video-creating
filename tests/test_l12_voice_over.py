@@ -188,10 +188,10 @@ def test_save_plan_via_create_remix_plans_always_writes_ffmpeg_engine_for_voiced
     assert vrow["status"] == "planned"
 
 
-def test_render_legacy_mpt_video_uses_internal_tts_without_fallback_note_or_audit(
+def test_render_legacy_engine_video_uses_internal_tts_without_fallback_note_or_audit(
     tmp_path: Path,
 ) -> None:
-    paths = get_paths(tmp_path / "render_legacy_mpt_l12")
+    paths = get_paths(tmp_path / "render_legacy_engine_l12")
     migrate(paths.db_file)
     cfg = load_settings(paths.config_file)
     cfg.voice.vi_provider = "local"
@@ -228,7 +228,7 @@ def test_render_legacy_mpt_video_uses_internal_tts_without_fallback_note_or_audi
 
     fallback_audits = query_all(
         paths.db_file,
-        "SELECT * FROM audit_log WHERE action = 'video.mpt_fallback_to_ffmpeg' AND object_id = ?",
+        "SELECT * FROM audit_log WHERE action LIKE 'video.%fallback%' AND object_id = ?",
         (vid,),
     )
     assert fallback_audits == []

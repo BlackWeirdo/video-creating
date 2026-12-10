@@ -9,7 +9,7 @@ from videocreator.config import Settings, load_settings
 from videocreator.db import get_conn, query_all, query_one, record_audit
 from videocreator.jobs import enqueue_job
 from videocreator.papercraft.engine import probe_papercraft_gpu
-from videocreator.paths import REPO_ROOT, AppPaths
+from videocreator.paths import AppPaths
 from videocreator.pipeline.asset_resolver import (
     RESOLVE_ASSETS_JOB_KIND,
     is_muse_gateway_online,
@@ -30,9 +30,7 @@ def _tts_fallback_lang(cfg: Settings) -> Literal["none", "vi", "en"]:
         return cfg.telegram.default_voice_lang
     fallback_lang = cfg.telegram.default_caption_lang
     tts_prov = cfg.voice.en_provider if fallback_lang == "en" else cfg.voice.vi_provider
-    if (tts_prov and str(tts_prov).strip().lower() not in ("", "none", "off")) or (
-        REPO_ROOT / "tools" / "MoneyPrinterTurbo"
-    ).exists():
+    if tts_prov and str(tts_prov).strip().lower() not in ("", "none", "off"):
         return fallback_lang
     return "none"
 

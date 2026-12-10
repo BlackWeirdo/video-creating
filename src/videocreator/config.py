@@ -79,18 +79,12 @@ class SafeZoneConfig(BaseModel):
     right: float = 0.12
 
 
-class MPTConfig(BaseModel):
-    version: str = "v1.3.9"
-    port: int = 8080
-
-
 class RenderConfig(BaseModel):
     # Keep the footage's own sound (tapping, filing, polishing silver), mixed low under voice/music.
     keep_original_audio: bool = False
 
 
 class VoiceConfig(BaseModel):
-    # Only Edge TTS voices were verified through MoneyPrinterTurbo (spike S12).
     vi_provider: str = "edge"
     vi_voice: str = "vi-VN-HoaiMyNeural-Female"
     en_provider: str = "edge"
@@ -188,7 +182,6 @@ class Settings(BaseModel):
         default_factory=_default_platform_limits
     )
     safe_zone: SafeZoneConfig = Field(default_factory=SafeZoneConfig)
-    mpt: MPTConfig = Field(default_factory=MPTConfig)
     render: RenderConfig = Field(default_factory=RenderConfig)
     voice: VoiceConfig = Field(default_factory=VoiceConfig)
     trends: TrendsConfig = Field(default_factory=TrendsConfig)

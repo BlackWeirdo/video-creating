@@ -17,7 +17,7 @@ from videocreator.studio.versions import append_studio_version
 
 logger = logging.getLogger("videocreator.studio.agent")
 
-VOICE_OFFLINE_NOTE = "Không lồng tiếng được (dịch vụ MoneyPrinterTurbo không phản hồi); video chỉ có phụ đề"
+VOICE_OFFLINE_NOTE = "Không lồng tiếng được (bộ tổng hợp giọng đọc không phản hồi); video chỉ có phụ đề"
 
 
 _ALLOWED_SESSION_COLS = frozenset(
