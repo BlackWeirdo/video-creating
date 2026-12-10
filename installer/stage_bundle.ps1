@@ -18,14 +18,16 @@ $PinnedRuntimes = [ordered]@{
         Sha256  = "d702daa815eabbff763c7d3808e235cf031cf2ca70211b56847bc72f51e240e5"
     }
     ffmpeg_exe = @{
-        RelPath = "runtime\ffmpeg\ffmpeg.exe"
-        Url     = "https://github.com/GyanD/codexffmpeg/releases/download/7.1.1/ffmpeg-7.1.1-essentials_build.zip"
-        Sha256  = "589e50b766d251afdf181dd664d40bd94407e200b019989fd7468c7d118a28d0"
+        RelPath   = "runtime\ffmpeg\ffmpeg.exe"
+        Url       = "https://github.com/GyanD/codexffmpeg/releases/download/9.0.2/ffmpeg-9.0.2-essentials_build.zip"
+        ZipSha256 = "60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba"
+        Sha256    = "3256173f3f8bffd7df12227c68adf68025edb1832273a9530688a7bb1ed8edec"
     }
     ffprobe_exe = @{
-        RelPath = "runtime\ffmpeg\ffprobe.exe"
-        Url     = "https://github.com/GyanD/codexffmpeg/releases/download/7.1.1/ffmpeg-7.1.1-essentials_build.zip"
-        Sha256  = "02264dfa4f56baaa31e443ece8aa16d397f6b008200e7fd184d22b9009e75fd3"
+        RelPath   = "runtime\ffmpeg\ffprobe.exe"
+        Url       = "https://github.com/GyanD/codexffmpeg/releases/download/9.0.2/ffmpeg-9.0.2-essentials_build.zip"
+        ZipSha256 = "60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba"
+        Sha256    = "f0d36ecbbdd3bcfac3efa078c96c7271c2e68b3810595552ac3b7f17e9a65c52"
     }
     ytdlp_exe = @{
         RelPath = "runtime\yt-dlp\yt-dlp.exe"
@@ -138,16 +140,31 @@ if (-not (Test-Path "runtime\node\node.exe")) {
     }
 }
 
-# 2d. FFmpeg & FFprobe
+# 2d. FFmpeg & FFprobe (essentials build)
 New-Item -ItemType Directory -Path "runtime\ffmpeg" -Force | Out-Null
-foreach ($ffName in @("ffmpeg.exe", "ffprobe.exe")) {
-    $ffDest = Join-Path "runtime\ffmpeg" $ffName
-    if (-not (Test-Path $ffDest)) {
-        $SysFf = Get-Command $ffName -ErrorAction SilentlyContinue
-        if ($SysFf) {
-            Copy-Item -LiteralPath $SysFf.Source -Destination $ffDest -Force
+$ffNeedsDownload = $false
+foreach ($ffEntry in @($PinnedRuntimes.ffmpeg_exe, $PinnedRuntimes.ffprobe_exe)) {
+    if (-not (Test-Path -LiteralPath $ffEntry.RelPath)) {
+        $ffNeedsDownload = $true
+    } elseif ($ffEntry.Sha256) {
+        $curFfHash = (Get-FileHash -LiteralPath $ffEntry.RelPath -Algorithm SHA256).Hash.ToLower()
+        if ($curFfHash -ne $ffEntry.Sha256.ToLower()) {
+            $ffNeedsDownload = $true
         }
     }
+}
+if ($ffNeedsDownload) {
+    $ffTmpDir = Join-Path $env:TEMP ("vc_stage_ffmpeg_" + [Guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path $ffTmpDir -Force | Out-Null
+    $ffZip = Join-Path $ffTmpDir "ffmpeg-essentials.zip"
+    curl.exe -sSL -o $ffZip $PinnedRuntimes.ffmpeg_exe.Url
+    if ($LASTEXITCODE -ne 0) { throw "Failed to download pinned FFmpeg essentials archive" }
+    Assert-Sha256 -FilePath $ffZip -ExpectedSha256 $PinnedRuntimes.ffmpeg_exe.ZipSha256 | Out-Null
+    Expand-Archive -LiteralPath $ffZip -DestinationPath $ffTmpDir -Force
+    $ffBinDir = (Get-ChildItem -LiteralPath $ffTmpDir -Recurse -Filter "ffmpeg.exe" | Select-Object -First 1).DirectoryName
+    Copy-Item -LiteralPath (Join-Path $ffBinDir "ffmpeg.exe") -Destination "runtime\ffmpeg\ffmpeg.exe" -Force
+    Copy-Item -LiteralPath (Join-Path $ffBinDir "ffprobe.exe") -Destination "runtime\ffmpeg\ffprobe.exe" -Force
+    Remove-Item -LiteralPath $ffTmpDir -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 # 2e. Standalone yt-dlp.exe
