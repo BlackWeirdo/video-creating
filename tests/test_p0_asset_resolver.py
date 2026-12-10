@@ -16,14 +16,13 @@ from videocreator.config import load_settings, save_settings
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.jobs import QuotaWaitRequested
 from videocreator.muse_gateway.dispatcher import run_muse_dispatcher_tick
-from videocreator.pipeline.asset_resolver import (
+from videocreator.pipeline.assets import MAX_GENERATED_SCENES_PER_SUGGESTION
+from videocreator.pipeline.assets.beats import (
     BeatPromptBatch,
-    MAX_GENERATED_SCENES_PER_SUGGESTION,
     build_beat_prompts,
     plan_missing_beats,
-    request_assets,
-    run_resolve_assets_job,
 )
+from videocreator.pipeline.assets.requests import request_assets, run_resolve_assets_job
 from videocreator.pipeline.ffmpeg import run_ffmpeg
 from videocreator.products import add_product_image, create_product
 from videocreator.trends.suggestion_formula import load_suggestion_formula

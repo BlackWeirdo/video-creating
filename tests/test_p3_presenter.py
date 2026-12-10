@@ -18,7 +18,8 @@ from videocreator.config import load_settings, save_settings
 from videocreator.db import get_conn, query_all
 from videocreator.jsonutil import loads_or
 from videocreator.muse_gateway.dispatcher import run_muse_dispatcher_tick
-from videocreator.pipeline.asset_resolver import BeatPromptBatch, request_assets
+from videocreator.pipeline.assets.beats import BeatPromptBatch
+from videocreator.pipeline.assets.requests import request_assets
 from videocreator.pipeline.characters import create_character, save_character_ref_image
 from videocreator.pipeline.ffmpeg import run_ffmpeg
 from videocreator.workspaces import create_workspace

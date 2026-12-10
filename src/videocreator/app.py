@@ -27,10 +27,12 @@ from videocreator.jobs import JobRegistry, JobWorker, default_registry
 from videocreator.logging_setup import setup_logging
 from videocreator.muse_gateway.store import recover_interrupted_muse_imports
 from videocreator.paths import AppPaths, get_paths
-from videocreator.pipeline.asset_resolver import (
+from videocreator.pipeline.assets.muse_hooks import (
     list_stale_asset_request_task_ids,
-    list_stale_papercraft_render_ids,
     reconcile_stale_asset_requests,
+)
+from videocreator.pipeline.assets.papercraft_hooks import (
+    list_stale_papercraft_render_ids,
     reconcile_stale_papercraft_requests,
 )
 from videocreator.scheduler import AppScheduler

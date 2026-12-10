@@ -29,8 +29,8 @@ from videocreator.muse_gateway.store import (
     update_muse_task,
 )
 from videocreator.paths import AppPaths
-from videocreator.pipeline.asset_resolver import (
-    ASSET_RESOLVER_PURPOSE,
+from videocreator.pipeline.assets import ASSET_RESOLVER_PURPOSE
+from videocreator.pipeline.assets.muse_hooks import (
     list_stale_asset_request_task_ids,
     reconcile_stale_asset_requests,
 )

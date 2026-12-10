@@ -11,11 +11,9 @@ from videocreator.muse_gateway.storyboard import (
 )
 from videocreator.papercraft.job import PAPERCRAFT_JOB_KIND, run_papercraft_render_job
 from videocreator.paths import AppPaths
-from videocreator.pipeline.asset_resolver import (
-    RESOLVE_ASSETS_JOB_KIND,
-    on_papercraft_render_finished,
-    run_resolve_assets_job,
-)
+from videocreator.pipeline.assets import RESOLVE_ASSETS_JOB_KIND
+from videocreator.pipeline.assets.papercraft_hooks import on_papercraft_render_finished
+from videocreator.pipeline.assets.requests import run_resolve_assets_job
 from videocreator.pipeline.broll_suggest import BROLL_SUGGEST_JOB_KIND, run_broll_suggest_job
 from videocreator.pipeline.describe import run_describe_footage
 from videocreator.pipeline.editor import run_editor_render_job

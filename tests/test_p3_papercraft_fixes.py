@@ -16,10 +16,8 @@ from videocreator.db import get_conn, query_all, query_one
 from videocreator.papercraft.planning import filter_papercraft_shots
 from videocreator.papercraft.store import create_papercraft_render, import_papercraft_clip
 from videocreator.paths import AppPaths
-from videocreator.pipeline.asset_resolver import (
-    list_suggestion_asset_requests,
-    run_resolve_assets_job,
-)
+from videocreator.pipeline.assets.requests import run_resolve_assets_job
+from videocreator.pipeline.assets.summary import list_suggestion_asset_requests
 from videocreator.pipeline.plan_prompts import _shot_line
 from videocreator.pipeline.plan_schema import (
     FactCheckResult,

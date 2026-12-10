@@ -18,12 +18,12 @@ from videocreator.ai.base import AIProvider
 from videocreator.config import load_settings, save_settings
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.muse_gateway.dispatcher import run_muse_dispatcher_tick
-from videocreator.pipeline.asset_resolver import (
+from videocreator.pipeline.assets.beats import (
     BeatPromptBatch,
     BeatPromptItem,
     plan_missing_beats,
-    run_resolve_assets_job,
 )
+from videocreator.pipeline.assets.requests import run_resolve_assets_job
 from videocreator.pipeline.qa_gates import evaluate_hard_gates
 from videocreator.products import add_product_image, create_product
 from videocreator.trends.suggest import (

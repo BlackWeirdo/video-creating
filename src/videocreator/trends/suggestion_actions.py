@@ -10,12 +10,10 @@ from videocreator.db import get_conn, query_all, query_one, record_audit
 from videocreator.jobs import enqueue_job
 from videocreator.papercraft.engine import probe_papercraft_gpu
 from videocreator.paths import AppPaths
-from videocreator.pipeline.asset_resolver import (
-    RESOLVE_ASSETS_JOB_KIND,
-    is_muse_gateway_online,
-    plan_missing_beats,
-    save_pending_plan_options,
-)
+from videocreator.pipeline.assets import RESOLVE_ASSETS_JOB_KIND
+from videocreator.pipeline.assets.beats import plan_missing_beats
+from videocreator.pipeline.assets.planning import save_pending_plan_options
+from videocreator.pipeline.assets.requests import is_muse_gateway_online
 from videocreator.pipeline.plan_request import save_plan_request_params
 from videocreator.pipeline.render_inputs import pick_music_asset_record
 from videocreator.pipeline.shot_library import WORKSPACE_SHOTS_FROM, list_workspace_shots

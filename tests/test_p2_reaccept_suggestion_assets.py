@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from videocreator.app import create_app
 from videocreator.config import load_settings, save_settings
 from videocreator.db import get_conn, query_all, query_one
-from videocreator.pipeline.asset_resolver import run_resolve_assets_job
+from videocreator.pipeline.assets.requests import run_resolve_assets_job
 from videocreator.trends.suggestion_formula import load_suggestion_formula
 from videocreator.workspaces import create_workspace
 

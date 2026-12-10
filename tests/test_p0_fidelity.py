@@ -18,11 +18,9 @@ from videocreator.approvals import try_autopilot_approve
 from videocreator.config import load_settings, save_settings
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.muse_gateway.dispatcher import run_muse_dispatcher_tick
-from videocreator.pipeline.asset_resolver import (
-    BeatPromptBatch,
-    FIDELITY_UNCHECKED_PREFIX,
-    request_assets,
-)
+from videocreator.pipeline.assets import FIDELITY_UNCHECKED_PREFIX
+from videocreator.pipeline.assets.beats import BeatPromptBatch
+from videocreator.pipeline.assets.requests import request_assets
 from videocreator.pipeline.fidelity import (
     FidelityVerdict,
     bind_fidelity_vision_provider,

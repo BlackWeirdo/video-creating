@@ -27,7 +27,7 @@ from videocreator.jsonutil import loads_or
 from videocreator.learning.selector import choose_format_and_angle
 from videocreator.offers import get_offer
 from videocreator.paths import AppPaths
-from videocreator.pipeline.asset_resolver import (
+from videocreator.pipeline.assets import (
     MAX_GENERATED_SCENES_PER_SUGGESTION,
     RESOLVE_ASSETS_JOB_KIND,
 )

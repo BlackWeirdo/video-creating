@@ -43,7 +43,7 @@ def _has_rejected_asset_request_shots(paths: AppPaths, shot_ids: list[int]) -> b
 def _has_unchecked_fidelity_shots(paths: AppPaths, shot_ids: list[int]) -> bool:
     if not shot_ids:
         return False
-    from videocreator.pipeline.asset_resolver import FIDELITY_UNCHECKED_PREFIX
+    from videocreator.pipeline.assets import FIDELITY_UNCHECKED_PREFIX
 
     placeholders = ",".join("?" for _ in shot_ids)
     hit = query_one(

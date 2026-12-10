@@ -31,15 +31,15 @@ from videocreator.papercraft.store import (
 )
 from videocreator.paths import AppPaths
 from videocreator.pipeline.assembly import render_text_card_shot
-from videocreator.pipeline.asset_resolver import (
-    RESOLVE_ASSETS_JOB_KIND,
+from videocreator.pipeline.assets import RESOLVE_ASSETS_JOB_KIND
+from videocreator.pipeline.assets.beats import plan_missing_beats
+from videocreator.pipeline.assets.papercraft_hooks import (
     list_stale_papercraft_render_ids,
-    list_suggestion_asset_requests,
     on_papercraft_render_finished,
-    plan_missing_beats,
     reconcile_stale_papercraft_requests,
-    request_assets,
 )
+from videocreator.pipeline.assets.requests import request_assets
+from videocreator.pipeline.assets.summary import list_suggestion_asset_requests
 from videocreator.trends.suggest import SuggestionsBatchSchema, make_suggestions
 from videocreator.trends.suggestion_actions import accept_suggestion
 from videocreator.workspaces import create_workspace

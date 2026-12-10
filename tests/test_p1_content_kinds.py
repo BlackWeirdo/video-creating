@@ -14,11 +14,8 @@ from support.db import make_paths
 from videocreator.ai.base import AIProvider
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.offers import create_offer
-from videocreator.pipeline.asset_resolver import (
-    BeatPromptBatch,
-    BeatPromptItem,
-    request_assets,
-)
+from videocreator.pipeline.assets.beats import BeatPromptBatch, BeatPromptItem
+from videocreator.pipeline.assets.requests import request_assets
 from videocreator.pipeline.ffmpeg import run_ffmpeg
 from videocreator.pipeline.plan_prompts import build_script_prompt
 from videocreator.pipeline.plan_schema import (

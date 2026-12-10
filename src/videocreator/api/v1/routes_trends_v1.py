@@ -14,8 +14,8 @@ from videocreator.db import get_conn, query_all, query_one, record_audit
 from videocreator.jobs import enqueue_job
 from videocreator.jsonutil import loads_or
 from videocreator.paths import AppPaths
-from videocreator.pipeline.asset_resolver import (
-    RESOLVE_ASSETS_JOB_KIND,
+from videocreator.pipeline.assets import RESOLVE_ASSETS_JOB_KIND
+from videocreator.pipeline.assets.summary import (
     list_suggestion_asset_requests,
     summarize_asset_requests_by_suggestion,
 )
