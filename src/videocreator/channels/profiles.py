@@ -345,86 +345,38 @@ def _validate_stage_rules(incoming: Any) -> dict[str, dict[str, int]]:
     return cleaned
 
 
-def update_channel_profile(
-    db_file: Path,
-    workspace_id: int,
-    patch: dict[str, Any],
-    *,
-    actor: str = "api",
-) -> dict[str, Any]:
-    """Validates and upserts `channel_profiles` for `workspace_id`."""
-    ws_id = int(workspace_id)
-    ws = require_workspace(db_file, ws_id)
-    ws_policy = str(ws.get("content_policy") or "strict_footage")
-    if not isinstance(patch, dict):
-        raise ValueError("Dữ liệu cập nhật hồ sơ kênh phải là object JSON.")
-    unknown_top = sorted(str(k) for k in patch.keys() if k not in ALLOWED_PATCH_KEYS)
-    if unknown_top:
-        raise ValueError(f"Trường không hợp lệ trong hồ sơ kênh: {', '.join(unknown_top)}")
-
-    current = get_channel_profile(db_file, ws_id)
-
-    stage = str(current["stage"])
-    if "stage" in patch and patch["stage"] is not None:
-        raw_stage = patch["stage"]
-        if not isinstance(raw_stage, str) or raw_stage.strip() not in VALID_STAGES:
-            raise ValueError("Giai đoạn kênh phải là một trong: launch, growth, monetize.")
-        stage = raw_stage.strip()
-
-    daily_post_cap = int(current["daily_post_cap"])
-    if "daily_post_cap" in patch and patch["daily_post_cap"] is not None:
-        raw_cap = patch["daily_post_cap"]
-        if not is_strict_int(raw_cap) or not (1 <= int(raw_cap) <= 20):
-            raise ValueError("Giới hạn đăng mỗi ngày (daily_post_cap) phải là số nguyên từ 1 đến 20.")
-        daily_post_cap = int(raw_cap)
-
-    persona = current["persona"]
-    if "persona" in patch and patch["persona"] is not None:
-        persona = validate_and_merge_persona(persona, patch["persona"])
-
-    goal_mix = current["goal_mix"]
-    if "goal_mix" in patch and patch["goal_mix"] is not None:
-        goal_mix = _validate_and_merge_goal_mix(goal_mix, patch["goal_mix"])
-
-    stage_rules = current["stage_rules"]
-    if "stage_rules" in patch and patch["stage_rules"] is not None:
-        stage_rules = _validate_stage_rules(patch["stage_rules"])
-
-    bio_ctas = current.get("bio_ctas", [])
-    if "bio_ctas" in patch and patch["bio_ctas"] is not None:
-        bio_ctas = _validate_bio_ctas(patch["bio_ctas"])
-
-    presenter_character_id = current.get("presenter_character_id")
-    if "presenter_character_id" in patch:
-        raw_pcid = patch["presenter_character_id"]
-        if raw_pcid is None or raw_pcid == "":
-            presenter_character_id = None
-        else:
-            if not is_strict_int(raw_pcid) or int(raw_pcid) <= 0:
-                raise ValueError(
-                    "presenter_character_id phải là số nguyên dương hoặc null."
-                )
-            char_row = query_one(
-                db_file,
-                "SELECT id, workspace_id FROM characters WHERE id = ?",
-                (int(raw_pcid),),
-            )
-            if char_row is None or int(char_row["workspace_id"]) != ws_id:
-                raise ValueError("Nhân vật người dẫn không thuộc kênh này.")
-            presenter_character_id = int(raw_pcid)
-
-    papercraft_worlds: list[str] = (
-        list(current.get("papercraft_worlds") or []) if ws_policy == "full_ai" else []
+def _validate_presenter_character_id(
+    db_file: Path, ws_id: int, raw_pcid: Any
+) -> int | None:
+    if raw_pcid is None or raw_pcid == "":
+        return None
+    if not is_strict_int(raw_pcid) or int(raw_pcid) <= 0:
+        raise ValueError("presenter_character_id phải là số nguyên dương hoặc null.")
+    char_row = query_one(
+        db_file,
+        "SELECT id, workspace_id FROM characters WHERE id = ?",
+        (int(raw_pcid),),
     )
-    if "papercraft_worlds" in patch:
-        papercraft_worlds = _validate_papercraft_worlds(
-            patch["papercraft_worlds"], content_policy=ws_policy
-        )
+    if char_row is None or int(char_row["workspace_id"]) != ws_id:
+        raise ValueError("Nhân vật người dẫn không thuộc kênh này.")
+    return int(raw_pcid)
 
-    stage_suggestion = str(current["stage_suggestion"] or "")
-    if stage_suggestion and VALID_STAGES.index(stage) >= VALID_STAGES.index(stage_suggestion):
-        stage_suggestion = ""
 
+def _upsert_channel_profile_row(
+    db_file: Path,
+    *,
+    ws_id: int,
+    stage: str,
+    stage_suggestion: str,
+    persona: dict[str, Any],
+    goal_mix: dict[str, dict[str, int]],
+    stage_rules: dict[str, dict[str, int]],
+    bio_ctas: list[dict[str, str]],
+    presenter_character_id: int | None,
+    papercraft_worlds: list[str],
+    daily_post_cap: int,
+    actor: str,
+) -> None:
     now_iso = utc_now_iso()
     persona_json = json.dumps(persona, ensure_ascii=False)
     goal_mix_json = json.dumps(goal_mix, ensure_ascii=False)
@@ -476,6 +428,89 @@ def update_channel_profile(
             detail=f"stage={stage}, daily_post_cap={daily_post_cap}, papercraft_worlds={papercraft_worlds}",
         )
 
+
+def update_channel_profile(
+    db_file: Path,
+    workspace_id: int,
+    patch: dict[str, Any],
+    *,
+    actor: str = "api",
+) -> dict[str, Any]:
+    """Validates and upserts `channel_profiles` for `workspace_id`."""
+    ws_id = int(workspace_id)
+    ws = require_workspace(db_file, ws_id)
+    ws_policy = str(ws.get("content_policy") or "strict_footage")
+    if not isinstance(patch, dict):
+        raise ValueError("Dữ liệu cập nhật hồ sơ kênh phải là object JSON.")
+    unknown_top = sorted(str(k) for k in patch.keys() if k not in ALLOWED_PATCH_KEYS)
+    if unknown_top:
+        raise ValueError(f"Trường không hợp lệ trong hồ sơ kênh: {', '.join(unknown_top)}")
+
+    current = get_channel_profile(db_file, ws_id)
+
+    stage = str(current["stage"])
+    if "stage" in patch and patch["stage"] is not None:
+        raw_stage = patch["stage"]
+        if not isinstance(raw_stage, str) or raw_stage.strip() not in VALID_STAGES:
+            raise ValueError("Giai đoạn kênh phải là một trong: launch, growth, monetize.")
+        stage = raw_stage.strip()
+
+    daily_post_cap = int(current["daily_post_cap"])
+    if "daily_post_cap" in patch and patch["daily_post_cap"] is not None:
+        raw_cap = patch["daily_post_cap"]
+        if not is_strict_int(raw_cap) or not (1 <= int(raw_cap) <= 20):
+            raise ValueError("Giới hạn đăng mỗi ngày (daily_post_cap) phải là số nguyên từ 1 đến 20.")
+        daily_post_cap = int(raw_cap)
+
+    persona = (
+        validate_and_merge_persona(current["persona"], patch["persona"])
+        if ("persona" in patch and patch["persona"] is not None)
+        else current["persona"]
+    )
+    goal_mix = (
+        _validate_and_merge_goal_mix(current["goal_mix"], patch["goal_mix"])
+        if ("goal_mix" in patch and patch["goal_mix"] is not None)
+        else current["goal_mix"]
+    )
+    stage_rules = (
+        _validate_stage_rules(patch["stage_rules"])
+        if ("stage_rules" in patch and patch["stage_rules"] is not None)
+        else current["stage_rules"]
+    )
+    bio_ctas = (
+        _validate_bio_ctas(patch["bio_ctas"])
+        if ("bio_ctas" in patch and patch["bio_ctas"] is not None)
+        else current.get("bio_ctas", [])
+    )
+    presenter_character_id = (
+        _validate_presenter_character_id(db_file, ws_id, patch["presenter_character_id"])
+        if "presenter_character_id" in patch
+        else current.get("presenter_character_id")
+    )
+    papercraft_worlds: list[str] = (
+        _validate_papercraft_worlds(patch["papercraft_worlds"], content_policy=ws_policy)
+        if "papercraft_worlds" in patch
+        else (list(current.get("papercraft_worlds") or []) if ws_policy == "full_ai" else [])
+    )
+
+    stage_suggestion = str(current["stage_suggestion"] or "")
+    if stage_suggestion and VALID_STAGES.index(stage) >= VALID_STAGES.index(stage_suggestion):
+        stage_suggestion = ""
+
+    _upsert_channel_profile_row(
+        db_file,
+        ws_id=ws_id,
+        stage=stage,
+        stage_suggestion=stage_suggestion,
+        persona=persona,
+        goal_mix=goal_mix,
+        stage_rules=stage_rules,
+        bio_ctas=bio_ctas,
+        presenter_character_id=presenter_character_id,
+        papercraft_worlds=papercraft_worlds,
+        daily_post_cap=daily_post_cap,
+        actor=actor,
+    )
     return get_channel_profile(db_file, ws_id)
 
 
