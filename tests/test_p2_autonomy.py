@@ -10,10 +10,16 @@ from fastapi.testclient import TestClient
 
 from videocreator.app import create_app
 from videocreator.approvals import try_autopilot_approve
-from videocreator.campaigns.crud import autonomy_eligibility, create_campaign, update_campaign
+from videocreator.campaigns.crud import (
+    autonomy_eligibility,
+    create_campaign,
+    end_campaign,
+    pause_campaign,
+    update_campaign,
+)
 from videocreator.campaigns.digest import build_workspace_campaign_digest
 from videocreator.channels import update_channel_profile
-from videocreator.db import get_conn, query_one, record_audit
+from videocreator.db import get_conn, query_all, query_one, record_audit
 from videocreator.posting.accounts import upsert_account
 from videocreator.workspaces import create_workspace, update_workspace
 
@@ -381,4 +387,90 @@ def test_concurrent_level_2_approvals_never_exceed_daily_post_cap(
         assert approved_rows[0]["status"] == "scheduled"
         assert len(waiting_rows) == 1
         assert waiting_rows[0]["approved_by"] is None
+
+
+def test_level_2_autopilot_holds_videos_while_campaign_is_paused_or_ended(
+    tmp_path: Path,
+) -> None:
+    app = create_app(data_dir=tmp_path / "data_pause", start_worker=False)
+    paths = app.state.paths
+
+    ws_id = create_workspace(
+        paths.db_file,
+        name="Kênh Tạm Dừng Tự Duyệt",
+        niche="Đồ bếp",
+        content_policy="hybrid_remix",
+    )
+    update_workspace(paths.db_file, ws_id, approval_mode="autopilot")
+    update_channel_profile(
+        paths.db_file, ws_id, {"daily_post_cap": 5}, actor="test"
+    )
+    upsert_account(
+        paths,
+        platform="facebook",
+        external_id="fb_pause_1",
+        name="FB Pause",
+        access_token="tok_pause",
+        workspace_id=ws_id,
+    )
+
+    with get_conn(paths.db_file) as conn:
+        fid = int(
+            conn.execute(
+                "INSERT INTO footage (workspace_id, sha256, path, duration_s, width, height, status) VALUES (?, 'sha_pause', 'footage/pause.mp4', 4.0, 360, 640, 'ready')",
+                (ws_id,),
+            ).lastrowid
+            or 0
+        )
+        shot_id = int(
+            conn.execute(
+                "INSERT INTO shots (footage_id, idx, start_s, end_s, description, has_product, quality) VALUES (?, 0, 0.0, 3.0, 'Cảnh thật', 0, 9)",
+                (fid,),
+            ).lastrowid
+            or 0
+        )
+
+    camp = create_campaign(paths.db_file, ws_id, name="Campaign Mức 2 Tạm Dừng")
+    cid = int(camp["id"])
+    for _ in range(10):
+        _seed_campaign_decided_video(paths.db_file, ws_id, cid, status="posted")
+    update_campaign(paths.db_file, cid, {"autonomy_level": 2}, actor="test")
+
+    t_now = datetime(2026, 12, 10, 3, 0, tzinfo=timezone.utc)
+
+    # 1. Paused campaign holds video at pending_approval even when workspace approval_mode='autopilot'
+    pause_campaign(paths.db_file, cid)
+    v1 = _seed_pending_video(
+        paths.db_file, ws_id, camp_id=cid, shot_id=shot_id, quality_score=9.0
+    )
+    assert try_autopilot_approve(paths, v1, now_dt=t_now) is False
+    r1 = query_one(paths.db_file, "SELECT status, approved_by FROM videos WHERE id = ?", (v1,))
+    assert r1 is not None
+    assert r1["status"] == "pending_approval"
+    assert r1["approved_by"] is None
+    assert query_all(paths.db_file, "SELECT id FROM posts WHERE video_id = ?", (v1,)) == []
+
+    # 2. Resuming campaign to active allows try_autopilot_approve to approve and schedule v1
+    update_campaign(paths.db_file, cid, {"status": "active"})
+    assert try_autopilot_approve(paths, v1, now_dt=t_now) is True
+    r1_active = query_one(
+        paths.db_file, "SELECT status, approved_by FROM videos WHERE id = ?", (v1,)
+    )
+    assert r1_active is not None
+    assert r1_active["status"] == "scheduled"
+    assert r1_active["approved_by"] == "campaign_autopilot"
+    assert len(query_all(paths.db_file, "SELECT id FROM posts WHERE video_id = ?", (v1,))) >= 1
+
+    # 3. Ended campaign also holds video at pending_approval with 0 posts
+    end_campaign(paths.db_file, cid)
+    v2 = _seed_pending_video(
+        paths.db_file, ws_id, camp_id=cid, shot_id=shot_id, quality_score=9.0
+    )
+    assert try_autopilot_approve(paths, v2, now_dt=t_now) is False
+    r2 = query_one(paths.db_file, "SELECT status, approved_by FROM videos WHERE id = ?", (v2,))
+    assert r2 is not None
+    assert r2["status"] == "pending_approval"
+    assert r2["approved_by"] is None
+    assert query_all(paths.db_file, "SELECT id FROM posts WHERE video_id = ?", (v2,)) == []
+
 

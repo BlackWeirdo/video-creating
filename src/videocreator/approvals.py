@@ -425,12 +425,12 @@ def resolve_effective_approval_mode(
     return ws_mode, min_score
 
 
-def campaign_autonomy_for_video(db_file: Path, video_id: int) -> int | None:
-    """Returns `campaigns.autonomy_level` when `video_id` belongs to a campaign (`videos.suggestion_id -> content_items -> campaigns`), else `None` (D21)."""
-    row = query_one(
+def _campaign_row_for_video(db_file: Path, video_id: int) -> dict[str, Any] | None:
+    """Returns `{autonomy_level, status}` of the campaign owning `video_id` (`videos.suggestion_id -> content_items -> campaigns`), else `None`."""
+    return query_one(
         db_file,
         """
-        SELECT c.autonomy_level
+        SELECT c.autonomy_level, c.status
         FROM videos v
         JOIN content_items ci
           ON (v.suggestion_id IS NOT NULL AND ci.suggestion_id = v.suggestion_id)
@@ -442,6 +442,11 @@ def campaign_autonomy_for_video(db_file: Path, video_id: int) -> int | None:
         """,
         (int(video_id),),
     )
+
+
+def campaign_autonomy_for_video(db_file: Path, video_id: int) -> int | None:
+    """Returns `campaigns.autonomy_level` when `video_id` belongs to a campaign, else `None` (D21)."""
+    row = _campaign_row_for_video(db_file, video_id)
     if row is None or row.get("autonomy_level") is None:
         return None
     return int(row["autonomy_level"])
@@ -524,7 +529,7 @@ def try_autopilot_approve(
     *,
     now_dt: datetime | None = None,
 ) -> bool:
-    """Auto-approves & schedules `video_id` ONLY when campaign autonomy (D21–D22) or workspace `autopilot` allows and all gates pass."""
+    """Auto-approves & schedules `video_id` ONLY when campaign autonomy (D21–D22) or workspace `autopilot` allows and all gates pass. Never for videos of a paused or ended campaign."""
     v_row = query_one(
         paths.db_file,
         "SELECT workspace_id, status, qc_json, preflight_json, quality_score FROM videos WHERE id = ?",
@@ -538,8 +543,11 @@ def try_autopilot_approve(
     if variant_group_pending(paths.db_file, video_id):
         return False
 
-    camp_level = campaign_autonomy_for_video(paths.db_file, video_id)
+    camp_row = _campaign_row_for_video(paths.db_file, video_id)
+    camp_level = int(camp_row["autonomy_level"]) if camp_row is not None else None
     if camp_level is not None and camp_level not in (2, 3):
+        return False
+    if camp_row is not None and str(camp_row.get("status") or "") != "active":
         return False
 
     hard_gates = evaluate_hard_gates(paths, video_id)
