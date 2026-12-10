@@ -233,7 +233,7 @@ class AppScheduler:
             logger.error("Error in nightly refresh_format_stats: %s", exc)
 
         try:
-            from videocreator.offer_scout import score_all_offer_candidates
+            from videocreator.catalog.scout import score_all_offer_candidates
 
             await asyncio.to_thread(score_all_offer_candidates, self.paths.db_file)
         except Exception as exc:

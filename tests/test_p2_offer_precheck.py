@@ -14,7 +14,7 @@ import pytest
 
 from support.db import make_client, make_paths
 from videocreator.db import get_conn, query_all, query_one
-from videocreator.offers import create_offer, get_offer
+from videocreator.catalog.offers import create_offer, get_offer
 from videocreator.posting.accounts import upsert_account
 from videocreator.posting.base import PostResult
 from videocreator.posting.publish import publish_due_posts

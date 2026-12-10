@@ -9,8 +9,9 @@ from typing import Any
 
 from videocreator.db import get_conn
 from videocreator.net_safety import is_public_http_url
-from videocreator.offers import format_price_fact, get_offer
-from videocreator.offers_intake import PageFetchError, fetch_page, parse_offer_page_html
+from videocreator.catalog.offer_profiles import format_price_fact
+from videocreator.catalog.offers import get_offer
+from videocreator.catalog.page_html import PageFetchError, fetch_page, parse_offer_page_html
 from videocreator.paths import AppPaths
 from videocreator.timeutil import parse_iso_utc, utc_now, utc_now_iso
 

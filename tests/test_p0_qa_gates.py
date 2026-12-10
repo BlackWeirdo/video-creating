@@ -31,7 +31,7 @@ from videocreator.pipeline.planner import create_remix_plans
 from videocreator.pipeline.qa_gates import evaluate_hard_gates
 from videocreator.pipeline.quality_score import build_score_prompt
 from videocreator.posting.accounts import upsert_account
-from videocreator.products import create_product
+from videocreator.catalog.products import create_product
 from videocreator.tg.callbacks import route_callback
 from videocreator.workspaces import create_workspace
 

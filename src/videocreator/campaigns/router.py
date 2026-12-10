@@ -16,9 +16,9 @@ from videocreator.localday import budget_day
 from videocreator.channels.profiles import channel_brief
 from videocreator.db import get_conn, query_all, query_one, record_audit
 from videocreator.jobs import QuotaWaitRequested
-from videocreator.offers import create_offer, get_offer
+from videocreator.catalog.offers import create_offer, get_offer
 from videocreator.paths import AppPaths
-from videocreator.products import add_product_image
+from videocreator.catalog.products import add_product_image
 from videocreator.safe_paths import resolve_within
 from videocreator.timeutil import utc_now, utc_now_iso
 from videocreator.workspaces import require_workspace

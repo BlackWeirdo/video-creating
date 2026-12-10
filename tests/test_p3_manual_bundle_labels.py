@@ -10,7 +10,7 @@ import pytest
 
 from support.db import make_paths
 from videocreator.db import get_conn, query_one
-from videocreator.offers import create_offer
+from videocreator.catalog.offers import create_offer
 from videocreator.paths import REPO_ROOT
 from videocreator.posting.captions import (
     build_manual_bundle_zip,

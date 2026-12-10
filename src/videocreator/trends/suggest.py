@@ -14,7 +14,7 @@ from videocreator.localday import local_day_window_utc
 from videocreator.channels.profiles import channel_brief
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.jsonutil import parse_str_list
-from videocreator.offers import get_offer
+from videocreator.catalog.offers import get_offer
 from videocreator.papercraft.planning import (
     channel_papercraft_worlds,
     filter_papercraft_shots,

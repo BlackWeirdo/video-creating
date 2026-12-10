@@ -14,7 +14,7 @@ from videocreator.campaigns.crud import create_campaign, update_campaign
 from videocreator.campaigns.variants import follow_chosen_video, variant_group, variant_group_pending
 from videocreator.channels.profiles import update_channel_profile
 from videocreator.db import get_conn, query_all, query_one
-from videocreator.offers import create_offer
+from videocreator.catalog.offers import create_offer
 from videocreator.posting.accounts import upsert_account
 from videocreator.redo import redo_video
 from videocreator.workspaces import create_workspace

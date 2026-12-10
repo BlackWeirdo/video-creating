@@ -10,7 +10,7 @@ from videocreator.ai import AIError, BudgetExceeded
 from videocreator.api.v1.deps import resolve_workspace_id
 from videocreator.api.v1.uploads import parse_csv_mapping_form, read_csv_upload_bytes
 from videocreator.jobs import QuotaWaitRequested
-from videocreator.offer_scout import (
+from videocreator.catalog.scout import (
     MAX_OFFER_SCOUT_CSV_BYTES,
     create_offer_from_candidate,
     ignore_offer_candidate,

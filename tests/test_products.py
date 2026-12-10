@@ -7,7 +7,7 @@ import pytest
 
 from support.db import make_client, make_paths
 from videocreator.db import get_conn
-from videocreator.products import (
+from videocreator.catalog.products import (
     create_product,
     delete_or_hide_product,
     get_product,

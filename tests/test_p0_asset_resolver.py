@@ -24,7 +24,7 @@ from videocreator.pipeline.assets.beats import (
 )
 from videocreator.pipeline.assets.requests import request_assets, run_resolve_assets_job
 from videocreator.pipeline.ffmpeg import run_ffmpeg
-from videocreator.products import add_product_image, create_product
+from videocreator.catalog.products import add_product_image, create_product
 from videocreator.trends.suggestion_formula import load_suggestion_formula
 from videocreator.workspaces import create_workspace, get_workspace
 

@@ -24,7 +24,7 @@ from videocreator.jobs import (
     enqueue_job,
     get_job,
 )
-from videocreator.products import create_product, list_products
+from videocreator.catalog.products import create_product, list_products
 from videocreator.workspaces import (
     DEFAULT_WORKSPACE_ID,
     archive_workspace,

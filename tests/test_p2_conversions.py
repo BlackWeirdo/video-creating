@@ -10,7 +10,7 @@ from support.db import make_client, make_paths
 from videocreator.campaigns.crud import create_campaign
 from videocreator.campaigns.results import campaign_results
 from videocreator.db import get_conn, query_all, query_one
-from videocreator.offers import create_offer
+from videocreator.catalog.offers import create_offer
 from videocreator.posting.accounts import upsert_account
 from videocreator.posting.metrics import record_post_metric
 from videocreator.tracking.conversions import (

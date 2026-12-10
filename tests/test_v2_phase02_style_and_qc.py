@@ -27,7 +27,7 @@ from videocreator.pipeline.styles import (
     update_style_preset,
 )
 from videocreator.pipeline.subtitles import FONTS_DIR, SubtitleEvent, build_styled_ass
-from videocreator.products import create_product
+from videocreator.catalog.products import create_product
 from videocreator.tts import (
     TTSUnavailableError,
     check_syllable_budget,

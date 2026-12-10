@@ -16,17 +16,16 @@ from videocreator.ai.base import AIProvider
 from videocreator.db import query_one
 from videocreator.jobs import QuotaWaitRequested
 from videocreator.net_safety import is_public_http_url
-from videocreator.offers import list_offers
-from videocreator.offers_intake import (
-    MAX_OFFER_PAGE_BYTES,
+from videocreator.catalog.intake import (
     OfferExtractedFactsSchema,
     OfferExtractedProfileSchema,
     OfferIntakeExtractionSchema,
-    fetch_page,
     import_offer_from_text,
     import_offer_from_url,
 )
-from videocreator.products import list_products
+from videocreator.catalog.offers import list_offers
+from videocreator.catalog.page_html import MAX_OFFER_PAGE_BYTES, fetch_page
+from videocreator.catalog.products import list_products
 from videocreator.workspaces import create_workspace, get_workspace
 
 pytestmark = pytest.mark.local

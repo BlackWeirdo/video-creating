@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from support.db import make_client, make_paths
 from videocreator.ai import AIProvider
 from videocreator.db import get_conn, query_all
-from videocreator.offer_scout import (
+from videocreator.catalog.scout import (
     ignore_offer_candidate,
     import_offer_candidates_csv,
     score_all_offer_candidates,

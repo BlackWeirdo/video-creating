@@ -17,7 +17,7 @@ from videocreator.pipeline.plan_prompts import build_script_prompt, build_shot_m
 from videocreator.pipeline.plan_schema import ScriptDraft
 from videocreator.pipeline.plan_store import LIBRARY_SHOT_LIMIT, load_source_shots, select_library_shots
 from videocreator.pipeline.planner import create_remix_plans
-from videocreator.products import create_product
+from videocreator.catalog.products import create_product
 from videocreator.trends.suggestion_formula import load_suggestion_formula
 
 ANALYSIS = {

@@ -9,7 +9,7 @@ import pytest
 from support.db import make_client
 from videocreator.db import get_conn, query_all
 from videocreator.paths import AppPaths
-from videocreator.products import delete_product_image
+from videocreator.catalog.products import delete_product_image
 from videocreator.safe_paths import is_strictly_within
 
 pytestmark = pytest.mark.local

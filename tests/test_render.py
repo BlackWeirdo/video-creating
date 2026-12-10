@@ -20,7 +20,7 @@ from videocreator.pipeline.footage_import import import_footage_file
 from videocreator.pipeline.preflight import check_all_platforms, check_platform, inspect_master_streams
 from videocreator.pipeline.render import render_video
 from videocreator.pipeline.render_inputs import build_segment_filter_args
-from videocreator.products import create_product
+from videocreator.catalog.products import create_product
 from videocreator.services.assets import import_audio_asset
 
 CLIP_PORTRAIT = sample_clip("clip1")

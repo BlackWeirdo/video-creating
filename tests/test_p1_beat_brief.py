@@ -25,7 +25,7 @@ from videocreator.pipeline.assets.beats import (
 )
 from videocreator.pipeline.assets.requests import run_resolve_assets_job
 from videocreator.pipeline.qa_gates import evaluate_hard_gates
-from videocreator.products import add_product_image, create_product
+from videocreator.catalog.products import add_product_image, create_product
 from videocreator.trends.suggest import (
     BeatPlan,
     SuggestionCandidateSchema,

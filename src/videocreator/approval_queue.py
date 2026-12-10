@@ -5,7 +5,7 @@ from typing import Any
 
 from videocreator.db import query_all
 from videocreator.jsonutil import loads_or, parse_int_list
-from videocreator.products import product_name_map
+from videocreator.catalog.products import product_name_map
 
 
 def video_display_fields(row: dict[str, Any], product_map: dict[int, str]) -> dict[str, Any]:

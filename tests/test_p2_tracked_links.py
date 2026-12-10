@@ -14,7 +14,7 @@ from support.media import sample_clip
 from videocreator.campaigns.crud import create_campaign
 from videocreator.config import AffiliateNetworkConfig, Settings, load_settings, save_settings
 from videocreator.db import get_conn, query_all, query_one
-from videocreator.offers import create_offer
+from videocreator.catalog.offers import create_offer
 from videocreator.posting.accounts import upsert_account
 from videocreator.posting.base import PostResult
 from videocreator.posting.captions import build_manual_bundle_zip, format_platform_caption

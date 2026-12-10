@@ -7,7 +7,7 @@ from typing import Any
 from videocreator.config import load_settings
 from videocreator.db import as_db_file, query_all, query_one
 from videocreator.jsonutil import loads_or
-from videocreator.offers import get_offer
+from videocreator.catalog.offers import get_offer
 from videocreator.paths import AppPaths
 from videocreator.tracking.links import video_offer_id
 

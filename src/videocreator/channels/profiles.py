@@ -20,7 +20,7 @@ from videocreator.channels import (
 )
 from videocreator.db import get_write_conn, query_one, record_audit
 from videocreator.jsonutil import loads_or
-from videocreator.offers import is_http_url
+from videocreator.catalog.offer_profiles import is_http_url
 from videocreator.papercraft.engine import WORLDS
 from videocreator.timeutil import utc_now_iso
 from videocreator.workspaces import (

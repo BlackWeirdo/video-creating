@@ -23,7 +23,7 @@ from videocreator.pipeline.shot_library import (
     get_workspace_shot,
     list_workspace_shots,
 )
-from videocreator.products import product_name_map
+from videocreator.catalog.products import product_name_map
 
 router = APIRouter()
 

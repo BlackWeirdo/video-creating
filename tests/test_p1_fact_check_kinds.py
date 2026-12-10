@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from _trend_helpers import PlanBatchWriterAdapter
 from support.db import make_paths
 from videocreator.db import get_conn
-from videocreator.offers import create_offer
+from videocreator.catalog.offers import create_offer
 from videocreator.pipeline.plan_prompts import check_plan_facts
 from videocreator.pipeline.planner import create_remix_plans
 from videocreator.workspaces import create_workspace

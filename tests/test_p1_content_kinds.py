@@ -13,7 +13,7 @@ from _trend_helpers import PlanBatchWriterAdapter
 from support.db import make_paths
 from videocreator.ai.base import AIProvider
 from videocreator.db import get_conn, query_all, query_one
-from videocreator.offers import create_offer
+from videocreator.catalog.offers import create_offer
 from videocreator.pipeline.assets.beats import BeatPromptBatch, BeatPromptItem
 from videocreator.pipeline.assets.requests import request_assets
 from videocreator.pipeline.ffmpeg import run_ffmpeg
@@ -38,7 +38,7 @@ from videocreator.pipeline.quality_score import (
     score_rendered_video,
     weakest_hint,
 )
-from videocreator.products import add_product_image, create_product
+from videocreator.catalog.products import add_product_image, create_product
 from videocreator.trends.suggest import (
     SuggestionCandidateSchema,
     SuggestionsBatchSchema,

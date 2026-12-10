@@ -20,7 +20,7 @@ from videocreator.pipeline.restyle import restyle_video
 from videocreator.pipeline.revoice import REVOICE_JOB_KIND, revoice_reason
 from videocreator.pipeline.styles import get_style_preset
 from videocreator.posting.captions import build_manual_bundle_zip
-from videocreator.products import product_name_map
+from videocreator.catalog.products import product_name_map
 
 router = APIRouter()
 

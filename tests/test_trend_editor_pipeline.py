@@ -31,7 +31,7 @@ from videocreator.pipeline.quality_score import TrendVideoQualityScore, overall_
 from videocreator.pipeline.render import render_video
 from videocreator.pipeline.render_inputs import build_segment_filter_args, pick_music_asset_record
 from videocreator.pipeline.subtitles import SubtitleEvent, build_ass
-from videocreator.products import create_product
+from videocreator.catalog.products import create_product
 from videocreator.secrets_store import SecretsStore
 from videocreator.studio.agent import run_studio_job
 from videocreator.studio.api_agent import (

@@ -12,7 +12,7 @@ from videocreator.channels.profiles import channel_brief
 from videocreator.db import get_write_conn, query_all
 from videocreator.jsonutil import loads_or
 from videocreator.network.comments import MAX_REPLY_TEXT_LEN
-from videocreator.offers import format_price_fact
+from videocreator.catalog.offer_profiles import format_price_fact
 from videocreator.paths import AppPaths
 from videocreator.posting.captions import format_platform_caption
 from videocreator.timeutil import UTC_ISO_FORMAT, utc_now

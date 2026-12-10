@@ -13,7 +13,7 @@ from videocreator.pipeline.footage_analyse import run_analyse_footage
 from videocreator.pipeline.footage_import import DuplicateFootageError, import_footage_file
 from videocreator.pipeline.probe import probe_video
 from videocreator.pipeline.shots import ShotSpan, postprocess_shot_spans
-from videocreator.products import create_product
+from videocreator.catalog.products import create_product
 
 CLIP_PORTRAIT = sample_clip("clip1")
 CLIP_LANDSCAPE = sample_clip("landscape")

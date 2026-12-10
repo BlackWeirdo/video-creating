@@ -14,7 +14,7 @@ from videocreator.api.v1.uploads import (
     save_upload_to_temp,
 )
 from videocreator.paths import AppPaths
-from videocreator.products import (
+from videocreator.catalog.products import (
     ALLOWED_PRODUCT_IMAGE_EXTENSIONS,
     MAX_PRODUCT_IMAGES,
     add_product_image,

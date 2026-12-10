@@ -18,7 +18,7 @@ from videocreator.papercraft.planning import (
 )
 from videocreator.paths import AppPaths
 from videocreator.pipeline.assets import MAX_GENERATED_SCENES_PER_SUGGESTION
-from videocreator.products import list_products
+from videocreator.catalog.products import list_products
 from videocreator.trends.suggest import summarize_shot_library
 from videocreator.trends.suggestion_formula import load_suggestion_formula
 from videocreator.workspaces import channel_label

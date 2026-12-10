@@ -25,7 +25,7 @@ from videocreator.db import get_conn, query_all, query_one
 from videocreator.jobs import enqueue_job
 from videocreator.jsonutil import loads_or
 from videocreator.learning.selector import choose_format_and_angle
-from videocreator.offers import get_offer
+from videocreator.catalog.offers import get_offer
 from videocreator.paths import AppPaths
 from videocreator.pipeline.assets import (
     MAX_GENERATED_SCENES_PER_SUGGESTION,

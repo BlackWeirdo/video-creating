@@ -30,7 +30,7 @@ from videocreator.network.comments.parsing import (
     parse_youtube_comments,
 )
 from videocreator.network.comments.send import send_comment_reply
-from videocreator.offers import create_offer
+from videocreator.catalog.offers import create_offer
 from videocreator.paths import REPO_ROOT
 from videocreator.posting.accounts import upsert_account
 from videocreator.scheduler import AppScheduler

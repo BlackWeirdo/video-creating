@@ -14,7 +14,7 @@ from videocreator.db import get_conn, query_all, query_one
 from videocreator.paths import AppPaths
 from videocreator.pipeline.ffmpeg import run_ffmpeg
 from videocreator.posting.slots import default_target_account_ids, next_free_slot
-from videocreator.products import product_name_map
+from videocreator.catalog.products import product_name_map
 from videocreator.secrets_store import SecretsStore
 from videocreator.tg.messages import build_approval_message
 from videocreator.tg.quiet_hours import is_quiet_hours

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from support.db import make_client, make_paths
-from videocreator.products import get_product, list_products
+from videocreator.catalog.products import get_product, list_products
 from videocreator.workspaces import create_workspace
 
 pytestmark = pytest.mark.local
@@ -233,7 +233,7 @@ def test_patch_null_price_clears_stale_product_fact_unless_explicit_facts_given(
 
 def test_delete_offer_referenced_by_campaign_marks_offer_expired(tmp_path: Path) -> None:
     from videocreator.campaigns.crud import create_campaign
-    from videocreator.offers import create_offer, delete_offer, get_offer
+    from videocreator.catalog.offers import create_offer, delete_offer, get_offer
 
     paths = make_paths(tmp_path / "data_camp_ref")
     ws_id = create_workspace(paths.db_file, name="Kênh Tham Chiếu Campaign", niche="Đồ uống")

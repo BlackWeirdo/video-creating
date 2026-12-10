@@ -18,8 +18,8 @@ from videocreator.campaigns.router import assign_promotion, create_promotion, up
 from videocreator.channels.profiles import update_channel_profile
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.jobs import QuotaWaitRequested
-from videocreator.offers import create_offer, get_offer
-from videocreator.products import add_product_image
+from videocreator.catalog.offers import create_offer, get_offer
+from videocreator.catalog.products import add_product_image
 from videocreator.safe_paths import resolve_within
 from videocreator.workspaces import create_workspace
 

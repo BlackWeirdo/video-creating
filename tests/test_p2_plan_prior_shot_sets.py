@@ -13,7 +13,7 @@ from support.db import make_paths
 from videocreator.db import get_conn
 from videocreator.pipeline.plan_schema import ShotMapping
 from videocreator.pipeline.planner import create_remix_plans
-from videocreator.products import create_product
+from videocreator.catalog.products import create_product
 
 pytestmark = pytest.mark.local
 

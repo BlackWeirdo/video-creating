@@ -11,7 +11,7 @@ from videocreator.approvals import recent_feedback_hint
 from videocreator.channels.profiles import channel_brief
 from videocreator.db import get_conn, query_one, record_audit
 from videocreator.jsonutil import loads_or
-from videocreator.offers import get_offer
+from videocreator.catalog.offers import get_offer
 from videocreator.papercraft.planning import channel_papercraft_worlds
 from videocreator.paths import AppPaths
 from videocreator.pipeline.plan_prompts import (
@@ -41,7 +41,7 @@ from videocreator.pipeline.plan_validate import (
     plan_shot_rule_problems,
     validate_and_normalize_plan,
 )
-from videocreator.products import list_products
+from videocreator.catalog.products import list_products
 from videocreator.workspaces import channel_label
 
 logger = logging.getLogger("videocreator.pipeline.planner")

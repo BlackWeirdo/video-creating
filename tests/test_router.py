@@ -221,7 +221,7 @@ def test_planner_validation_product_rules_and_jaccard() -> None:
 
 @pytest.mark.local
 def test_describe_planner_and_video_routes_end_to_end(tmp_path: Path) -> None:
-    from videocreator.products import create_product
+    from videocreator.catalog.products import create_product
     from _trend_helpers import PlanBatchWriterAdapter
     from videocreator.db import get_conn
     from videocreator.pipeline.describe import ShotDescriptionItem, ShotDescriptionsResponse, run_describe_footage

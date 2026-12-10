@@ -14,7 +14,7 @@ from videocreator.pipeline.describe import run_describe_footage
 from videocreator.pipeline.footage_analyse import run_analyse_footage
 from videocreator.pipeline.footage_import import import_footage_file
 from videocreator.pipeline.planner import create_remix_plans
-from videocreator.products import create_product
+from videocreator.catalog.products import create_product
 
 SAMPLES_DIR = Path(__file__).resolve().parent / "samples"
 CLIP_PORTRAIT = SAMPLES_DIR / "clip1_6s.mp4"

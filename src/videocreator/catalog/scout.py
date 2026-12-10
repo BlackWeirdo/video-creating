@@ -13,8 +13,9 @@ from videocreator.ai import AIProvider
 from videocreator.csv_mapping import clean_csv_mapping, read_mapped_csv
 from videocreator.db import get_conn, get_write_conn, query_all, query_one, record_audit
 from videocreator.jsonutil import loads_or
-from videocreator.offers import create_offer, get_offer, is_http_url
-from videocreator.offers_intake import import_offer_from_url
+from videocreator.catalog.intake import import_offer_from_url
+from videocreator.catalog.offer_profiles import is_http_url
+from videocreator.catalog.offers import create_offer, get_offer
 from videocreator.paths import AppPaths
 from videocreator.timeutil import utc_now, utc_now_iso
 from videocreator.tracking.conversions import (

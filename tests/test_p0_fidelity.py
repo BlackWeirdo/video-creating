@@ -29,7 +29,7 @@ from videocreator.pipeline.fidelity import (
 from videocreator.pipeline.plan_store import load_source_shots
 from videocreator.pipeline.qa_gates import evaluate_hard_gates
 from videocreator.posting.accounts import upsert_account
-from videocreator.products import add_product_image, create_product
+from videocreator.catalog.products import add_product_image, create_product
 from videocreator.workspaces import create_workspace
 
 pytestmark = pytest.mark.local

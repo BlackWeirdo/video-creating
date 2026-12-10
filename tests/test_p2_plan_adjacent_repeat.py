@@ -24,7 +24,7 @@ from videocreator.pipeline.plan_schema import (
 from videocreator.pipeline.plan_store import with_parsed_lists
 from videocreator.pipeline.plan_validate import validate_and_normalize_plan
 from videocreator.pipeline.planner import create_remix_plans
-from videocreator.products import create_product
+from videocreator.catalog.products import create_product
 from videocreator.workspaces import create_workspace
 
 pytestmark = pytest.mark.local

@@ -31,7 +31,7 @@ from videocreator.pipeline.assets.planning import (
     load_pending_plan_options,
     save_pending_plan_options,
 )
-from videocreator.products import get_product
+from videocreator.catalog.products import get_product
 from videocreator.secrets_store import SecretsStore
 from videocreator.trends.suggestion_formula import load_suggestion_formula
 from videocreator.workspaces import require_workspace

@@ -13,7 +13,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from videocreator.channels.profiles import get_channel_profile
 from videocreator.config import load_settings
 from videocreator.db import get_write_conn, query_all, query_one
-from videocreator.offers import is_http_url
+from videocreator.catalog.offer_profiles import is_http_url
 from videocreator.paths import AppPaths
 from videocreator.posting.storage_r2 import is_r2_configured, upload_public_object
 from videocreator.timeutil import utc_now, utc_now_iso

@@ -12,14 +12,14 @@ from videocreator.ai.base import AIError
 from videocreator.api.v1.deps import resolve_workspace_id
 from videocreator.config import load_settings
 from videocreator.jobs import QuotaWaitRequested
-from videocreator.offers import (
+from videocreator.catalog.offers import (
     create_offer,
     delete_offer,
     get_offer,
     list_offers,
     update_offer,
 )
-from videocreator.offers_intake import import_offer_from_text, import_offer_from_url
+from videocreator.catalog.intake import import_offer_from_text, import_offer_from_url
 from videocreator.paths import AppPaths
 
 router = APIRouter()

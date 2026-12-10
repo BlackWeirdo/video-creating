@@ -14,7 +14,7 @@ from support.ai import CleanFactChecker, IdenticalPlanWriter
 from support.db import make_client
 from videocreator.campaigns.conductor import run_conductor_tick
 from videocreator.db import get_conn, query_all, query_one
-from videocreator.offers import create_offer
+from videocreator.catalog.offers import create_offer
 from videocreator.paths import AppPaths
 from videocreator.pipeline.replan import replan_video
 

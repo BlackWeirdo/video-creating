@@ -8,12 +8,12 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from videocreator.config import Settings, load_settings
 from videocreator.db import get_conn, query_one
-from videocreator.offers import (
+from videocreator.catalog.offer_profiles import (
     SUB_ID_PLACEHOLDER_RE,
-    get_offer,
     has_sub_id_placeholder,
     resolve_network_sub_id_param,
 )
+from videocreator.catalog.offers import get_offer
 from videocreator.paths import AppPaths
 from videocreator.workspaces import slugify
 

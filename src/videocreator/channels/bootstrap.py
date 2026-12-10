@@ -15,7 +15,7 @@ from videocreator.channels.profiles import (
     validate_and_merge_persona,
 )
 from videocreator.db import get_write_conn, record_audit
-from videocreator.offers import get_offer
+from videocreator.catalog.offers import get_offer
 from videocreator.paths import AppPaths
 from videocreator.secrets_store import SecretsStore
 from videocreator.timeutil import utc_now_iso

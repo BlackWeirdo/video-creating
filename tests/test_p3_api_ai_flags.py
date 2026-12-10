@@ -8,7 +8,7 @@ import pytest
 
 from videocreator.config import load_settings
 from videocreator.db import get_conn, migrate, query_one
-from videocreator.offers import create_offer
+from videocreator.catalog.offers import create_offer
 from videocreator.paths import get_paths
 from videocreator.posting.facebook import build_facebook_finish_data
 from videocreator.posting.publish_outcomes import (

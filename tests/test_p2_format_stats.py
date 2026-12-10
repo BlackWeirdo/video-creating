@@ -17,7 +17,7 @@ from videocreator.campaigns.crud import create_campaign, list_campaign_items
 from videocreator.channels.profiles import update_channel_profile
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.learning import choose_format_and_angle, refresh_format_stats
-from videocreator.offers import create_offer
+from videocreator.catalog.offers import create_offer
 from videocreator.posting.accounts import upsert_account
 from videocreator.posting.metrics import record_post_metric
 from videocreator.scheduler import AppScheduler

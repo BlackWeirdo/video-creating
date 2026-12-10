@@ -19,7 +19,7 @@ from videocreator.pipeline.assets import (
 )
 from videocreator.pipeline.assets.planning import finalize_suggestion_assets_into_plan
 from videocreator.pipeline.fidelity import check_product_fidelity
-from videocreator.products import get_product
+from videocreator.catalog.products import get_product
 
 logger = logging.getLogger("videocreator.pipeline.asset_resolver")
 

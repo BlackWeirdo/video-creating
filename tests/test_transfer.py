@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from support.db import make_client, make_paths
 from videocreator.app import create_app
 from videocreator.config import load_settings, save_settings
-from videocreator.products import create_product, list_products
+from videocreator.catalog.products import create_product, list_products
 from videocreator.secrets_store import SecretsStore
 from videocreator.transfer import ExportPasswordError, export_config_bundle, import_config_bundle
 

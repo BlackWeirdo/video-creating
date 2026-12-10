@@ -17,7 +17,7 @@ from videocreator.channels.profiles import update_channel_profile
 from videocreator.config import load_settings, save_settings
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.muse_gateway.store import create_muse_task
-from videocreator.offers import create_offer
+from videocreator.catalog.offers import create_offer
 from videocreator.tg.notify import send_open_suggestions_async
 from videocreator.trends.links import suggest_after_analysis
 from videocreator.trends.suggest import make_suggestions
@@ -669,7 +669,7 @@ def test_ended_campaign_cannot_be_reopened_or_paused_but_allows_metadata_patch(
 def test_conductor_falls_back_to_growth_when_campaign_offer_becomes_inactive(
     tmp_path: Path,
 ) -> None:
-    from videocreator.offers import update_offer
+    from videocreator.catalog.offers import update_offer
 
     paths = make_paths(tmp_path / "data_inactive_offer")
     ws_id = create_workspace(

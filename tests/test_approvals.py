@@ -10,7 +10,7 @@ from support.db import make_client, make_paths
 from videocreator.approvals import approve, reject
 from videocreator.config import load_settings, save_settings
 from videocreator.db import get_conn, query_one
-from videocreator.products import create_product
+from videocreator.catalog.products import create_product
 from videocreator.state import InvalidTransitionError
 from videocreator.tg.callbacks import route_callback
 from videocreator.tg.status_messages import build_status_text

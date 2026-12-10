@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from videocreator.api.v1.deps import resolve_workspace_id, serialize_v1_video
 from videocreator.approvals import approve, bulk_approve, post_now, reject
 from videocreator.db import get_conn, query_all, query_one, record_audit
-from videocreator.offers import is_http_url
+from videocreator.catalog.offer_profiles import is_http_url
 from videocreator.paths import AppPaths
 from videocreator.posting.accounts import ACCOUNT_APPROVAL_MODES, upsert_account
 from videocreator.posting.oauth import build_authorize_url
@@ -19,7 +19,7 @@ from videocreator.posting.performance import list_performance_rows
 from videocreator.posting.post_actions import cancel_scheduled_post, retry_failed_post
 from videocreator.posting.publish_pack import build_publish_pack_zip
 from videocreator.posting.slots import account_slot_override, parse_slots_input
-from videocreator.products import product_name_map
+from videocreator.catalog.products import product_name_map
 from videocreator.redo import redo_video
 from videocreator.secrets_store import SecretsStore
 from videocreator.state import InvalidTransitionError

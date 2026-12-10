@@ -16,7 +16,7 @@ from videocreator.pipeline.assembly import load_shot_source
 from videocreator.pipeline.ffmpeg import run_ffmpeg
 from videocreator.pipeline.probe import probe_video
 from videocreator.pipeline.quality_frames import extract_score_frames
-from videocreator.products import get_product
+from videocreator.catalog.products import get_product
 from videocreator.safe_paths import resolve_within
 
 logger = logging.getLogger("videocreator.pipeline.fidelity")

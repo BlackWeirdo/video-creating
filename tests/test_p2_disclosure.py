@@ -8,7 +8,7 @@ import pytest
 
 from support.db import make_paths
 from videocreator.db import get_conn, query_one
-from videocreator.offers import create_offer
+from videocreator.catalog.offers import create_offer
 from videocreator.posting.captions import build_publish_caption, format_platform_caption
 from videocreator.tracking import disclosure_for_video, video_uses_ai_visuals
 from videocreator.workspaces import create_workspace

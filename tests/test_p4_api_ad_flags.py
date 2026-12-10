@@ -8,7 +8,7 @@ import pytest
 
 from videocreator.config import load_settings
 from videocreator.db import get_conn, migrate, query_one
-from videocreator.offers import create_offer
+from videocreator.catalog.offers import create_offer
 from videocreator.paths import get_paths
 from videocreator.posting.instagram import build_instagram_reel_container_data
 from videocreator.posting.tiktok import build_tiktok_direct_init_payload
