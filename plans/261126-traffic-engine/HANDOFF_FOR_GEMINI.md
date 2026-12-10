@@ -21,6 +21,7 @@
 - **Đọc file trước rồi mới sửa.** Giữ phong cách code xung quanh (mật độ comment, đặt tên, idiom).
 - **Commit theo Conventional Commits**, mỗi WP 1 commit (hoặc vài commit nhỏ có nghĩa). Không push, không tạo PR nếu người dùng chưa yêu cầu.
 - Không đụng: middleware xác thực (`auth.py`), cơ chế token desktop, bản vá bảo mật Muse (`tools/muse-gateway-patches/`), dữ liệu thật của người dùng trong `%LOCALAPPDATA%\VideoCreatorV2`.
+- **Khi kiểm trên máy thật, chỉ đóng app bằng nút X của cửa sổ** (hoặc gửi `WM_CLOSE` tới cửa sổ "Video Creator V2"). **Không** dùng `taskkill /F`, `Stop-Process` hay Task Manager. Giết cứng làm job đang chạy bị tính là một lần crash (`jobs.attempts`): job thật `#205` đã xong với `attempts = 3` vì các lần kiểm trước (xem `plans/261208-trend-job-attempts/HANDOFF_DESKTOP_CLOSE_FOR_GEMINI.md`). Báo cáo kiểm máy thật phải ghi rõ đã đóng app bằng cách nào.
 
 ## 2. Môi trường & lệnh
 
