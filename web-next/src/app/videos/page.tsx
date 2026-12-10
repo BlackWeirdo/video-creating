@@ -332,7 +332,7 @@ export default function VideosPage() {
       ) : (
         <div className="grid md:grid-cols-3 gap-4">
           {videos.map((v) => (
-            <Link key={v.id} href={`/videos/${v.id}`} className="block group">
+            <Link key={v.id} href={`/videos/view?id=${v.id}`} className="block group">
               <Card className="h-full space-y-2.5 group-hover:border-[var(--c-bd)] transition-all">
                 <div className="flex items-start justify-between gap-2">
                   <span className="text-[14px] font-bold text-[var(--text-primary)] line-clamp-1">

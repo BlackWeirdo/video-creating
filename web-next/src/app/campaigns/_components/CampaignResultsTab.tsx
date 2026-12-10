@@ -262,7 +262,7 @@ export function CampaignResultsTab({
                   <tr key={row.video_id}>
                     <td className="py-2.5 pr-3 max-w-[280px]">
                       <Link
-                        href={`/videos/${row.video_id}`}
+                        href={`/videos/view?id=${row.video_id}`}
                         className="font-semibold text-[var(--text-primary)] hover:text-[var(--c-tx)] inline-flex items-center gap-1 truncate max-w-full"
                       >
                         <span className="truncate">{row.title}</span>

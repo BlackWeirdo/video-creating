@@ -13,9 +13,11 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from videocreator import __version__
 from videocreator.api.mounts import (
+    StaticUIApp,
     freecut_router,
     include_core_mounts_only,
     launch_router,
+    static_ui_router,
     ui_fallback_router,
 )
 from videocreator.api.v1 import v1_router
@@ -221,5 +223,7 @@ def create_app(
     app.include_router(freecut_router)
     app.include_router(ui_fallback_router)
     app.include_router(launch_router)
+    app.include_router(static_ui_router)
+    app.mount("/", StaticUIApp(), name="static_ui")
 
     return app

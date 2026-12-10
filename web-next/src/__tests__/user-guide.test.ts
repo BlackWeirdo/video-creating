@@ -72,9 +72,11 @@ describe("in-app Vietnamese user guide completeness", () => {
   });
 
   it("resolves dynamic video detail URLs and trailing slashes accurately", () => {
-    assert.equal(resolvePageGuide("/videos/42").route, "/videos/[id]");
-    assert.equal(resolvePageGuide("/videos/999?tab=preview").route, "/videos/[id]");
-    assert.equal(resolvePageGuide("/campaigns/12").route, "/campaigns/[id]");
+    assert.equal(resolvePageGuide("/videos/view?id=42").route, "/videos/view");
+    assert.equal(resolvePageGuide("/videos/42").route, "/videos/view");
+    assert.equal(resolvePageGuide("/videos/999?tab=preview").route, "/videos/view");
+    assert.equal(resolvePageGuide("/campaigns/view?id=12").route, "/campaigns/view");
+    assert.equal(resolvePageGuide("/campaigns/12").route, "/campaigns/view");
     assert.equal(resolvePageGuide("/settings?tab=keys").route, "/settings");
     assert.equal(resolvePageGuide("/trends/").route, "/trends");
     assert.equal(resolvePageGuide("/unknown-future-path").route, "/");

@@ -1,22 +1,26 @@
-"""End-to-end tests for Next.js 15 standalone Studio UI, runtime proxy, and dual-process launcher."""
+"""End-to-end tests for exported Next.js 15 static Studio UI served directly by FastAPI (Phase R6)."""
 from __future__ import annotations
 
 import json
 import re
 import socket
 import threading
+import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any
 
 import pytest
 import uvicorn
 
 from videocreator.app import create_app
+from videocreator.auth import (
+     mint_launch_code,
+    register_trusted_ui_origin,
+    unregister_trusted_ui_origin,
+)
 from videocreator.db import query_one
 from videocreator.desktop import wait_for_health
 from videocreator.desktop.cli import parse_args
-from videocreator.desktop.nextjs import start_nextjs_standalone, stop_nextjs_standalone
 from videocreator.paths import (
     APP_NAME,
     REPO_ROOT,
@@ -41,21 +45,35 @@ def _http_request(
     method: str = "GET",
     body: bytes | None = None,
     headers: dict[str, str] | None = None,
-) -> tuple[int, bytes]:
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    follow_redirects: bool = True,
+) -> tuple[int, dict[str, str], bytes]:
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, hdrs, newurl):  # type: ignore[no-untyped-def]
+            return None
+
+    handlers: list[urllib.request.BaseHandler] = [urllib.request.ProxyHandler({})]
+    if not follow_redirects:
+        handlers.append(_NoRedirect())
+    opener = urllib.request.build_opener(*handlers)
     req = urllib.request.Request(url, data=body, headers=headers or {}, method=method)
-    with opener.open(req, timeout=15.0) as resp:
-        return int(resp.status), resp.read()
+    try:
+        with opener.open(req, timeout=15.0) as resp:
+            hdrs = {k.lower(): v for k, v in resp.headers.items()}
+            return int(resp.status), hdrs, resp.read()
+    except urllib.error.HTTPError as exc:
+        hdrs = {k.lower(): v for k, v in exc.headers.items()}
+        return int(exc.code), hdrs, exc.read()
 
 
 def test_cli_flags_and_node_runtime() -> None:
     default_args = parse_args([])
-    assert default_args.ui_port == 3200
+    assert default_args.headless is False
+    assert not hasattr(default_args, "ui_port")
     assert APP_NAME == "VideoCreatorV2"
 
-    args = parse_args(["--ui-port", "3100", "--classic-ui"])
-    assert args.ui_port == 3100
-    assert args.classic_ui is True
+    args = parse_args(["--headless", "--port", "8799"])
+    assert args.headless is True
+    assert args.port == 8799
 
     node_bin = find_node_runtime()
     assert node_bin is not None
@@ -72,37 +90,41 @@ def test_cli_flags_and_node_runtime() -> None:
         assert is_port_available("127.0.0.1", chosen) is True
 
 
-def test_nextjs_standalone_routes_static_and_runtime_proxy_e2e(tmp_path: Path) -> None:
-    standalone_server = REPO_ROOT / "web-next" / ".next" / "standalone" / "server.js"
-    assert standalone_server.is_file(), f"Missing standalone build at {standalone_server}"
+def test_nextjs_static_routes_and_same_origin_api_e2e(tmp_path: Path) -> None:
+    static_index = REPO_ROOT / "web-next" / "out" / "index.html"
+    assert static_index.is_file(), f"Missing exported static UI at {static_index}"
 
     paths = get_paths(tmp_path / "data")
     api_port = _free_port()
-    ui_port = _free_port()
-    while ui_port == api_port:
-        ui_port = _free_port()
     assert api_port != 8765
-    assert ui_port != 3000
+    ui_base = f"http://127.0.0.1:{api_port}"
+    token = "vc-phase05-static-e2e-token"
 
-    api_base = f"http://127.0.0.1:{api_port}"
-    ui_base = f"http://127.0.0.1:{ui_port}"
-
-    app = create_app(paths.data_dir, bind_host="127.0.0.1")
+    app = create_app(paths.data_dir, bind_host="127.0.0.1", api_token=token)
+    registered = register_trusted_ui_origin(ui_base)
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=api_port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True, name="e2e-uvicorn")
     thread.start()
-    ui_proc: Any = None
     try:
-        assert wait_for_health(f"{api_base}/health", timeout_s=20.0, server_thread=thread)
+        assert wait_for_health(f"{ui_base}/health", timeout_s=20.0, server_thread=thread)
 
-        ui_proc = start_nextjs_standalone(
-            ui_port,
-            api_base,
-            boot_log_path=paths.logs_dir / "next_e2e.log",
-            host="127.0.0.1",
-            timeout_s=25.0,
+        code = mint_launch_code(app)
+        st_launch, launch_hdrs, _ = _http_request(
+            f"{ui_base}/__launch?code={code}",
+            follow_redirects=False,
         )
-        assert ui_proc is not None, f"Next.js standalone failed to start; see {paths.logs_dir / 'next_e2e.log'}"
+        assert st_launch == 303
+        cookie_pair = launch_hdrs["set-cookie"].split(";", 1)[0].strip()
+        auth_headers = {"Cookie": cookie_pair}
+
+        # Legacy /videos/1 redirects 303 to /videos/view?id=1
+        st_legacy, legacy_hdrs, _ = _http_request(
+            f"{ui_base}/videos/1",
+            headers=auth_headers,
+            follow_redirects=False,
+        )
+        assert st_legacy == 303
+        assert legacy_hdrs.get("location") == "/videos/view?id=1"
 
         routes = [
             "/",
@@ -110,7 +132,9 @@ def test_nextjs_standalone_routes_static_and_runtime_proxy_e2e(tmp_path: Path) -
             "/products",
             "/footage",
             "/videos",
-            "/videos/1",
+            "/videos/view?id=1",
+            "/campaigns",
+            "/campaigns/view?id=1",
             "/video-style",
             "/approval",
             "/studio",
@@ -118,8 +142,8 @@ def test_nextjs_standalone_routes_static_and_runtime_proxy_e2e(tmp_path: Path) -
         ]
         home_html = ""
         for route in routes:
-            status, raw = _http_request(f"{ui_base}{route}")
-            assert status == 200, f"Unexpected status {status} on Next.js route {route}"
+            status, _, raw = _http_request(f"{ui_base}{route}", headers=auth_headers)
+            assert status == 200, f"Unexpected status {status} on static UI route {route}"
             text = raw.decode("utf-8", errors="replace")
             assert len(text) > 200
             if route == "/":
@@ -127,12 +151,14 @@ def test_nextjs_standalone_routes_static_and_runtime_proxy_e2e(tmp_path: Path) -
 
         static_match = re.search(r'"(/_next/static/[^"]+\.(?:js|css))"', home_html)
         assert static_match is not None, "No /_next/static asset found in rendered HTML"
-        asset_status, asset_bytes = _http_request(f"{ui_base}{static_match.group(1)}")
+        asset_status, _, asset_bytes = _http_request(
+            f"{ui_base}{static_match.group(1)}",
+            headers=auth_headers,
+        )
         assert asset_status == 200
         assert len(asset_bytes) > 50
 
-        # Runtime backend proxy on dynamic port (must NOT hardcode :8765)
-        h_status, h_raw = _http_request(f"{ui_base}/api/v1/health")
+        h_status, _, h_raw = _http_request(f"{ui_base}/api/v1/health")
         assert h_status == 200
         health_payload = json.loads(h_raw.decode("utf-8"))
         assert health_payload["status"] == "ok"
@@ -140,25 +166,32 @@ def test_nextjs_standalone_routes_static_and_runtime_proxy_e2e(tmp_path: Path) -
 
         create_payload = json.dumps(
             {
-                "name": "Studio Next E2E",
+                "name": "Studio Static E2E",
                 "niche": "jewelry",
                 "content_policy": "hybrid_remix",
                 "approval_mode": "bulk",
                 "default_aspect_ratio": "16:9",
             }
         ).encode("utf-8")
-        c_status, c_raw = _http_request(
+        c_status, _, c_raw = _http_request(
             f"{ui_base}/api/v1/workspaces",
             method="POST",
             body=create_payload,
-            headers={"Content-Type": "application/json", "Origin": ui_base},
+            headers={
+                **auth_headers,
+                "Content-Type": "application/json",
+                "Origin": ui_base,
+            },
         )
         assert c_status == 201
         created = json.loads(c_raw.decode("utf-8"))["workspace"]
-        assert created["name"] == "Studio Next E2E"
+        assert created["name"] == "Studio Static E2E"
         assert created["content_policy"] == "hybrid_remix"
 
-        list_status, list_raw = _http_request(f"{ui_base}/api/v1/workspaces")
+        list_status, _, list_raw = _http_request(
+            f"{ui_base}/api/v1/workspaces",
+            headers=auth_headers,
+        )
         assert list_status == 200
         ws_list = json.loads(list_raw.decode("utf-8"))["workspaces"]
         assert any(int(w["id"]) == int(created["id"]) for w in ws_list)
@@ -169,16 +202,18 @@ def test_nextjs_standalone_routes_static_and_runtime_proxy_e2e(tmp_path: Path) -
             (created["id"],),
         )
         assert db_row is not None
-        assert db_row["name"] == "Studio Next E2E"
+        assert db_row["name"] == "Studio Static E2E"
 
-        # /files runtime proxy
         probe_file = paths.media_dir / "probe.txt"
         probe_file.parent.mkdir(parents=True, exist_ok=True)
-        probe_file.write_text("hello-v2-files-proxy", encoding="utf-8")
-        f_status, f_raw = _http_request(f"{ui_base}/files/probe.txt")
+        probe_file.write_text("hello-v2-files-static", encoding="utf-8")
+        f_status, _, f_raw = _http_request(
+            f"{ui_base}/files/probe.txt",
+            headers=auth_headers,
+        )
         assert f_status == 200
-        assert f_raw.decode("utf-8") == "hello-v2-files-proxy"
+        assert f_raw.decode("utf-8") == "hello-v2-files-static"
     finally:
-        stop_nextjs_standalone(ui_proc)
+        unregister_trusted_ui_origin(registered)
         server.should_exit = True
         thread.join(timeout=5.0)

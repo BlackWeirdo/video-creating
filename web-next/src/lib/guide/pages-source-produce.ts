@@ -314,7 +314,7 @@ export const SOURCE_AND_PRODUCE_GUIDES: PageGuide[] = [
     keywords: "chien dich campaign dieu phoi conductor traffic offer kanban",
   },
   {
-    route: "/campaigns/[id]",
+    route: "/campaigns/view",
     title: "Bảng Kanban Tiến trình Chiến dịch",
     clusterId: "produce",
     clusterLabel: "Chiến dịch",
@@ -341,7 +341,7 @@ export const SOURCE_AND_PRODUCE_GUIDES: PageGuide[] = [
       {
         title: "Bấm vào tiêu đề thẻ hoặc mã 'Video #' để mở chi tiết video",
         detail:
-          "Khi mục nội dung đã sinh kịch bản và video, bấm trực tiếp vào thẻ để sang trang /videos/[id] xem trước MP4, phụ đề và điểm kiểm định.",
+          "Khi mục nội dung đã sinh kịch bản và video, bấm trực tiếp vào thẻ để sang trang /videos/view?id=... xem trước MP4, phụ đề và điểm kiểm định.",
       },
       {
         title: "Mở mục 'Lỗi / Bỏ' ở cuối bảng nếu cần kiểm tra sự cố",
@@ -662,7 +662,7 @@ export const SOURCE_AND_PRODUCE_GUIDES: PageGuide[] = [
     keywords: "kich ban san xuat video tao moi render danh sach video",
   },
   {
-    route: "/videos/[id]",
+    route: "/videos/view",
     title: "Chi tiết Kịch bản & Dựng Video",
     clusterId: "produce",
     clusterLabel: "Sản xuất video",

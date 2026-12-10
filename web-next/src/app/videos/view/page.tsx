@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
-import { useParams } from "next/navigation";
+import React, { Suspense, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -20,7 +20,7 @@ import { useApiQuery } from "@/hooks/useApiQuery";
 import {
   VideoPreviewAndQcCard,
   type VideoQcInfo,
-} from "@/app/videos/[id]/_components/VideoPreviewAndQcCard";
+} from "@/app/videos/view/_components/VideoPreviewAndQcCard";
 import { JobProgressBanner, useJobProgress } from "@/components/JobProgressBanner";
 import { PageHeader } from "@/components/vc/PageHeader";
 import { Card, SectionHeading } from "@/components/ui/card";
@@ -102,9 +102,9 @@ const VIDEO_STATUS_LABELS: Record<string, string> = {
   failed: "Lỗi xuất video",
 };
 
-export default function VideoDetailPage() {
-  const params = useParams<{ id: string }>();
-  const videoId = Number(params.id);
+function VideoDetailPageContent() {
+  const searchParams = useSearchParams();
+  const videoId = Number(searchParams.get("id") || 0);
 
   const [video, setVideo] = useState<VideoDetail | null>(null);
   const [styles, setStyles] = useState<StylePreset[]>([]);
@@ -147,6 +147,7 @@ export default function VideoDetailPage() {
     },
     [videoId],
     {
+      enabled: videoId > 0,
       fallbackError: "Không tải được chi tiết video",
       onSuccess: ({ video: v, styles: stList, shotList }) => {
         setVideo(v);
@@ -283,6 +284,14 @@ export default function VideoDetailPage() {
       setRevoicing(false);
     }
   };
+
+  if (!videoId) {
+    return (
+      <div className="max-w-5xl mx-auto py-8 text-[14px] text-[var(--text-muted)]">
+        Thiếu tham số id video trên đường dẫn.
+      </div>
+    );
+  }
 
   if (!video) {
     return (
@@ -555,5 +564,19 @@ export default function VideoDetailPage() {
         <VideoPreviewAndQcCard outputUrl={video.output_url} qc={video.qc} />
       </div>
     </div>
+  );
+}
+
+export default function VideoDetailPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="max-w-5xl mx-auto py-8 text-[14px] text-[var(--text-muted)]">
+          Đang tải chi tiết video...
+        </div>
+      }
+    >
+      <VideoDetailPageContent />
+    </Suspense>
   );
 }

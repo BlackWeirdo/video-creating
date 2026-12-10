@@ -1,4 +1,4 @@
-"""Diagnostic HTML fallback page when Next.js Studio UI fails to start."""
+"""Diagnostic HTML fallback page when the static Studio UI bundle (`web-next/out`) is missing."""
 from __future__ import annotations
 
 import html
@@ -6,22 +6,23 @@ import html
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 
-from videocreator.paths import AppPaths
+from videocreator.paths import AppPaths, REPO_ROOT
 
 router = APIRouter()
 
 
 @router.get("/ui-unavailable", response_class=HTMLResponse)
 def serve_ui_unavailable_diagnostic(request: Request) -> HTMLResponse:
-    """Renders a self-contained Vietnamese diagnostic screen instead of silently dropping users into V1."""
+    """Renders a self-contained Vietnamese diagnostic screen when `web-next/out` is unavailable."""
     paths: AppPaths = request.app.state.paths
     boot_log = html.escape(str(paths.logs_dir / "desktop_boot.log"))
+    expected_ui_dir = html.escape(str(REPO_ROOT / "web-next" / "out"))
     body = f"""<!doctype html>
 <html lang="vi">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Video Creator V2 — Giao diện Studio chưa sẵn sàng</title>
+  <title>Video Creator V2 — Thiếu thư mục giao diện tĩnh</title>
   <style>
     body {{
       margin: 0;
@@ -75,21 +76,20 @@ def serve_ui_unavailable_diagnostic(request: Request) -> HTMLResponse:
 </head>
 <body>
   <main class="panel" role="alert">
-    <h1>Giao diện Video Creator V2 Studio chưa khởi động được</h1>
+    <h1>Chưa tìm thấy thư mục giao diện tĩnh Video Creator V2</h1>
     <p>
-      Máy chủ API nội bộ đã sẵn sàng, nhưng tiến trình giao diện Next.js Standalone chưa phản hồi.
-      Ứng dụng không tự động chuyển ngầm về giao diện V1 cũ để tránh hiển thị thiếu các Studio mới.
+      Máy chủ API nội bộ đã sẵn sàng, nhưng chưa có gói giao diện tĩnh đã xuất tại
+      <code>{expected_ui_dir}</code>.
     </p>
     <div class="box">Nhật ký khởi động: {boot_log}</div>
     <ul>
-      <li>Kiểm tra tệp <code>runtime/node/node.exe</code> và <code>web-next/.next/standalone/server.js</code> trong thư mục cài đặt.</li>
-      <li>Nếu đang chạy môi trường phát triển, hãy chạy <code>npm run build</code> trong thư mục <code>web-next</code>.</li>
-      <li>Xem chi tiết lỗi cổng mạng hoặc tiến trình tại tệp nhật ký ở trên rồi bấm thử lại.</li>
+      <li>Kiểm tra thư mục <code>web-next/out</code> (có tệp <code>index.html</code>) trong thư mục cài đặt.</li>
+      <li>Nếu đang chạy môi trường phát triển, hãy chạy <code>npm run build</code> trong thư mục <code>web-next</code> để xuất UI tĩnh.</li>
+      <li>Sau khi xuất xong, bấm tải lại trang để mở giao diện Studio.</li>
     </ul>
     <div class="actions">
-      <button type="button" class="btn btn-primary" onclick="window.location.reload()">Thử kết nối lại</button>
+      <button type="button" class="btn btn-primary" onclick="window.location.reload()">Tải lại giao diện</button>
       <a class="btn btn-secondary" href="/api/v1/health">Kiểm tra API (/api/v1/health)</a>
-      <a class="btn btn-secondary" href="/">Mở giao diện dự phòng V1 (đã ngừng phát triển)</a>
     </div>
   </main>
 </body>

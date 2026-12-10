@@ -184,7 +184,7 @@ export default function CampaignsPage() {
                   <div className="flex items-start justify-between gap-2.5">
                     <div className="min-w-0">
                       <Link
-                        href={`/campaigns/${camp.id}`}
+                        href={`/campaigns/view?id=${camp.id}`}
                         className="text-[15.5px] font-bold text-[var(--text-primary)] hover:text-[var(--c-tx)] transition-colors block truncate"
                       >
                         {camp.name}
@@ -268,7 +268,7 @@ export default function CampaignsPage() {
                   </div>
 
                   <Button asChild size="sm">
-                    <Link href={`/campaigns/${camp.id}`}>
+                    <Link href={`/campaigns/view?id=${camp.id}`}>
                       Mở Bảng Kanban <ArrowRight className="w-3.5 h-3.5" />
                     </Link>
                   </Button>
@@ -284,7 +284,7 @@ export default function CampaignsPage() {
         onOpenChange={setWizardOpen}
         onCreated={(created) => {
           void reload();
-          router.push(`/campaigns/${created.id}`);
+          router.push(`/campaigns/view?id=${created.id}`);
         }}
       />
 

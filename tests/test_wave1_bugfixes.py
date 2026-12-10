@@ -16,11 +16,11 @@ import pytest
 import uvicorn
 
 from support.db import make_client, make_paths
-from videocreator.desktop import wait_for_health
-from videocreator.desktop.nextjs import start_nextjs_standalone, stop_nextjs_standalone
 from videocreator.app import create_app
+from videocreator.auth import register_trusted_ui_origin, unregister_trusted_ui_origin
 from videocreator.config import load_settings, save_settings
 from videocreator.db import query_one
+from videocreator.desktop import wait_for_health
 from videocreator.job_store import (
     claim_next_queued_job,
     recover_interrupted_jobs,
@@ -58,17 +58,12 @@ def _raw_http(
 
 
 def test_bug_1_1_and_1_2_nextjs_proxy_csrf_and_lan_basic_auth_headers(tmp_path: Path) -> None:
-    """1.1: Cross-origin mutations through Next.js proxy must return 403 (not strip Origin/Sec-Fetch-Site).
-    1.2: Non-localhost Basic Auth `WWW-Authenticate` header must pass through Next.js proxy on 401.
+    """1.1: Cross-origin mutations on FastAPI UI/API origin must return 403.
+    1.2: Non-localhost Basic Auth `WWW-Authenticate` header must be returned on 401.
     """
     paths = make_paths(tmp_path / "data")
     api_port = _free_port()
-    ui_port = _free_port()
-    while ui_port == api_port:
-        ui_port = _free_port()
-
-    api_base = f"http://127.0.0.1:{api_port}"
-    ui_base = f"http://127.0.0.1:{ui_port}"
+    ui_base = f"http://127.0.0.1:{api_port}"
 
     # Configure non-localhost bind_host="0.0.0.0" + UI_PASSWORD so we test BOTH CSRF and Basic Auth headers!
     app = create_app(paths.data_dir, start_worker=False, bind_host="0.0.0.0")
@@ -76,22 +71,14 @@ def test_bug_1_1_and_1_2_nextjs_proxy_csrf_and_lan_basic_auth_headers(tmp_path: 
     secrets.set("UI_PASSWORD", "LanSecret2026")
     auth_hdr = "Basic " + base64.b64encode(b"admin:LanSecret2026").decode("ascii")
 
+    registered = register_trusted_ui_origin(ui_base)
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=api_port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
-    ui_proc: Any = None
     try:
-        assert wait_for_health(f"{api_base}/health", timeout_s=20.0, server_thread=thread)
-        ui_proc = start_nextjs_standalone(
-            ui_port,
-            api_base,
-            boot_log_path=paths.logs_dir / "next_csrf_e2e.log",
-            host="127.0.0.1",
-            timeout_s=25.0,
-        )
-        assert ui_proc is not None
+        assert wait_for_health(f"{ui_base}/health", timeout_s=20.0, server_thread=thread)
 
-        # 1.2: Unauthenticated request to `/api/v1/workspaces` through Next.js proxy returns 401 WITH www-authenticate
+        # 1.2: Unauthenticated request to `/api/v1/workspaces` returns 401 WITH www-authenticate
         st_401, hdrs_401, _ = _raw_http(f"{ui_base}/api/v1/workspaces")
         assert st_401 == 401
         assert "basic" in hdrs_401.get("www-authenticate", "").lower(), hdrs_401
@@ -103,7 +90,7 @@ def test_bug_1_1_and_1_2_nextjs_proxy_csrf_and_lan_basic_auth_headers(tmp_path: 
         )
         assert st_200 == 200
 
-        # 1.1a: Cross-origin POST (`Origin: https://evil.example`) through Next.js proxy MUST be blocked (403)
+        # 1.1a: Cross-origin POST (`Origin: https://evil.example`) MUST be blocked (403)
         st_evil_origin, _, _ = _raw_http(
             f"{ui_base}/api/v1/queue/pause",
             method="POST",
@@ -125,7 +112,7 @@ def test_bug_1_1_and_1_2_nextjs_proxy_csrf_and_lan_basic_auth_headers(tmp_path: 
         )
         assert st_cross_site == 403
 
-        # 1.1c: Same-origin POST from the Next.js UI origin (`Origin: ui_base`) MUST succeed (200)
+        # 1.1c: Same-origin POST from the FastAPI UI origin (`Origin: ui_base`) MUST succeed (200)
         st_legit, _, _ = _raw_http(
             f"{ui_base}/api/v1/queue/pause",
             method="POST",
@@ -137,7 +124,7 @@ def test_bug_1_1_and_1_2_nextjs_proxy_csrf_and_lan_basic_auth_headers(tmp_path: 
         )
         assert st_legit == 200
 
-        # 1.1d: Proxied `/api/editor/heartbeat` mutation from `ui_base` also succeeds while evil origin fails
+        # 1.1d: `/api/editor/heartbeat` mutation from `ui_base` also succeeds while evil origin fails
         st_ed_evil, _, _ = _raw_http(
             f"{ui_base}/api/editor/heartbeat",
             method="POST",
@@ -163,7 +150,7 @@ def test_bug_1_1_and_1_2_nextjs_proxy_csrf_and_lan_basic_auth_headers(tmp_path: 
         )
         assert st_ed_ok == 200
     finally:
-        stop_nextjs_standalone(ui_proc)
+        unregister_trusted_ui_origin(registered)
         server.should_exit = True
         thread.join(timeout=5.0)
 

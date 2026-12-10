@@ -24,6 +24,7 @@ Name: "startupicon"; Description: "Tự động chạy cùng Windows"; GroupDesc
 [InstallDelete]
 ; Purge previous Next.js standalone route-cache & stale hashed chunks on in-place upgrades
 Type: filesandordirs; Name: "{app}\web-next\.next"
+Type: filesandordirs; Name: "{app}\web-next\out"
 Type: filesandordirs; Name: "{app}\src\videocreator"
 
 [Files]
@@ -32,7 +33,7 @@ Source: "..\uv.lock"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\src\*"; DestDir: "{app}\src"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\web-next\.next\standalone\*"; DestDir: "{app}\web-next\.next\standalone"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\web-next\out\*"; DestDir: "{app}\web-next\out"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "post_install.cmd"; DestDir: "{app}\installer"; Flags: ignoreversion
 Source: "post_install.ps1"; DestDir: "{app}\installer"; Flags: ignoreversion
 Source: "launch.vbs"; DestDir: "{app}\installer"; Flags: ignoreversion

@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   BarChart3,
@@ -49,9 +49,9 @@ interface CampaignKanbanBundle {
   items: ContentItemRecord[];
 }
 
-export default function CampaignDetailKanbanPage() {
-  const params = useParams<{ id: string }>();
-  const campaignId = Number(params?.id || 0);
+function CampaignDetailKanbanPageContent() {
+  const searchParams = useSearchParams();
+  const campaignId = Number(searchParams.get("id") || 0);
   const [activeTab, setActiveTab] = useState<string>("kanban");
   const [busyAction, setBusyAction] = useState(false);
   const [endTarget, setEndTarget] = useState<CampaignRecord | null>(null);
@@ -540,5 +540,19 @@ export default function CampaignDetailKanbanPage() {
         onConfirm={() => void confirmEnd()}
       />
     </div>
+  );
+}
+
+export default function CampaignDetailKanbanPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="max-w-[1440px] mx-auto py-14 text-center text-[13.5px] text-[var(--text-muted)]">
+          Đang tải bảng Kanban...
+        </div>
+      }
+    >
+      <CampaignDetailKanbanPageContent />
+    </Suspense>
   );
 }

@@ -413,7 +413,7 @@ export default function EditorPage() {
                     </span>
                     {p.output_video_id && (
                       <Link
-                        href={`/videos/${p.output_video_id}`}
+                        href={`/videos/view?id=${p.output_video_id}`}
                         className="font-semibold text-[var(--c-tx)] hover:underline"
                       >
                         Video #{p.output_video_id} →

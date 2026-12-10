@@ -11,6 +11,7 @@ from pathlib import Path
 
 import uvicorn
 
+from videocreator.api.mounts import find_static_ui_dir
 from videocreator.app import create_app
 from videocreator.config import load_settings
 from videocreator.desktop import wait_for_health
@@ -18,7 +19,6 @@ from videocreator.desktop.children import (
     kill_children_with_this_process,
     reclaim_zombie_desktop_instance,
 )
-from videocreator.desktop.nextjs import verify_videocreator_ui
 from videocreator.desktop.single_instance import SingleInstanceLock
 from videocreator.desktop.window import (
     focus_existing_desktop_window,
@@ -54,17 +54,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help="Override data directory (or set VIDEOCREATOR_DATA)",
     )
-    parser.add_argument(
-        "--ui-port",
-        type=int,
-        default=3200,
-        help="Port for the Next.js standalone Studio UI (default: 3200)",
-    )
-    parser.add_argument(
-        "--classic-ui",
-        action="store_true",
-        help="Open the classic Jinja2/HTMX UI instead of Next.js Studio UI",
-    )
     return parser.parse_args(argv)
 
 
@@ -95,13 +84,8 @@ def _handle_existing_instance(
         except (OSError, ValueError, TypeError):
             open_url = ""
     if not open_url:
-        cand_ui = f"http://{url_host}:{args.ui_port}"
-        fallback_url = (
-            f"http://{url_host}:{port}"
-            if args.classic_ui
-            else f"http://{url_host}:{port}/ui-unavailable"
-        )
-        open_url = cand_ui if verify_videocreator_ui(cand_ui, timeout_s=1.5) else fallback_url
+        base_cand = f"http://{url_host}:{port}"
+        open_url = base_cand if find_static_ui_dir() is not None else f"{base_cand}/ui-unavailable"
     print(f"Video Creator V2 is already running. Opening {open_url} ...")
     if not args.headless:
         webbrowser.open(open_url)
@@ -156,11 +140,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         per_launch_token: str | None = None
-        if (
-            not args.headless
-            and not args.classic_ui
-            and host.lower() in ("127.0.0.1", "localhost", "::1")
-        ):
+        if not args.headless and host.lower() in ("127.0.0.1", "localhost", "::1"):
             per_launch_token = _secrets.token_urlsafe(32)
         kill_children_with_this_process()
         app = create_app(paths.data_dir, bind_host=host, api_token=per_launch_token)
@@ -174,12 +154,7 @@ def main(argv: list[str] | None = None) -> int:
             port,
             base_url,
             boot_log_path,
-            ui_port=args.ui_port,
-            classic_ui=args.classic_ui,
-            local_host=local_host,
-            url_host=url_host,
             instance_info_path=instance_info_path,
-            api_token=per_launch_token,
         )
     except Exception as exc:
         import traceback

@@ -17,9 +17,8 @@ import pytest
 import uvicorn
 
 from videocreator import __version__
-from videocreator.desktop import wait_for_health
-from videocreator.desktop.nextjs import start_nextjs_standalone, stop_nextjs_standalone
 from videocreator.app import create_app
+from videocreator.desktop import wait_for_health
 from videocreator.paths import REPO_ROOT, find_ffmpeg_binary, find_node_runtime, get_paths
 
 pytestmark = [pytest.mark.slow]
@@ -107,7 +106,7 @@ def test_windows_v2_packaging_artifacts_and_exe_installer() -> None:
     assert f'#define MyAppVersion "{__version__}"' in iss_text
     assert "AppVersion={#MyAppVersion}" in iss_text
     assert "OutputBaseFilename=VideoCreatorV2Setup" in iss_text
-    assert r"web-next\.next\standalone\*" in iss_text
+    assert r"web-next\out\*" in iss_text
     assert "THIRD_PARTY_NOTICES.md" in iss_text
 
     # Verify all required `[Files]` Source entries exist on disk for offline installation
@@ -182,10 +181,10 @@ def test_offline_relocated_bundle_boots_with_empty_path(tmp_path: Path) -> None:
     _link_or_copy_dir(REPO_ROOT / "runtime", app_dir / "runtime")
     _link_or_copy_dir(REPO_ROOT / "tools", app_dir / "tools")
     _link_or_copy_dir(REPO_ROOT / "src", app_dir / "src")
-    (app_dir / "web-next" / ".next").mkdir(parents=True, exist_ok=True)
+    (app_dir / "web-next").mkdir(parents=True, exist_ok=True)
     _link_or_copy_dir(
-        REPO_ROOT / "web-next" / ".next" / "standalone",
-        app_dir / "web-next" / ".next" / "standalone",
+        REPO_ROOT / "web-next" / "out",
+        app_dir / "web-next" / "out",
     )
 
     # Create relocated `.venv` with its own `pyvenv.cfg` + `Scripts/`, linking `Lib/`
@@ -212,9 +211,6 @@ def test_offline_relocated_bundle_boots_with_empty_path(tmp_path: Path) -> None:
 
         # 2. Launch relocated `.venv\Scripts\python.exe` with completely EMPTY `PATH=""`!
         api_port = _free_port()
-        ui_port = _free_port()
-        while ui_port == api_port:
-            ui_port = _free_port()
 
         probe_script = f"""
 import json, os, threading, urllib.request, uvicorn
@@ -231,7 +227,6 @@ from videocreator.paths import (
 )
 from videocreator.app import create_app
 from videocreator.desktop import wait_for_health
-from videocreator.desktop.nextjs import start_nextjs_standalone, stop_nextjs_standalone
 
 app_root = Path(os.path.abspath(r"{app_dir}"))
 node_bin = Path(os.path.abspath(find_node_runtime()))
@@ -249,24 +244,16 @@ app = create_app(paths.data_dir, start_worker=False, bind_host="127.0.0.1")
 srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port={api_port}, log_level="warning"))
 th = threading.Thread(target=srv.run, daemon=True)
 th.start()
-ui_proc = None
 try:
     assert wait_for_health("http://127.0.0.1:{api_port}/health", timeout_s=20.0, server_thread=th)
-    ui_proc = start_nextjs_standalone(
-        {ui_port},
-        "http://127.0.0.1:{api_port}",
-        host="127.0.0.1",
-        server_path=app_root / "web-next" / ".next" / "standalone" / "server.js",
-        timeout_s=25.0,
-    )
-    assert ui_proc is not None
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({{}}))
-    with opener.open("http://127.0.0.1:{ui_port}/api/v1/health", timeout=10.0) as resp:
+    with opener.open("http://127.0.0.1:{api_port}/", timeout=10.0) as ui_resp:
+        assert ui_resp.status == 200 and len(ui_resp.read()) > 200
+    with opener.open("http://127.0.0.1:{api_port}/api/v1/health", timeout=10.0) as resp:
         body = json.loads(resp.read().decode("utf-8"))
         assert body["status"] == "ok" and body["version"] == "{__version__}"
     print("EMPTY_PATH_OFFLINE_BOOT_OK")
 finally:
-    stop_nextjs_standalone(ui_proc)
     srv.should_exit = True
     th.join(timeout=5.0)
 """
@@ -301,7 +288,7 @@ finally:
     finally:
         for junc in (
             reloc_venv / "Lib",
-            app_dir / "web-next" / ".next" / "standalone",
+            app_dir / "web-next" / "out",
             app_dir / "src",
             app_dir / "tools",
             app_dir / "runtime",
@@ -313,29 +300,15 @@ finally:
 def test_wave4_nextjs_standalone_views_and_proxy(tmp_path: Path) -> None:
     paths = get_paths(tmp_path / "data")
     api_port = _free_port()
-    ui_port = _free_port()
-    while ui_port == api_port:
-        ui_port = _free_port()
-
-    api_base = f"http://127.0.0.1:{api_port}"
-    ui_base = f"http://127.0.0.1:{ui_port}"
-    app = create_app(paths.data_dir, bind_host="127.0.0.1")
+    ui_base = f"http://127.0.0.1:{api_port}"
+    app = create_app(paths.data_dir, start_worker=False, bind_host="127.0.0.1")
     server = uvicorn.Server(
         uvicorn.Config(app, host="127.0.0.1", port=api_port, log_level="warning")
     )
     thread = threading.Thread(target=server.run, daemon=True, name="e2e-w4-uvicorn")
     thread.start()
-    ui_proc: Any = None
     try:
-        assert wait_for_health(f"{api_base}/health", timeout_s=20.0, server_thread=thread)
-        ui_proc = start_nextjs_standalone(
-            ui_port,
-            api_base,
-            boot_log_path=paths.logs_dir / "next_w4_e2e.log",
-            host="127.0.0.1",
-            timeout_s=25.0,
-        )
-        assert ui_proc is not None
+        assert wait_for_health(f"{ui_base}/health", timeout_s=20.0, server_thread=thread)
 
         for route in ("/welcome", "/guide", "/characters", "/editor", "/settings"):
             st, raw = _get(f"{ui_base}{route}")
@@ -351,6 +324,5 @@ def test_wave4_nextjs_standalone_views_and_proxy(tmp_path: Path) -> None:
             parsed = json.loads(raw.decode("utf-8"))
             assert isinstance(parsed, dict)
     finally:
-        stop_nextjs_standalone(ui_proc)
         server.should_exit = True
         thread.join(timeout=5.0)

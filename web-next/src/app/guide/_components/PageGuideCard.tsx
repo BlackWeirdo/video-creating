@@ -27,7 +27,12 @@ export function PageGuideCard({
   activePolicy: ContentPolicy;
 }) {
   const allowed = isPageAllowedForPolicy(guide, activePolicy);
-  const openHref = guide.route === "/videos/[id]" ? "/videos" : guide.route;
+  const openHref =
+    guide.route === "/videos/view"
+      ? "/videos"
+      : guide.route === "/campaigns/view"
+        ? "/campaigns"
+        : guide.route;
 
   return (
     <Card className="space-y-4">

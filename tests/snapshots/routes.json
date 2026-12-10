@@ -2062,5 +2062,29 @@
     ],
     "path": "/ui-unavailable",
     "module": "videocreator.api.mounts.ui_fallback"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "GET"
+    ],
+    "path": "/__launch",
+    "module": "videocreator.api.mounts.launch"
+  },
+  {
+    "kind": "http",
+    "methods": [
+      "GET"
+    ],
+    "path": "/videos/{video_id:int}",
+    "module": "videocreator.api.mounts.static_ui"
+  },
+  {
+    "kind": "mount",
+    "methods": [
+      "MOUNT"
+    ],
+    "path": "",
+    "module": "videocreator.api.mounts.static_ui"
   }
 ]

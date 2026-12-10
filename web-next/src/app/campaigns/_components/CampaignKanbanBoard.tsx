@@ -99,7 +99,7 @@ function KanbanItemCard({ item }: { item: ContentItemRecord }) {
 
       {item.video_id !== null ? (
         <Link
-          href={`/videos/${item.video_id}`}
+          href={`/videos/view?id=${item.video_id}`}
           className="block font-medium text-[var(--text-primary)] hover:text-[var(--c-tx)] leading-snug line-clamp-3 transition-colors"
         >
           {displayTitle}
@@ -190,7 +190,7 @@ function KanbanItemCard({ item }: { item: ContentItemRecord }) {
         <span className="tabular-nums">#{item.id}</span>
         {item.video_id !== null ? (
           <Link
-            href={`/videos/${item.video_id}`}
+            href={`/videos/view?id=${item.video_id}`}
             className="inline-flex items-center gap-1 font-semibold text-[var(--c-tx)] hover:underline"
           >
             Video #{item.video_id} <ExternalLink className="w-3 h-3" />
@@ -321,7 +321,7 @@ export function CampaignKanbanBoard({ items }: CampaignKanbanBoardProps) {
 
                   {it.video_id !== null && (
                     <Link
-                      href={`/videos/${it.video_id}`}
+                      href={`/videos/view?id=${it.video_id}`}
                       className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--c-tx)] hover:underline shrink-0"
                     >
                       Mở Video #{it.video_id}{" "}
