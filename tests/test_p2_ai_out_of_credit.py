@@ -2,91 +2,65 @@
 from __future__ import annotations
 
 import asyncio
-import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 import shutil
-import threading
 import time
 from datetime import datetime, timezone
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
 import pytest
 from pydantic import BaseModel
 
+from support.db import make_paths
+from support.http import LoopbackRequest, loopback_server
+from support.media import copy_rea_clip1, sample_clip
 from videocreator.ai.base import AIError, ProviderQuotaExhausted
 from videocreator.ai.claude import CLAUDE_THIRD_PARTY_KEY_NAME, ClaudeAPIProvider
 from videocreator.ai.quota import clear_provider_rest, is_provider_resting, mark_provider_resting
 from videocreator.ai.retry import PAYMENT_REST_S
 from videocreator.ai.router import RoutedProvider
 from videocreator.config import load_settings, save_settings
-from videocreator.db import migrate, query_one
+from videocreator.db import query_one
 from videocreator.jobs import JobRegistry, QuotaWaitRequested, enqueue_job, run_one_job
-from videocreator.paths import AppPaths, get_paths
+from videocreator.paths import AppPaths
 from videocreator.secrets_store import SecretsStore
 from videocreator.trends.analyse import analyse_trend_item
 from videocreator.trends.base import TrendItem
 from videocreator.trends.links import run_analyse_trend_job
-from videocreator.trends.rea_reference import _read_rea_outputs
 from videocreator.trends.scan import upsert_trend_item
 
 pytestmark = pytest.mark.local
 
-SAMPLES_DIR = Path(__file__).resolve().parent / "samples"
-CLIP_SHORT_6S = SAMPLES_DIR / "clip1_6s.mp4"
-REA_CLIP1_DIR = SAMPLES_DIR / "rea_clip1"
+CLIP_SHORT_6S = sample_clip("clip1")
 
 
 class _SampleSchema(BaseModel):
     status: str
 
 
-class _LocalAnthropicStatusServer:
-    """Real loopback HTTP server returning a configured HTTP status and JSON payload on POST /v1/messages."""
+@contextmanager
+def _anthropic_status_server(
+    *, status_code: int, payload: dict[str, Any]
+) -> Iterator[tuple[str, list[tuple[str, str]]]]:
+    seen_posts: list[tuple[str, str]] = []
 
-    def __init__(self, *, status_code: int, payload: dict[str, Any]) -> None:
-        self.status_code = status_code
-        self.payload = payload
-        self.seen_posts: list[tuple[str, str]] = []
-        parent = self
+    def _handle_messages(req: LoopbackRequest) -> tuple[int, dict[str, Any]]:
+        hdrs = {k.lower(): v for k, v in req.headers.items()}
+        key = str(
+            hdrs.get("x-api-key")
+            or str(hdrs.get("authorization") or "").removeprefix("Bearer ").strip()
+        )
+        seen_posts.append((req.raw_path, key))
+        return status_code, payload
 
-        class _Handler(BaseHTTPRequestHandler):
-            def do_POST(self) -> None:
-                length = int(self.headers.get("Content-Length") or 0)
-                if length > 0:
-                    self.rfile.read(length)
-                key = str(
-                    self.headers.get("x-api-key")
-                    or str(self.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
-                )
-                parent.seen_posts.append((self.path, key))
-                body = json.dumps(parent.payload).encode("utf-8")
-                self.send_response(parent.status_code)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-
-            def log_message(self, _fmt: str, *_args: Any) -> None:
-                return
-
-        self._httpd = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-        self.base_url = f"http://127.0.0.1:{self._httpd.server_port}/v1"
-        self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
-
-    def __enter__(self) -> _LocalAnthropicStatusServer:
-        self._thread.start()
-        return self
-
-    def __exit__(self, *_exc: Any) -> None:
-        self._httpd.shutdown()
-        self._httpd.server_close()
-        self._thread.join(timeout=2.0)
+    with loopback_server({("POST", "/v1/messages"): _handle_messages}) as (base_url, _counts):
+        yield f"{base_url}/v1", seen_posts
 
 
 def _configure_third_party_claude(tmp_path: Path, base_url: str) -> tuple[AppPaths, SecretsStore]:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
     secrets = SecretsStore(paths.secrets_file)
     secrets.set(CLAUDE_THIRD_PARTY_KEY_NAME, "sk-3p-out-of-credit-test")
 
@@ -106,8 +80,8 @@ def test_claude_api_402_raises_quota_exhausted_without_retry(tmp_path: Path) -> 
             "message": "insufficient balance",
         },
     }
-    with _LocalAnthropicStatusServer(status_code=402, payload=payload_402) as srv:
-        paths, secrets = _configure_third_party_claude(tmp_path, srv.base_url)
+    with _anthropic_status_server(status_code=402, payload=payload_402) as (base_url, seen_posts):
+        paths, secrets = _configure_third_party_claude(tmp_path, base_url)
         prov = ClaudeAPIProvider(
             paths.db_file,
             paths.config_file,
@@ -120,7 +94,7 @@ def test_claude_api_402_raises_quota_exhausted_without_retry(tmp_path: Path) -> 
 
         assert exc_info.value.provider == "claude_api"
         assert exc_info.value.retry_after_s == PAYMENT_REST_S
-        assert srv.seen_posts == [("/v1/messages", "sk-3p-out-of-credit-test")]
+        assert seen_posts == [("/v1/messages", "sk-3p-out-of-credit-test")]
 
 
 def test_routed_vision_provider_marks_claude_api_resting_two_hours_on_402(tmp_path: Path) -> None:
@@ -131,8 +105,8 @@ def test_routed_vision_provider_marks_claude_api_resting_two_hours_on_402(tmp_pa
             "message": "insufficient balance",
         },
     }
-    with _LocalAnthropicStatusServer(status_code=402, payload=payload_402) as srv:
-        paths, _secrets = _configure_third_party_claude(tmp_path, srv.base_url)
+    with _anthropic_status_server(status_code=402, payload=payload_402) as (base_url, seen_posts):
+        paths, _secrets = _configure_third_party_claude(tmp_path, base_url)
         router = RoutedProvider(paths, "vision")
 
         now_before = int(time.time())
@@ -153,7 +127,7 @@ def test_routed_vision_provider_marks_claude_api_resting_two_hours_on_402(tmp_pa
         assert state_row is not None
         assert int(state_row["resting_until"]) == until_ts
         assert "insufficient balance" in str(state_row["last_error"]).lower()
-        assert len(srv.seen_posts) == 1
+        assert len(seen_posts) == 1
 
 
 def test_http_413_with_402_inside_request_id_does_not_rest_provider(tmp_path: Path) -> None:
@@ -164,8 +138,8 @@ def test_http_413_with_402_inside_request_id_does_not_rest_provider(tmp_path: Pa
             "message": "Payload exceeds maximum size (request_id=ab402cd)",
         },
     }
-    with _LocalAnthropicStatusServer(status_code=413, payload=payload_413) as srv:
-        paths, _secrets = _configure_third_party_claude(tmp_path, srv.base_url)
+    with _anthropic_status_server(status_code=413, payload=payload_413) as (base_url, seen_posts):
+        paths, _secrets = _configure_third_party_claude(tmp_path, base_url)
         router = RoutedProvider(paths, "vision")
 
         with pytest.raises(AIError) as exc_info:
@@ -175,18 +149,7 @@ def test_http_413_with_402_inside_request_id_does_not_rest_provider(tmp_path: Pa
         resting, until_ts = is_provider_resting(paths.db_file, "claude_api")
         assert resting is False
         assert until_ts is None
-        assert len(srv.seen_posts) == 1
-
-
-def _copy_rea_clip1(_mp4_path: Path, out_dir: Path) -> dict[str, Any]:
-    out_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(REA_CLIP1_DIR / "VIDEO.md", out_dir / "VIDEO.md")
-    shutil.copy2(REA_CLIP1_DIR / "breakdown.json", out_dir / "breakdown.json")
-    shutil.copy2(REA_CLIP1_DIR / "storyboard.jpg", out_dir / "storyboard.jpg")
-    (out_dir / "video").mkdir(parents=True, exist_ok=True)
-    for md_file in (REA_CLIP1_DIR / "video").glob("*.md"):
-        shutil.copy2(md_file, out_dir / "video" / md_file.name)
-    return _read_rea_outputs(out_dir)
+        assert len(seen_posts) == 1
 
 
 def _seed_trend_item(db_file: Path, *, ext_id: str) -> int:
@@ -205,8 +168,7 @@ def _seed_trend_item(db_file: Path, *, ext_id: str) -> int:
 
 
 def test_routed_provider_rest_seconds_only_when_every_provider_is_resting(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
 
     cfg = load_settings(paths.config_file)
     cfg.ai.routes.vision = ["claude_api"]
@@ -258,7 +220,7 @@ def test_analyse_trend_item_waits_for_vision_provider_before_downloading(tmp_pat
             paths,
             tid,
             downloader_fn=_recording_downloader,
-            decompose_fn=_copy_rea_clip1,
+            decompose_fn=lambda _mp4, out_dir: copy_rea_clip1(out_dir),
             transcribe_fn=lambda _p: [],
         )
 

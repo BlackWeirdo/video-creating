@@ -8,16 +8,18 @@ from typing import Any, TypeVar
 import pytest
 from pydantic import BaseModel
 
+from support import seed
+from support.db import make_paths
+from support.media import solid_video
 from videocreator.channels import channel_brief, update_channel_profile
-from videocreator.db import get_conn, migrate, query_all, query_one
+from videocreator.db import get_conn, query_all, query_one
 from videocreator.papercraft.planning import filter_papercraft_shots
 from videocreator.papercraft.store import create_papercraft_render, import_papercraft_clip
-from videocreator.paths import AppPaths, get_paths
+from videocreator.paths import AppPaths
 from videocreator.pipeline.asset_resolver import (
     list_suggestion_asset_requests,
     run_resolve_assets_job,
 )
-from videocreator.pipeline.ffmpeg import run_ffmpeg
 from videocreator.pipeline.plan_prompts import _shot_line
 from videocreator.pipeline.plan_schema import (
     FactCheckResult,
@@ -50,23 +52,7 @@ T = TypeVar("T", bound=BaseModel)
 
 
 def _synthesize_vertical_mp4(dest: Path, *, duration_s: float = 8.0) -> Path:
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    run_ffmpeg(
-        [
-            "-f",
-            "lavfi",
-            "-i",
-            f"color=c=#cdb693:s=1080x1920:r=30:d={duration_s}",
-            "-c:v",
-            "libx264",
-            "-pix_fmt",
-            "yuv420p",
-            "-preset",
-            "ultrafast",
-            str(dest),
-        ]
-    )
-    return dest
+    return solid_video(dest, width=1080, height=1920, duration_s=duration_s, color="#cdb693")
 
 
 def _import_real_paper_shot(
@@ -103,30 +89,17 @@ def _insert_footage_shot(
     idx: int,
     description: str,
 ) -> int:
-    rel = f"footage/ws{workspace_id}_f{idx}.mp4"
-    _synthesize_vertical_mp4(paths.media_dir / rel, duration_s=5.0)
-    with get_conn(paths.db_file) as conn:
-        ftg_id = int(
-            conn.execute(
-                """
-                INSERT INTO footage (workspace_id, path, sha256, duration_s, width, height, orientation, product_ids_json, status)
-                VALUES (?, ?, ?, 5.0, 1080, 1920, 'portrait', '[]', 'analysed')
-                """,
-                (workspace_id, rel, f"sha_p3fix_{workspace_id}_{idx}"),
-            ).lastrowid
-            or 0
-        )
-        shot_id = int(
-            conn.execute(
-                """
-                INSERT INTO shots (footage_id, idx, start_s, end_s, description, has_product, product_ids_json, quality)
-                VALUES (?, 0, 0.0, 5.0, ?, 0, '[]', 4)
-                """,
-                (ftg_id, description),
-            ).lastrowid
-            or 0
-        )
-    return shot_id
+    return seed.footage_shot(
+        paths,
+        workspace_id,
+        rel_path=f"footage/ws{workspace_id}_f{idx}.mp4",
+        duration_s=5.0,
+        width=1080,
+        height=1920,
+        description=description,
+        has_product=0,
+        quality=4,
+    )
 
 
 def _sample_captions() -> PlatformCaptions:
@@ -225,8 +198,7 @@ def test_filter_papercraft_shots_pure_rules() -> None:
 def test_channel_world_filtering_across_summarize_workspace_ids_and_load_source_shots(
     tmp_path: Path,
 ) -> None:
-    paths = get_paths(tmp_path / "filter_p3_fix")
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / "filter_p3_fix")
     ws_id = create_workspace(
         paths.db_file, name="Kênh Trang Sức Bạc", content_policy="full_ai"
     )
@@ -277,8 +249,7 @@ def test_channel_world_filtering_across_summarize_workspace_ids_and_load_source_
 
 
 def test_plan_shot_rule_problems_and_validator_papercraft_limits(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path / "limits_p3_fix")
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / "limits_p3_fix")
     ws_id = create_workspace(
         paths.db_file, name="Kênh Giới Hạn Cảnh Giấy", content_policy="full_ai"
     )
@@ -383,8 +354,7 @@ def test_plan_shot_rule_problems_and_validator_papercraft_limits(tmp_path: Path)
 def test_create_remix_plans_includes_rule_7_and_retries_once_when_paper_placed_at_opening(
     tmp_path: Path,
 ) -> None:
-    paths = get_paths(tmp_path / "planner_retry_paper_p3_fix")
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / "planner_retry_paper_p3_fix")
     ws_id = create_workspace(
         paths.db_file, name="Kênh Bạc Thử Lại Bước 2", content_policy="full_ai"
     )
@@ -489,8 +459,7 @@ def _insert_suggestion_row(
 def test_enqueue_plan_for_suggestion_persists_required_shots_for_paper_and_text_card(
     tmp_path: Path,
 ) -> None:
-    paths = get_paths(tmp_path / "req_shots_resolver_p3_fix")
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / "req_shots_resolver_p3_fix")
     ws_id = create_workspace(
         paths.db_file, name="Kênh Bạc Ghim Shot", content_policy="full_ai"
     )
@@ -594,8 +563,7 @@ def test_enqueue_plan_for_suggestion_persists_required_shots_for_paper_and_text_
 def test_load_source_shots_preserves_required_shot_over_40_limit_and_unchosen_world(
     tmp_path: Path,
 ) -> None:
-    paths = get_paths(tmp_path / "over_40_p3_fix")
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / "over_40_p3_fix")
     ws_id = create_workspace(
         paths.db_file, name="Kênh Hơn 40 Shot", content_policy="full_ai"
     )
@@ -637,8 +605,7 @@ def test_load_source_shots_preserves_required_shot_over_40_limit_and_unchosen_wo
 def test_create_remix_plans_enforces_required_shots_with_retry_and_d9_error(
     tmp_path: Path,
 ) -> None:
-    paths = get_paths(tmp_path / "req_planner_p3_fix")
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / "req_planner_p3_fix")
     ws_id = create_workspace(
         paths.db_file, name="Kênh Planner Bắt Buộc Shot", content_policy="full_ai"
     )
@@ -794,8 +761,7 @@ def test_create_remix_plans_enforces_required_shots_with_retry_and_d9_error(
 def test_replan_video_preserves_required_shots_block_in_step2_prompt(
     tmp_path: Path,
 ) -> None:
-    paths = get_paths(tmp_path / "replan_req_p3_fix")
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / "replan_req_p3_fix")
     ws_id = create_workspace(
         paths.db_file, name="Kênh Dựng Lại Ghim Shot", content_policy="full_ai"
     )
@@ -929,8 +895,7 @@ def test_replan_video_preserves_required_shots_block_in_step2_prompt(
 def test_legacy_suggestion_without_required_shots_keeps_exact_step2_prompt_string(
     tmp_path: Path,
 ) -> None:
-    paths = get_paths(tmp_path / "legacy_prompt_p3_fix")
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / "legacy_prompt_p3_fix")
     ws_id = create_workspace(
         paths.db_file, name="Kênh Dữ Liệu Cũ", content_policy="strict_footage"
     )

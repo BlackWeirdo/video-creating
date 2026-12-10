@@ -2,18 +2,16 @@
 from __future__ import annotations
 
 import json
-import re
-import shutil
-import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
-from videocreator.app import create_app
+from support import seed
+from support.db import make_client, make_paths
+from support.media import mean_volume_db as _mean_volume_db
 from videocreator.config import load_settings, save_settings
-from videocreator.db import get_conn, migrate, query_all, query_one
+from videocreator.db import get_conn, query_all, query_one
 from videocreator.job_handlers import register_job_handlers
 from videocreator.jobs import (
     COMPUTE_JOB_KINDS,
@@ -22,7 +20,7 @@ from videocreator.jobs import (
     JobWorker,
     get_job,
 )
-from videocreator.paths import AppPaths, find_ffmpeg_binary, get_paths
+from videocreator.paths import AppPaths
 from videocreator.pipeline.render import render_video, resolve_export_look
 from videocreator.pipeline.revoice import (
     LEGACY_MPT_SILENT_NOTE,
@@ -33,72 +31,7 @@ from videocreator.pipeline.revoice import (
 
 pytestmark = pytest.mark.local
 
-SAMPLE_CLIP_1 = Path(__file__).parent / "samples" / "clip1_6s.mp4"
-
-
-def _mean_volume_db(media: Path) -> float:
-    proc = subprocess.run(
-        [
-            find_ffmpeg_binary("ffmpeg"),
-            "-hide_banner",
-            "-i",
-            str(media),
-            "-af",
-            "volumedetect",
-            "-vn",
-            "-f",
-            "null",
-            "-",
-        ],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=60,
-    )
-    match = re.search(r"mean_volume:\s*(-?[\d.]+)\s*dB", proc.stderr)
-    assert match is not None, f"volumedetect missing mean_volume for {media}: {proc.stderr}"
-    return float(match.group(1))
-
-
-def _seed_clip_footage_and_shots(paths: AppPaths, *, workspace_id: int = 1) -> tuple[int, list[int]]:
-    rel_ftg = f"footage/ws{workspace_id}_clip1_l13.mp4"
-    abs_ftg = paths.media_dir / rel_ftg
-    abs_ftg.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(SAMPLE_CLIP_1, abs_ftg)
-
-    with get_conn(paths.db_file) as conn:
-        ftg_id = int(
-            conn.execute(
-                """
-                INSERT INTO footage (workspace_id, path, sha256, duration_s, width, height, orientation, product_ids_json, status)
-                VALUES (?, ?, ?, 6.0, 1080, 1920, 'portrait', '[]', 'analysed')
-                """,
-                (workspace_id, rel_ftg, f"sha_l13_{workspace_id}"),
-            ).lastrowid
-            or 0
-        )
-        s1 = int(
-            conn.execute(
-                """
-                INSERT INTO shots (footage_id, idx, start_s, end_s, description, has_product, product_ids_json, quality)
-                VALUES (?, 0, 0.0, 3.0, 'Cận cảnh nhẫn bạc S925', 0, '[]', 5)
-                """,
-                (ftg_id,),
-            ).lastrowid
-            or 0
-        )
-        s2 = int(
-            conn.execute(
-                """
-                INSERT INTO shots (footage_id, idx, start_s, end_s, description, has_product, product_ids_json, quality)
-                VALUES (?, 1, 2.5, 5.5, 'Lau sáng nhẫn bạc bằng khăn mềm', 0, '[]', 5)
-                """,
-                (ftg_id,),
-            ).lastrowid
-            or 0
-        )
-    return ftg_id, [s1, s2]
+_seed_clip_footage_and_shots = seed.clip_footage_shots
 
 
 def _render_silent_cached_video(
@@ -160,8 +93,7 @@ def _render_silent_cached_video(
 def test_revoice_approved_silent_video_keeps_approval_and_score_and_cleans_notes(
     tmp_path: Path,
 ) -> None:
-    paths = get_paths(tmp_path / "approved_l13")
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / "approved_l13")
     ftg_id, shot_ids = _seed_clip_footage_and_shots(paths)
     vid = _render_silent_cached_video(paths, ftg_id=ftg_id, shot_ids=shot_ids)
 
@@ -243,8 +175,7 @@ def test_revoice_approved_silent_video_keeps_approval_and_score_and_cleans_notes
 def test_revoice_pending_approval_silent_video_keeps_pending_approval_and_adds_voice(
     tmp_path: Path,
 ) -> None:
-    paths = get_paths(tmp_path / "pending_l13")
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / "pending_l13")
     ftg_id, shot_ids = _seed_clip_footage_and_shots(paths)
     vid = _render_silent_cached_video(paths, ftg_id=ftg_id, shot_ids=shot_ids)
 
@@ -263,8 +194,7 @@ def test_revoice_pending_approval_silent_video_keeps_pending_approval_and_adds_v
 def test_revoice_reason_and_revoice_video_reject_disallowed_states(
     tmp_path: Path,
 ) -> None:
-    paths = get_paths(tmp_path / "reject_l13")
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / "reject_l13")
     ftg_id, shot_ids = _seed_clip_footage_and_shots(paths)
     vid_cached = _render_silent_cached_video(paths, ftg_id=ftg_id, shot_ids=shot_ids)
 
@@ -330,8 +260,7 @@ def test_revoice_reason_and_revoice_video_reject_disallowed_states(
 def test_revoice_tts_failure_raises_runtime_error_without_touching_mp4_or_db(
     tmp_path: Path,
 ) -> None:
-    paths = get_paths(tmp_path / "tts_fail_l13")
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / "tts_fail_l13")
     ftg_id, shot_ids = _seed_clip_footage_and_shots(paths)
     vid = _render_silent_cached_video(paths, ftg_id=ftg_id, shot_ids=shot_ids)
 
@@ -359,7 +288,7 @@ def test_revoice_api_route_and_registered_compute_job_handler(
     assert REVOICE_JOB_KIND in COMPUTE_JOB_KINDS
     assert REVOICE_JOB_KIND in USER_FACING_KINDS
 
-    app = create_app(data_dir=tmp_path / "api_l13", start_worker=False)
+    app, client = make_client(tmp_path / "api_l13")
     paths: AppPaths = app.state.paths
     ftg_id, shot_ids = _seed_clip_footage_and_shots(paths)
     vid_ok = _render_silent_cached_video(paths, ftg_id=ftg_id, shot_ids=shot_ids)
@@ -377,7 +306,7 @@ def test_revoice_api_route_and_registered_compute_job_handler(
     cfg.voice.vi_provider = "local"
     save_settings(paths.config_file, cfg)
 
-    with TestClient(app) as client:
+    with client:
         r_404 = client.post("/api/v1/videos/999999/revoice")
         assert r_404.status_code == 404
 
@@ -420,8 +349,7 @@ def test_revoice_api_route_and_registered_compute_job_handler(
 def test_resolve_export_look_respects_hook_layout_and_default_style(
     tmp_path: Path,
 ) -> None:
-    paths = get_paths(tmp_path / "look_l13")
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / "look_l13")
 
     video_no_style = {"id": 1, "workspace_id": 1, "style_preset": ""}
     style_title, layout_title = resolve_export_look(

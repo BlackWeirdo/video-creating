@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from videocreator.services.assets import import_audio_asset
+from support.db import make_paths
+from support.media import mean_volume_db as _mean_volume_db, sample_clip
 from videocreator.config import PlatformLimitConfig, load_settings
-from videocreator.db import get_conn, migrate, query_one
-from videocreator.paths import get_paths
+from videocreator.db import get_conn, query_one
 from videocreator.pipeline.ffmpeg import (
     RenderError,
     check_libass_available,
@@ -21,10 +21,10 @@ from videocreator.pipeline.preflight import check_all_platforms, check_platform,
 from videocreator.pipeline.render import render_video
 from videocreator.pipeline.render_inputs import build_segment_filter_args
 from videocreator.products import create_product
+from videocreator.services.assets import import_audio_asset
 
-SAMPLES_DIR = Path(__file__).resolve().parent / "samples"
-CLIP_PORTRAIT = SAMPLES_DIR / "clip1_6s.mp4"
-CLIP_LANDSCAPE = SAMPLES_DIR / "clip_landscape_5s.mp4"
+CLIP_PORTRAIT = sample_clip("clip1")
+CLIP_LANDSCAPE = sample_clip("landscape")
 
 
 @pytest.mark.local
@@ -58,8 +58,7 @@ def test_filter_whitelist_and_landscape_blur_pad_rules() -> None:
 
 @pytest.mark.local
 def test_real_ffmpeg_render_master_spec_music_and_preflight(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
 
     pid = create_product(
         paths.db_file,
@@ -167,8 +166,7 @@ def test_real_ffmpeg_render_master_spec_music_and_preflight(tmp_path: Path) -> N
 
 @pytest.mark.local
 def test_render_nonexistent_shot_marks_video_failed(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
 
     bad_plan = {
         "formula": "hook-first",
@@ -194,29 +192,11 @@ def test_render_nonexistent_shot_marks_video_failed(tmp_path: Path) -> None:
     assert "9999" in str(row["error"])
 
 
-def _mean_volume_db(media: Path) -> float:
-    """Mean loudness of the first audio track, measured with FFmpeg's volumedetect."""
-    import re
-    import subprocess
-
-    from videocreator.paths import find_ffmpeg_binary
-
-    proc = subprocess.run(
-        [find_ffmpeg_binary("ffmpeg"), "-hide_banner", "-i", str(media), "-map", "0:a:0",
-         "-af", "volumedetect", "-f", "null", "-"],
-        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=False,
-    )
-    match = re.search(r"mean_volume:\s*(-?[\d.]+|-inf) dB", proc.stderr)
-    assert match, proc.stderr[-500:]
-    return float("-inf") if match.group(1) == "-inf" else float(match.group(1))
-
-
 @pytest.mark.local
 def test_keep_original_audio_mixes_footage_sound_and_pads_silent_shots(tmp_path: Path) -> None:
     from videocreator.config import save_settings
 
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
     pid = create_product(paths.db_file, name="Nhẫn Bạc", material="Bạc S925", facts={})
 
     # A second clip without any audio track, made with real FFmpeg from a sample

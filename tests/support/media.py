@@ -192,6 +192,54 @@ def ffprobe_nb_frames(mp4: Path) -> int:
     return int(raw)
 
 
+def sine_testsrc_video(
+    dest: Path,
+    *,
+    size: str = "320x568",
+    duration_s: int = 100,
+    freq_hz: int = 440,
+) -> Path:
+    """Produces a real `testsrc2` + `sine` H.264/AAC MP4 (rendered once per spec in session cache)."""
+    cached = _get_media_cache_dir() / f"testsrc_{size}_{duration_s}s_{freq_hz}hz.mp4"
+    if not cached.is_file():
+        from videocreator.pipeline.ffmpeg import no_window_creationflags
+
+        subprocess.run(
+            [
+                find_ffmpeg_binary("ffmpeg"),
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                f"testsrc2=size={size}:rate=30:duration={duration_s}",
+                "-f",
+                "lavfi",
+                "-i",
+                f"sine=frequency={freq_hz}:sample_rate=48000:duration={duration_s}",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "96k",
+                "-shortest",
+                str(cached),
+            ],
+            check=True,
+            creationflags=no_window_creationflags(),
+        )
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(cached, dest)
+    return dest
+
+
 def mean_volume_db(media: Path) -> float:
     """Measures integrated `mean_volume` (dB) of `media`'s audio stream via FFmpeg `volumedetect`."""
     proc = subprocess.run(
@@ -213,6 +261,6 @@ def mean_volume_db(media: Path) -> float:
         errors="replace",
         timeout=60,
     )
-    match = re.search(r"mean_volume:\s*(-?[\d.]+)\s*dB", proc.stderr)
+    match = re.search(r"mean_volume:\s*(-?[\d.]+|-inf)\s*dB", proc.stderr)
     assert match is not None, f"volumedetect missing mean_volume for {media}: {proc.stderr}"
-    return float(match.group(1))
+    return float("-inf") if match.group(1) == "-inf" else float(match.group(1))

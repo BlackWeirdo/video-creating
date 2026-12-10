@@ -10,10 +10,13 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
+from support.ai import RecordingTrendVisionProvider
+from support.db import make_paths
+from support.media import REA_CLIP1_DIR, copy_rea_clip1, sample_clip
 from videocreator.config import load_settings, save_settings
-from videocreator.db import get_conn, migrate, query_one
+from videocreator.db import get_conn, query_one
 from videocreator.jobs import QuotaWaitRequested
-from videocreator.paths import find_rea_video_binary, get_paths
+from videocreator.paths import find_rea_video_binary
 from videocreator.timeutil import utc_now_iso
 from videocreator.trends.analyse import (
     TrendAnalysisSchema,
@@ -24,7 +27,6 @@ from videocreator.trends.analyse import (
 from videocreator.trends.base import TrendItem
 from videocreator.trends.rea_reference import (
     ReaVideoError,
-    _read_rea_outputs,
     measured_facts,
     run_rea_decompose_reference,
 )
@@ -32,20 +34,7 @@ from videocreator.trends.scan import upsert_trend_item
 
 pytestmark = pytest.mark.local
 
-SAMPLES_DIR = Path(__file__).resolve().parent / "samples"
-CLIP_PORTRAIT = SAMPLES_DIR / "clip1_6s.mp4"
-REA_CLIP1_DIR = SAMPLES_DIR / "rea_clip1"
-
-
-def _copy_rea_clip1(out_dir: Path) -> dict[str, Any]:
-    out_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(REA_CLIP1_DIR / "VIDEO.md", out_dir / "VIDEO.md")
-    shutil.copy2(REA_CLIP1_DIR / "breakdown.json", out_dir / "breakdown.json")
-    shutil.copy2(REA_CLIP1_DIR / "storyboard.jpg", out_dir / "storyboard.jpg")
-    (out_dir / "video").mkdir(parents=True, exist_ok=True)
-    for md_file in (REA_CLIP1_DIR / "video").glob("*.md"):
-        shutil.copy2(md_file, out_dir / "video" / md_file.name)
-    return _read_rea_outputs(out_dir)
+CLIP_PORTRAIT = sample_clip("clip1")
 
 
 def _seed_item(
@@ -68,65 +57,6 @@ def _seed_item(
             metrics=metrics if metrics is not None else {"views": 120000, "likes": 4500},
         ),
     )
-
-
-class _RecordingVisionProvider:
-    name = "claude_api"
-    route_kind = "api"
-
-    def __init__(self) -> None:
-        self.calls: list[dict[str, Any]] = []
-
-    def describe_video(
-        self,
-        video: Path,
-        prompt: str,
-        schema: type[TrendAnalysisSchema],
-        *,
-        thumbnails: list[Path] | None = None,
-    ) -> TrendAnalysisSchema:
-        thumb_names = [p.name for p in (thumbnails or [])]
-        thumb_dirs = {p.parent for p in (thumbnails or []) if p.name.startswith("frame_t")}
-        self.calls.append(
-            {
-                "video": video,
-                "prompt": prompt,
-                "thumb_names": thumb_names,
-                "frame_dirs": thumb_dirs,
-            }
-        )
-        return schema.model_validate(
-            {
-                "hook": "Cận cảnh chọn bông tai cho mặt tròn",
-                "hook_spoken": "Gương mặt tròn thì nên chọn dáng nhỏ",
-                "hook_onscreen_text": "MẶT TRÒN ĐEO GÌ?",
-                "structure": [
-                    {
-                        "t": "0-3s",
-                        "duration_s": 3.0,
-                        "role": "hook",
-                        "what": "So sánh hai kiểu bông tai",
-                        "visual_tags": ["closeup"],
-                    },
-                    {
-                        "t": "3-6s",
-                        "duration_s": 3.0,
-                        "role": "payoff",
-                        "what": "Đeo thử mẫu khuyên nhỏ",
-                        "visual_tags": ["wearing"],
-                    },
-                ],
-                "cut_pace_s": 9.9,
-                "text_style": "Chữ trắng viền đen giữa màn hình",
-                "music_mood": "Nhẹ nhàng, tinh tế",
-                "why_it_works": "Trả lời thẳng câu hỏi của người mặt tròn",
-                "analysis_mode": "video",
-                "reference_duration_s": 25.0,
-                "audio_mode": "voiceover",
-                "hook_layout": "big_center_title",
-                "energy_level": "moderate",
-            }
-        )
 
 
 class _RecordingMetadataWriter:
@@ -184,11 +114,10 @@ def test_measured_facts_from_sample_and_audio_variants() -> None:
 
 
 def test_analyse_trend_item_video_uses_frames_transcript_and_measured_facts(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
     tid = _seed_item(paths.db_file, ext_id="vid_ok")
 
-    prov = _RecordingVisionProvider()
+    prov = RecordingTrendVisionProvider()
 
     def _copy_clip(_url: str, dest: Path) -> bool:
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -207,7 +136,7 @@ def test_analyse_trend_item_video_uses_frames_transcript_and_measured_facts(tmp_
         tid,
         vision_provider=prov,
         downloader_fn=_copy_clip,
-        decompose_fn=lambda _mp4, out_dir: _copy_rea_clip1(out_dir),
+        decompose_fn=lambda _mp4, out_dir: copy_rea_clip1(out_dir),
         transcribe_fn=_fake_asr,
     )
 
@@ -238,10 +167,9 @@ def test_analyse_trend_item_video_uses_frames_transcript_and_measured_facts(tmp_
 
 
 def test_analyse_trend_item_propagates_rea_error_without_ai_call(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
     tid = _seed_item(paths.db_file, ext_id="rea_err")
-    prov = _RecordingVisionProvider()
+    prov = RecordingTrendVisionProvider()
 
     def _copy_clip(_url: str, dest: Path) -> bool:
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -290,8 +218,7 @@ def test_run_rea_decompose_reference_live(tmp_path: Path) -> None:
 
 
 def test_analyse_trend_item_download_failed_and_ad_library_metadata_only(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
     tid_dl_fail = _seed_item(paths.db_file, ext_id="dl_fail")
     tid_ad = _seed_item(
         paths.db_file,
@@ -341,8 +268,7 @@ def test_analyse_trend_item_download_failed_and_ad_library_metadata_only(tmp_pat
 
 
 def test_analyse_trend_item_daily_cap_raises_for_unpinned_and_allows_pinned(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
 
     cfg = load_settings(paths.config_file)
     cfg.trends.download_top_n = 1
@@ -369,7 +295,7 @@ def test_analyse_trend_item_daily_cap_raises_for_unpinned_and_allows_pinned(tmp_
     row_unpinned = query_one(paths.db_file, "SELECT analysis_json FROM trend_items WHERE id = ?", (unpinned_tid,))
     assert row_unpinned is not None and row_unpinned["analysis_json"] is None
 
-    prov = _RecordingVisionProvider()
+    prov = RecordingTrendVisionProvider()
 
     def _copy_clip(_url: str, dest: Path) -> bool:
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -381,7 +307,7 @@ def test_analyse_trend_item_daily_cap_raises_for_unpinned_and_allows_pinned(tmp_
         pinned_tid,
         vision_provider=prov,
         downloader_fn=_copy_clip,
-        decompose_fn=lambda _mp4, out_dir: _copy_rea_clip1(out_dir),
+        decompose_fn=lambda _mp4, out_dir: copy_rea_clip1(out_dir),
         transcribe_fn=lambda _p: [],
         ignore_download_cap=True,
     )

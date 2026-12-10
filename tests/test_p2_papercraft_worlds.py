@@ -1,15 +1,14 @@
 """Real SQLite + FFmpeg + real vendored files (no mocks) tests for P2 papercraft channel worlds."""
 from __future__ import annotations
 
-import json
 import re
 import sqlite3
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from videocreator.app import create_app
+from support.db import make_client, make_paths
+from support.media import ffprobe_nb_frames as _ffprobe_nb_frames
 from videocreator.db import get_conn, migrate, query_all, query_one
 from videocreator.papercraft.engine import (
     PRESETS,
@@ -26,8 +25,7 @@ from videocreator.papercraft.store import (
     create_papercraft_render,
     get_papercraft_render,
 )
-from videocreator.paths import find_ffmpeg_binary, find_python_runtime, get_paths
-from videocreator.pipeline.ffmpeg import run_subprocess_hidden
+from videocreator.paths import find_python_runtime
 from videocreator.pipeline.probe import probe_video
 from videocreator.workspaces import create_workspace
 
@@ -120,13 +118,13 @@ def test_build_capture_command_world_scoped_validation_and_countryside_parity(
 def test_papercraft_api_nested_world_options_and_world_scoped_rejection(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "app_data", start_worker=False)
+    app, client = make_client(tmp_path / "app_data")
     paths = app.state.paths
     full_ai_ws = create_workspace(
         paths.db_file, name="Full AI P2", content_policy="full_ai"
     )
 
-    with TestClient(app) as client:
+    with client:
         resp_status = client.get("/api/v1/papercraft/status")
         assert resp_status.status_code == 200
         status_data = resp_status.json()
@@ -560,30 +558,6 @@ def test_custom_world_js_files_have_no_forbidden_imports() -> None:
                 )
 
 
-def _ffprobe_nb_frames(mp4: Path) -> int:
-    proc = run_subprocess_hidden(
-        [
-            find_ffmpeg_binary("ffprobe"),
-            "-v",
-            "error",
-            "-select_streams",
-            "v:0",
-            "-count_frames",
-            "-show_entries",
-            "stream=nb_frames,nb_read_frames",
-            "-of",
-            "json",
-            str(mp4),
-        ],
-        timeout=30,
-    )
-    assert proc.returncode == 0, proc.stderr
-    data = json.loads(proc.stdout or "{}")
-    stream = (data.get("streams") or [{}])[0]
-    raw = stream.get("nb_frames") or stream.get("nb_read_frames") or 0
-    return int(raw)
-
-
 @pytest.mark.slow
 @pytest.mark.parametrize(
     ("world", "mood"),
@@ -601,8 +575,7 @@ def test_custom_world_real_gpu_glide_render_4s(
     if not gpu.get("available"):
         pytest.skip(str(gpu.get("reason") or "GPU unavailable for papercraft"))
 
-    paths = get_paths(tmp_path / f"Dữ liệu {world}")
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / f"Dữ liệu {world}")
     ws_id = create_workspace(
         paths.db_file, name=f"Slow {world}", content_policy="full_ai"
     )

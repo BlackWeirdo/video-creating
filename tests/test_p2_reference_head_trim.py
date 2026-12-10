@@ -3,76 +3,24 @@ from __future__ import annotations
 
 import re
 import shutil
-import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from videocreator.db import migrate
-from videocreator.paths import find_ffmpeg_binary, get_paths
-from videocreator.pipeline.ffmpeg import no_window_creationflags
+from support.ai import RecordingTrendVisionProvider
+from support.db import make_paths
+from support.media import copy_rea_clip1, sample_clip, sine_testsrc_video
 from videocreator.pipeline.probe import probe_video
-from videocreator.trends.analyse import TrendAnalysisSchema, analyse_trend_item
+from videocreator.trends.analyse import analyse_trend_item
 from videocreator.trends.base import TrendItem
-from videocreator.trends.rea_reference import _read_rea_outputs
 from videocreator.trends.scan import upsert_trend_item
 
 pytestmark = pytest.mark.local
 
-SAMPLES_DIR = Path(__file__).resolve().parent / "samples"
-CLIP_SHORT_6S = SAMPLES_DIR / "clip1_6s.mp4"
-REA_CLIP1_DIR = SAMPLES_DIR / "rea_clip1"
+CLIP_SHORT_6S = sample_clip("clip1")
 _FRAME_NAME_RE = re.compile(r"^frame_t(\d+(?:\.\d+)?)s\.jpg$")
-
-
-def _make_long_video_100s(dest: Path) -> Path:
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    ffmpeg_bin = find_ffmpeg_binary("ffmpeg")
-    subprocess.run(
-        [
-            ffmpeg_bin,
-            "-y",
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-f",
-            "lavfi",
-            "-i",
-            "testsrc2=size=320x568:rate=30:duration=100",
-            "-f",
-            "lavfi",
-            "-i",
-            "sine=frequency=440:sample_rate=48000:duration=100",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "ultrafast",
-            "-pix_fmt",
-            "yuv420p",
-            "-c:a",
-            "aac",
-            "-b:a",
-            "96k",
-            "-shortest",
-            str(dest),
-        ],
-        check=True,
-        creationflags=no_window_creationflags(),
-    )
-    return dest
-
-
-def _copy_rea_clip1(out_dir: Path) -> dict[str, Any]:
-    out_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(REA_CLIP1_DIR / "VIDEO.md", out_dir / "VIDEO.md")
-    shutil.copy2(REA_CLIP1_DIR / "breakdown.json", out_dir / "breakdown.json")
-    shutil.copy2(REA_CLIP1_DIR / "storyboard.jpg", out_dir / "storyboard.jpg")
-    (out_dir / "video").mkdir(parents=True, exist_ok=True)
-    for md_file in (REA_CLIP1_DIR / "video").glob("*.md"):
-        shutil.copy2(md_file, out_dir / "video" / md_file.name)
-    return _read_rea_outputs(out_dir)
 
 
 def _seed_trend_item(db_file: Path, *, ext_id: str) -> int:
@@ -90,66 +38,10 @@ def _seed_trend_item(db_file: Path, *, ext_id: str) -> int:
     )
 
 
-class _RecordingVisionProvider:
-    name = "claude_api"
-    route_kind = "api"
-
-    def __init__(self) -> None:
-        self.calls: list[dict[str, Any]] = []
-
-    def describe_video(
-        self,
-        video: Path,
-        prompt: str,
-        schema: type[TrendAnalysisSchema],
-        *,
-        thumbnails: list[Path] | None = None,
-    ) -> TrendAnalysisSchema:
-        self.calls.append(
-            {
-                "video": video,
-                "prompt": prompt,
-                "thumb_names": [p.name for p in (thumbnails or [])],
-            }
-        )
-        return schema.model_validate(
-            {
-                "hook": "Mở đầu rõ ràng trong 3 giây đầu",
-                "hook_spoken": "Xin chào mọi người",
-                "hook_onscreen_text": "MẸO NHANH",
-                "structure": [
-                    {
-                        "t": "0-3s",
-                        "duration_s": 3.0,
-                        "role": "hook",
-                        "what": "Giới thiệu chủ đề",
-                        "visual_tags": ["closeup"],
-                    },
-                    {
-                        "t": "3-15s",
-                        "duration_s": 12.0,
-                        "role": "demo",
-                        "what": "Thao tác chi tiết",
-                        "visual_tags": ["demo"],
-                    },
-                ],
-                "cut_pace_s": 2.5,
-                "text_style": "Chữ trắng viền đen",
-                "music_mood": "Nhẹ nhàng",
-                "why_it_works": "Vào thẳng trọng tâm",
-                "analysis_mode": "video",
-                "reference_duration_s": 90.0,
-                "audio_mode": "voiceover",
-                "hook_layout": "big_center_title",
-                "energy_level": "moderate",
-            }
-        )
-
-
 def test_trim_reference_head_100s_video(tmp_path: Path) -> None:
     from videocreator.trends.analyse import _trim_reference_head
 
-    src_100s = _make_long_video_100s(tmp_path / "long_100s.mp4")
+    src_100s = sine_testsrc_video(tmp_path / "long_100s.mp4")
     trim_dir = tmp_path / "trim_work"
     trim_dir.mkdir(parents=True, exist_ok=True)
 
@@ -166,11 +58,10 @@ def test_trim_reference_head_100s_video(tmp_path: Path) -> None:
 
 
 def test_analyse_trend_item_trims_long_reference_to_90s_head(tmp_path: Path) -> None:
-    src_100s = _make_long_video_100s(tmp_path / "source_100s.mp4")
-    paths = get_paths(tmp_path / "app_data")
-    migrate(paths.db_file)
+    src_100s = sine_testsrc_video(tmp_path / "source_100s.mp4")
+    paths = make_paths(tmp_path / "app_data")
     tid = _seed_trend_item(paths.db_file, ext_id="long_100")
-    prov = _RecordingVisionProvider()
+    prov = RecordingTrendVisionProvider()
     seen_decompose: list[tuple[Path, float]] = []
     seen_asr_paths: list[Path] = []
 
@@ -181,7 +72,7 @@ def test_analyse_trend_item_trims_long_reference_to_90s_head(tmp_path: Path) -> 
 
     def _record_decompose(mp4_path: Path, out_dir: Path) -> dict[str, Any]:
         seen_decompose.append((mp4_path, probe_video(mp4_path).duration_s))
-        return _copy_rea_clip1(out_dir)
+        return copy_rea_clip1(out_dir)
 
     def _record_asr(media_path: Path) -> list[dict[str, Any]]:
         seen_asr_paths.append(media_path)
@@ -224,10 +115,9 @@ def test_analyse_trend_item_trims_long_reference_to_90s_head(tmp_path: Path) -> 
 
 
 def test_analyse_trend_item_short_6s_video_is_not_trimmed(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path / "app_data")
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / "app_data")
     tid = _seed_trend_item(paths.db_file, ext_id="short_6")
-    prov = _RecordingVisionProvider()
+    prov = RecordingTrendVisionProvider()
     seen_decompose: list[Path] = []
 
     def _copy_short(_url: str, dest: Path) -> bool:
@@ -237,7 +127,7 @@ def test_analyse_trend_item_short_6s_video_is_not_trimmed(tmp_path: Path) -> Non
 
     def _record_decompose(mp4_path: Path, out_dir: Path) -> dict[str, Any]:
         seen_decompose.append(mp4_path)
-        return _copy_rea_clip1(out_dir)
+        return copy_rea_clip1(out_dir)
 
     analyse_trend_item(
         paths,
@@ -269,7 +159,7 @@ def test_prepare_rea_dir_wipes_partial_and_preserves_full_cache(tmp_path: Path) 
     assert list(partial_dir.iterdir()) == []
 
     full_dir = tmp_path / "rea_full"
-    _copy_rea_clip1(full_dir)
+    copy_rea_clip1(full_dir)
     (full_dir / "stems").mkdir(parents=True, exist_ok=True)
     marker = full_dir / "stems" / "vocals.wav"
     marker.write_bytes(b"cached-vocals")

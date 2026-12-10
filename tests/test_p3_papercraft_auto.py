@@ -6,13 +6,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
-from videocreator.app import create_app
+from support.db import make_client, make_paths
+from support.media import solid_video
 from videocreator.approval_queue import list_pending_approval_videos
 from videocreator.channels import update_channel_profile
 from videocreator.config import load_settings, save_settings
-from videocreator.db import get_conn, migrate, query_all, query_one
+from videocreator.db import get_conn, query_all, query_one
 from videocreator.job_handlers import register_job_handlers
 from videocreator.jobs import JobRegistry, enqueue_job, get_job
 from videocreator.papercraft.engine import WORLDS, probe_papercraft_gpu
@@ -29,7 +29,7 @@ from videocreator.papercraft.store import (
     import_papercraft_clip,
     mark_papercraft_render,
 )
-from videocreator.paths import AppPaths, get_paths
+from videocreator.paths import AppPaths
 from videocreator.pipeline.assembly import render_text_card_shot
 from videocreator.pipeline.asset_resolver import (
     RESOLVE_ASSETS_JOB_KIND,
@@ -40,7 +40,6 @@ from videocreator.pipeline.asset_resolver import (
     reconcile_stale_papercraft_requests,
     request_assets,
 )
-from videocreator.pipeline.ffmpeg import run_ffmpeg
 from videocreator.trends.suggest import SuggestionsBatchSchema, make_suggestions
 from videocreator.trends.suggestion_actions import accept_suggestion
 from videocreator.workspaces import create_workspace
@@ -49,23 +48,7 @@ pytestmark = pytest.mark.local
 
 
 def _synthesize_vertical_mp4(dest: Path, *, duration_s: float = 8.0) -> Path:
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    run_ffmpeg(
-        [
-            "-f",
-            "lavfi",
-            "-i",
-            f"color=c=#d8c39e:s=1080x1920:r=30:d={duration_s}",
-            "-c:v",
-            "libx264",
-            "-pix_fmt",
-            "yuv420p",
-            "-preset",
-            "ultrafast",
-            str(dest),
-        ]
-    )
-    return dest
+    return solid_video(dest, width=1080, height=1920, duration_s=duration_s, color="#d8c39e")
 
 
 class _PapercraftSuggestionWriter:
@@ -151,7 +134,7 @@ class _PapercraftSuggestionWriter:
 
 
 def test_channel_profile_papercraft_worlds_api_validation(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "app_data", start_worker=False)
+    app, client = make_client(tmp_path / "app_data")
     paths: AppPaths = app.state.paths
 
     strict_ws = 1  # Default workspace #1 is strict_footage
@@ -162,7 +145,7 @@ def test_channel_profile_papercraft_worlds_api_validation(tmp_path: Path) -> Non
         paths.db_file, name="Full AI Kênh 3", content_policy="full_ai"
     )
 
-    with TestClient(app) as client:
+    with client:
         # 1. full_ai channel saves and reads back papercraft_worlds preserving user order (deduplicated)
         chosen_order = [
             "lantern_street",
@@ -341,8 +324,7 @@ def test_normalize_papercraft_beats_all_d5_cases() -> None:
 
 
 def test_papercraft_prompt_block_respects_channel_policy_and_selection(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path / "prompt_block_p3")
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / "prompt_block_p3")
 
     strict_ws = 1
     full_ws_on = create_workspace(
@@ -372,8 +354,7 @@ def test_papercraft_prompt_block_respects_channel_policy_and_selection(tmp_path:
 
 
 def test_make_suggestions_injects_papercraft_block_and_normalizes_beats(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path / "suggest_p3")
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / "suggest_p3")
 
     full_ws_on = create_workspace(
         paths.db_file, name="Trang sức bạc Full AI", content_policy="full_ai"
@@ -471,8 +452,7 @@ def test_make_suggestions_injects_papercraft_block_and_normalizes_beats(tmp_path
 
 
 def test_approval_queue_excludes_papercraft_from_ai_broll_flag(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path / "approval_p3")
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / "approval_p3")
     ws_id = create_workspace(
         paths.db_file, name="Full AI Approval", content_policy="full_ai"
     )
@@ -598,8 +578,7 @@ def _insert_suggestion_with_beats(
 
 
 def test_request_assets_reuses_existing_papercraft_clip_and_enqueues_plan(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path / "reuse_p3")
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / "reuse_p3")
     ws_id = create_workspace(
         paths.db_file, name="Kênh Bạc Dùng Lại Giấy", content_policy="full_ai"
     )
@@ -693,8 +672,7 @@ def test_request_assets_reuses_existing_papercraft_clip_and_enqueues_plan(tmp_pa
 def test_request_assets_attaches_to_active_render_and_hook_handles_success_and_failure(
     tmp_path: Path,
 ) -> None:
-    paths = get_paths(tmp_path / "attach_p3")
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / "attach_p3")
     ws_id = create_workspace(
         paths.db_file, name="Kênh Bạc Gắn Lượt Đang Chạy", content_policy="full_ai"
     )
@@ -864,8 +842,7 @@ def test_request_assets_attaches_to_active_render_and_hook_handles_success_and_f
 def test_reconcile_stale_papercraft_requests_marks_orphaned_render_failed(
     tmp_path: Path,
 ) -> None:
-    paths = get_paths(tmp_path / "reconcile_p3")
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / "reconcile_p3")
     ws_id = create_workspace(
         paths.db_file, name="Kênh Đối Soát Khởi Động", content_policy="full_ai"
     )
@@ -994,8 +971,7 @@ def test_reconcile_stale_papercraft_requests_marks_orphaned_render_failed(
 def test_plan_missing_beats_downgrades_papercraft_when_channel_disables_worlds(
     tmp_path: Path,
 ) -> None:
-    paths = get_paths(tmp_path / "setting_changed_p3")
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / "setting_changed_p3")
     ws_id = create_workspace(
         paths.db_file, name="Kênh Đổi Thiết Lập Sau Lập Ý Tưởng", content_policy="full_ai"
     )
@@ -1054,8 +1030,7 @@ def test_plan_missing_beats_downgrades_papercraft_when_channel_disables_worlds(
 def test_accept_suggestion_uses_asset_resolver_for_papercraft_and_text_card_when_muse_disabled(
     tmp_path: Path,
 ) -> None:
-    paths = get_paths(tmp_path / "accept_no_muse_p3")
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / "accept_no_muse_p3")
 
     cfg = load_settings(paths.config_file)
     cfg.muse_gateway.enabled = False
@@ -1144,8 +1119,7 @@ def test_accept_suggestion_uses_asset_resolver_for_papercraft_and_text_card_when
 def test_end_to_end_papercraft_auto_beat_real_gpu_render_via_job_handlers(
     tmp_path: Path,
 ) -> None:
-    paths = get_paths(tmp_path / "e2e_slow_p3")
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / "e2e_slow_p3")
 
     gpu = probe_papercraft_gpu(refresh=True)
     assert gpu["available"] is True, f"Chrome GPU unavailable for slow E2E test: {gpu}"

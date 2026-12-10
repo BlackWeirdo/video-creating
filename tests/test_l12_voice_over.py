@@ -2,58 +2,30 @@
 from __future__ import annotations
 
 import json
-import re
-import shutil
-import subprocess
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import TypeVar
 
 import pytest
 from pydantic import BaseModel
 
-from videocreator.services.assets import import_audio_asset
-from videocreator.app import create_app
+from support import seed
+from support.db import make_paths
+from support.media import mean_volume_db as _mean_volume_db
 from videocreator.config import load_settings, save_settings
-from videocreator.db import get_conn, migrate, query_all, query_one
-from videocreator.paths import find_ffmpeg_binary, get_paths
+from videocreator.db import get_conn, query_all, query_one
 from videocreator.pipeline.channel_voices import resolve_tts_voice
 from videocreator.pipeline.ffmpeg import run_ffmpeg
 from videocreator.pipeline.plan_schema import FactCheckResult, ScriptBatch, ShotMapping
 from videocreator.pipeline.planner import create_remix_plans
 from videocreator.pipeline.probe import probe_video
 from videocreator.pipeline.render import render_video
+from videocreator.services.assets import import_audio_asset
 from videocreator.studio.audio import synthesize_scene_voices
 from videocreator.workspaces import create_workspace
 
 pytestmark = pytest.mark.local
 
 T = TypeVar("T", bound=BaseModel)
-SAMPLE_CLIP_1 = Path(__file__).parent / "samples" / "clip1_6s.mp4"
-
-
-def _mean_volume_db(media: Path) -> float:
-    proc = subprocess.run(
-        [
-            find_ffmpeg_binary("ffmpeg"),
-            "-hide_banner",
-            "-i",
-            str(media),
-            "-af",
-            "volumedetect",
-            "-vn",
-            "-f",
-            "null",
-            "-",
-        ],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=60,
-    )
-    match = re.search(r"mean_volume:\s*(-?[\d.]+)\s*dB", proc.stderr)
-    assert match is not None, f"volumedetect missing mean_volume for {media}: {proc.stderr}"
-    return float(match.group(1))
 
 
 class _InProcessTwoStepWriter:
@@ -111,51 +83,13 @@ class _InProcessTwoStepWriter:
         raise AssertionError(f"Unexpected schema {schema}")
 
 
-def _seed_clip_footage_and_shots(paths: Any, *, workspace_id: int = 1) -> tuple[int, list[int]]:
-    rel_ftg = f"footage/ws{workspace_id}_clip1.mp4"
-    abs_ftg = paths.media_dir / rel_ftg
-    abs_ftg.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(SAMPLE_CLIP_1, abs_ftg)
-
-    with get_conn(paths.db_file) as conn:
-        ftg_id = int(
-            conn.execute(
-                """
-                INSERT INTO footage (workspace_id, path, sha256, duration_s, width, height, orientation, product_ids_json, status)
-                VALUES (?, ?, ?, 6.0, 1080, 1920, 'portrait', '[]', 'analysed')
-                """,
-                (workspace_id, rel_ftg, f"sha_l12_{workspace_id}"),
-            ).lastrowid
-            or 0
-        )
-        s1 = int(
-            conn.execute(
-                """
-                INSERT INTO shots (footage_id, idx, start_s, end_s, description, has_product, product_ids_json, quality)
-                VALUES (?, 0, 0.0, 3.0, 'Cận cảnh nhẫn bạc S925', 0, '[]', 5)
-                """,
-                (ftg_id,),
-            ).lastrowid
-            or 0
-        )
-        s2 = int(
-            conn.execute(
-                """
-                INSERT INTO shots (footage_id, idx, start_s, end_s, description, has_product, product_ids_json, quality)
-                VALUES (?, 1, 2.5, 5.5, 'Lau sáng nhẫn bạc bằng khăn mềm', 0, '[]', 5)
-                """,
-                (ftg_id,),
-            ).lastrowid
-            or 0
-        )
-    return ftg_id, [s1, s2]
+_seed_clip_footage_and_shots = seed.clip_footage_shots
 
 
 def test_save_plan_via_create_remix_plans_always_writes_ffmpeg_engine_for_voiced_video(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "plan_engine_l12", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "plan_engine_l12")
     cfg = load_settings(paths.config_file)
     cfg.voice.vi_provider = "local"
     save_settings(paths.config_file, cfg)
@@ -191,8 +125,7 @@ def test_save_plan_via_create_remix_plans_always_writes_ffmpeg_engine_for_voiced
 def test_render_legacy_engine_video_uses_internal_tts_without_fallback_note_or_audit(
     tmp_path: Path,
 ) -> None:
-    paths = get_paths(tmp_path / "render_legacy_engine_l12")
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / "render_legacy_engine_l12")
     cfg = load_settings(paths.config_file)
     cfg.voice.vi_provider = "local"
     save_settings(paths.config_file, cfg)
@@ -244,8 +177,7 @@ def test_render_legacy_engine_video_uses_internal_tts_without_fallback_note_or_a
 def test_render_ffmpeg_silent_video_with_voice_lang_none_keeps_silent_behavior(
     tmp_path: Path,
 ) -> None:
-    paths = get_paths(tmp_path / "render_silent_l12")
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / "render_silent_l12")
     cfg = load_settings(paths.config_file)
     cfg.voice.vi_provider = "local"
     save_settings(paths.config_file, cfg)
@@ -304,8 +236,7 @@ def test_render_ffmpeg_silent_video_with_voice_lang_none_keeps_silent_behavior(
 def test_resolve_tts_voice_reads_config_by_lang_and_honors_voice_name_override(
     tmp_path: Path,
 ) -> None:
-    paths = get_paths(tmp_path / "resolve_voice_l12")
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / "resolve_voice_l12")
 
     cfg = load_settings(paths.config_file)
     cfg.voice.vi_provider = "local"
@@ -326,8 +257,7 @@ def test_resolve_tts_voice_reads_config_by_lang_and_honors_voice_name_override(
 def test_synthesize_scene_voices_generates_audio_reuses_cache_and_handles_bad_provider(
     tmp_path: Path,
 ) -> None:
-    paths = get_paths(tmp_path / "studio_voice_l12")
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / "studio_voice_l12")
 
     cfg = load_settings(paths.config_file)
     cfg.voice.vi_provider = "local"

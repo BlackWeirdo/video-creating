@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import json
 import logging
-import shutil
 from pathlib import Path
 
 import pytest
 
+from support import seed
+from support.db import make_paths
 from videocreator.config import load_settings, save_settings
-from videocreator.db import get_conn, migrate, query_one
+from videocreator.db import get_conn, query_one
 from videocreator.paths import AppPaths, get_paths
 from videocreator.pipeline.render import render_video
 from videocreator.pipeline.revoice import (
@@ -25,14 +26,11 @@ from videocreator.tts import (
 
 pytestmark = pytest.mark.local
 
-SAMPLE_CLIP_1 = Path(__file__).parent / "samples" / "clip1_6s.mp4"
-
 
 def _seed_installed_vieneu_in_temp_db(target_paths: AppPaths) -> None:
     """Points `local_models` in `target_paths.db_file` (temp DB) at the pre-installed VieNeu ONNX directory on disk without touching the real DB."""
     vieneu_dir = get_paths().models_dir / "vieneu_tts_vi"
     assert vieneu_dir.is_dir(), f"Expected installed VieNeu model directory at {vieneu_dir}"
-    migrate(target_paths.db_file)
     with get_conn(target_paths.db_file) as conn:
         conn.execute(
             """
@@ -52,7 +50,7 @@ def test_edge_invalid_voice_falls_back_to_vieneu_with_note(
     tmp_path: Path,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    paths = get_paths(tmp_path / "live_l14")
+    paths = make_paths(tmp_path / "live_l14")
     _seed_installed_vieneu_in_temp_db(paths)
 
     with caplog.at_level(logging.WARNING):
@@ -117,45 +115,8 @@ def test_clean_revoice_quality_notes_strips_all_stale_tts_prefixes_and_keeps_sco
 def test_revoice_video_replaces_stale_fallback_note_with_fresh_voice_notes(
     tmp_path: Path,
 ) -> None:
-    paths = get_paths(tmp_path / "revoice_l14")
-    migrate(paths.db_file)
-
-    rel_ftg = "footage/clip1_l14.mp4"
-    abs_ftg = paths.media_dir / rel_ftg
-    abs_ftg.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(SAMPLE_CLIP_1, abs_ftg)
-
-    with get_conn(paths.db_file) as conn:
-        ftg_id = int(
-            conn.execute(
-                """
-                INSERT INTO footage (workspace_id, path, sha256, duration_s, width, height, orientation, product_ids_json, status)
-                VALUES (1, ?, 'sha_l14_clip1', 6.0, 1080, 1920, 'portrait', '[]', 'analysed')
-                """,
-                (rel_ftg,),
-            ).lastrowid
-            or 0
-        )
-        s1 = int(
-            conn.execute(
-                """
-                INSERT INTO shots (footage_id, idx, start_s, end_s, description, has_product, product_ids_json, quality)
-                VALUES (?, 0, 0.0, 3.0, 'Cận cảnh nhẫn bạc S925', 0, '[]', 5)
-                """,
-                (ftg_id,),
-            ).lastrowid
-            or 0
-        )
-        s2 = int(
-            conn.execute(
-                """
-                INSERT INTO shots (footage_id, idx, start_s, end_s, description, has_product, product_ids_json, quality)
-                VALUES (?, 1, 2.5, 5.5, 'Lau sáng nhẫn bạc bằng khăn mềm', 0, '[]', 5)
-                """,
-                (ftg_id,),
-            ).lastrowid
-            or 0
-        )
+    paths = make_paths(tmp_path / "revoice_l14")
+    ftg_id, (s1, s2) = seed.clip_footage_shots(paths)
 
     cfg = load_settings(paths.config_file)
     cfg.voice.vi_provider = "khong_ton_tai"

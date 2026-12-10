@@ -1,47 +1,20 @@
 """Slow real-Chrome + GPU tests for P1 papercraft rendering (no mocks)."""
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from videocreator.app import create_app
-from videocreator.db import migrate, query_one
+from support.db import make_client, make_paths
+from support.media import ffprobe_nb_frames as _ffprobe_nb_frames
+from videocreator.db import query_one
 from videocreator.papercraft.engine import probe_papercraft_gpu
 from videocreator.papercraft.job import run_papercraft_render_job
 from videocreator.papercraft.store import create_papercraft_render, get_papercraft_render
-from videocreator.paths import find_ffmpeg_binary, get_paths
-from videocreator.pipeline.ffmpeg import run_subprocess_hidden
 from videocreator.pipeline.probe import probe_video
 from videocreator.workspaces import create_workspace
 
 pytestmark = pytest.mark.slow
-
-
-def _ffprobe_nb_frames(mp4: Path) -> int:
-    proc = run_subprocess_hidden(
-        [
-            find_ffmpeg_binary("ffprobe"),
-            "-v",
-            "error",
-            "-select_streams",
-            "v:0",
-            "-count_frames",
-            "-show_entries",
-            "stream=nb_frames,nb_read_frames",
-            "-of",
-            "json",
-            str(mp4),
-        ],
-        timeout=30,
-    )
-    assert proc.returncode == 0, proc.stderr
-    data = json.loads(proc.stdout or "{}")
-    stream = (data.get("streams") or [{}])[0]
-    raw = stream.get("nb_frames") or stream.get("nb_read_frames") or 0
-    return int(raw)
 
 
 def test_papercraft_real_gpu_render_4s(tmp_path: Path) -> None:
@@ -49,8 +22,7 @@ def test_papercraft_real_gpu_render_4s(tmp_path: Path) -> None:
     if not gpu.get("available"):
         pytest.skip(str(gpu.get("reason") or "GPU unavailable for papercraft"))
 
-    paths = get_paths(tmp_path / "Dữ liệu Đặng")
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / "Dữ liệu Đặng")
     ws_id = create_workspace(paths.db_file, name="Paper Slow Test", content_policy="full_ai")
 
     render = create_papercraft_render(
@@ -89,8 +61,8 @@ def test_papercraft_status_endpoint_with_gpu(tmp_path: Path) -> None:
     if not gpu.get("available"):
         pytest.skip(str(gpu.get("reason") or "GPU unavailable for papercraft"))
 
-    app = create_app(data_dir=tmp_path / "app_data", start_worker=False)
-    with TestClient(app) as client:
+    _app, client = make_client(tmp_path / "app_data")
+    with client:
         resp = client.get("/api/v1/papercraft/status")
         assert resp.status_code == 200
         data = resp.json()

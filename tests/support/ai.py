@@ -185,37 +185,45 @@ class RecordingTrendVisionProvider:
         *,
         thumbnails: list[Path] | None = None,
     ) -> TrendAnalysisSchema:
+        thumb_names = [p.name for p in (thumbnails or [])]
+        frame_dirs = {p.parent for p in (thumbnails or []) if p.name.startswith("frame_t")}
         self.calls.append(
             {
                 "video": video,
                 "prompt": prompt,
-                "thumb_names": [p.name for p in (thumbnails or [])],
+                "thumb_names": thumb_names,
+                "frame_dirs": frame_dirs,
             }
         )
         return schema.model_validate(
             {
-                "hook": "Mở đầu rõ ràng trong 3 giây đầu",
-                "hook_spoken": "Xin chào mọi người",
-                "hook_onscreen_text": "MẸO NHANH",
+                "hook": "Cận cảnh chọn bông tai cho mặt tròn",
+                "hook_spoken": "Gương mặt tròn thì nên chọn dáng nhỏ",
+                "hook_onscreen_text": "MẶT TRÒN ĐEO GÌ?",
                 "structure": [
                     {
                         "t": "0-3s",
                         "duration_s": 3.0,
                         "role": "hook",
-                        "what": "Giới thiệu chủ đề",
+                        "what": "So sánh hai kiểu bông tai",
+                        "visual_tags": ["closeup"],
                     },
                     {
                         "t": "3-6s",
                         "duration_s": 3.0,
                         "role": "payoff",
-                        "what": "Kết luận ngắn gọn",
+                        "what": "Đeo thử mẫu khuyên nhỏ",
+                        "visual_tags": ["wearing"],
                     },
                 ],
-                "cut_pace_s": 3.0,
-                "text_style": "chữ trắng viền đen",
+                "cut_pace_s": 9.9,
+                "text_style": "Chữ trắng viền đen giữa màn hình",
+                "music_mood": "Nhẹ nhàng, tinh tế",
+                "why_it_works": "Trả lời thẳng câu hỏi của người mặt tròn",
+                "analysis_mode": "video",
+                "reference_duration_s": 25.0,
                 "audio_mode": "voiceover",
-                "cta": "Lưu video để áp dụng",
-                "why_it_works": "Cấu trúc trực diện dễ theo dõi",
-                "remix_angle": "Áp dụng cùng nhịp cắt cho sản phẩm của kênh",
+                "hook_layout": "big_center_title",
+                "energy_level": "moderate",
             }
         )
