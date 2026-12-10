@@ -15,10 +15,14 @@ from videocreator import __version__
 from videocreator.api.mounts import (
     freecut_router,
     include_core_mounts_only,
+    launch_router,
     ui_fallback_router,
 )
 from videocreator.api.v1 import v1_router
-from videocreator.auth import NonLocalhostBasicAuthMiddleware
+from videocreator.auth import (
+    NonLocalhostBasicAuthMiddleware,
+    register_trusted_ui_origin,
+)
 from videocreator.config import load_settings
 from videocreator.db import migrate
 from videocreator.job_handlers import register_job_handlers
@@ -188,6 +192,8 @@ def create_app(
         if api_token is not None
         else (os.environ.get("VIDEOCREATOR_API_TOKEN") or "").strip() or None
     )
+    register_trusted_ui_origin(f"http://127.0.0.1:{initial_settings.port}")
+    register_trusted_ui_origin(f"http://localhost:{initial_settings.port}")
     app.state.paths = paths
     app.state.secrets = secrets
     app.state.worker = worker
@@ -214,5 +220,6 @@ def create_app(
     app.include_router(v1_router)
     app.include_router(freecut_router)
     app.include_router(ui_fallback_router)
+    app.include_router(launch_router)
 
     return app

@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import base64
+from collections.abc import Callable
 import secrets
 import threading
+import time
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlparse
 
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -18,8 +21,17 @@ LOCALHOST_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1"})
 SAFE_METHODS: frozenset[str] = frozenset({"GET", "HEAD", "OPTIONS", "TRACE"})
 PUBLIC_HEALTH_PATHS: frozenset[str] = frozenset({"/health", "/api/v1/health"})
 HMAC_WEBHOOK_PATHS: frozenset[str] = frozenset({"/api/v1/integrations/muse/webhook"})
+LAUNCH_PATH = "/__launch"
+LAUNCH_SESSION_COOKIE = "vc_session"
+LAUNCH_CODE_TTL_S = 60.0
 TOKEN_EXEMPT_PATHS: frozenset[str] = frozenset(
-    {"/health", "/api/v1/health", "/ui-unavailable", "/api/v1/integrations/muse/webhook"}
+    {
+        "/health",
+        "/api/v1/health",
+        "/ui-unavailable",
+        LAUNCH_PATH,
+        "/api/v1/integrations/muse/webhook",
+    }
 )
 API_TOKEN_HEADER = "x-vc-token"
 PROXIED_PREFIXES: tuple[str, ...] = (
@@ -52,6 +64,57 @@ def unregister_trusted_ui_origin(origin: str) -> None:
 def get_trusted_ui_origins() -> set[str]:
     with _TRUSTED_UI_LOCK:
         return set(_TRUSTED_UI_ORIGINS)
+
+
+def _ensure_launch_lock(app: Any) -> threading.Lock:
+    lock = getattr(app.state, "_launch_code_lock", None)
+    if lock is None:
+        with _TRUSTED_UI_LOCK:
+            lock = getattr(app.state, "_launch_code_lock", None)
+            if lock is None:
+                lock = threading.Lock()
+                app.state._launch_code_lock = lock
+    return lock
+
+
+def mint_launch_code(
+    app: Any,
+    *,
+    clock: Callable[[], float] | None = None,
+    ttl_s: float = LAUNCH_CODE_TTL_S,
+) -> str:
+    """Generates a single-use in-memory launch code on `app.state` valid for `ttl_s` seconds."""
+    clk = clock or time.monotonic
+    code = secrets.token_urlsafe(32)
+    expires_at = float(clk()) + float(ttl_s)
+    with _ensure_launch_lock(app):
+        app.state._pending_launch_code = (code, expires_at, clk)
+    return code
+
+
+def consume_launch_code(
+    app: Any,
+    given_code: str,
+    *,
+    clock: Callable[[], float] | None = None,
+) -> bool:
+    """Validates and consumes the pending launch code on `app.state` (single-use, 60s TTL)."""
+    candidate = (given_code or "").strip()
+    if not candidate:
+        return False
+    with _ensure_launch_lock(app):
+        pending = getattr(app.state, "_pending_launch_code", None)
+        if pending is None:
+            return False
+        stored_code, expires_at, stored_clk = pending
+        now = float((clock or stored_clk)())
+        if now > expires_at:
+            app.state._pending_launch_code = None
+            return False
+        if secrets.compare_digest(candidate, stored_code):
+            app.state._pending_launch_code = None
+            return True
+        return False
 
 
 def _normalize_host_port(netloc: str, default_scheme: str) -> str:
@@ -212,7 +275,10 @@ class NonLocalhostBasicAuthMiddleware(BaseHTTPMiddleware):
                 and not _is_oauth_callback_get(request)
             ):
                 given_token = (request.headers.get(API_TOKEN_HEADER) or "").strip()
-                if not given_token or not secrets.compare_digest(given_token, self.api_token):
+                given_cookie = (request.cookies.get(LAUNCH_SESSION_COOKIE) or "").strip()
+                header_ok = bool(given_token) and secrets.compare_digest(given_token, self.api_token)
+                cookie_ok = bool(given_cookie) and secrets.compare_digest(given_cookie, self.api_token)
+                if not (header_ok or cookie_ok):
                     return Response(content="Unauthorized (missing or invalid API token)", status_code=401)
             return await call_next(request)
 

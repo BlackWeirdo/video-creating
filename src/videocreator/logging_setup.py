@@ -13,7 +13,7 @@ MAX_LOG_BYTES = 5 * 1024 * 1024  # 5 MB
 BACKUP_COUNT = 5
 
 _URL_SECRET_PARAM_RE = re.compile(
-    r"([?&](?:access_token|refresh_token|client_secret|api_key|key|token)=)([^&#\s'\"]+)",
+    r"([?&](?:access_token|refresh_token|client_secret|api_key|key|token|code)=)([^&#\s'\"]+)",
     re.IGNORECASE,
 )
 _TG_BOT_URL_RE = re.compile(r"(https?://api\.telegram\.org/bot)([^/\s'\"]+)", re.IGNORECASE)

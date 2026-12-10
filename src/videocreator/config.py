@@ -134,8 +134,8 @@ class WebUIConfig(BaseModel):
         default_factory=lambda: [
             "http://localhost:3000",
             "http://127.0.0.1:3000",
-            "http://localhost:3200",
-            "http://127.0.0.1:3200",
+            "http://localhost:8765",
+            "http://127.0.0.1:8765",
         ]
     )
 
