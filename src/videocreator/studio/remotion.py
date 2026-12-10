@@ -166,6 +166,7 @@ def render_session(session_dir: Path, out_path: Path, *, timeout_s: int = 1800) 
         "Main",
         str(out_path),
         "--log=error",
+        "--offthreadvideo-cache-size-in-bytes=1073741824",
         f"--browser-executable={_headless_browser_path()}",
     ]
     env = {**os.environ, "CI": "1"}
