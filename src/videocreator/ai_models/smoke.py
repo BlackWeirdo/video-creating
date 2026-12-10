@@ -33,16 +33,11 @@ def _smoke_test_onnx_generic(model_id: str, target_path: Path) -> None:
         feed: dict[str, Any] = {}
         for inp in sess.get_inputs():
             concrete: list[int] = []
-            rank = len(inp.shape)
             for axis_idx, dim in enumerate(inp.shape):
                 if isinstance(dim, int) and dim > 0:
                     concrete.append(dim)
                 elif axis_idx == 0:
                     concrete.append(1)
-                elif model_id == "speaker_embedding_onnx":
-                    concrete.append(80 if axis_idx == rank - 1 else 64)
-                elif model_id == "paddle_lama_inpaint":
-                    concrete.append(512)
                 elif model_id == "rembg_u2net":
                     concrete.append(320)
                 else:
@@ -118,32 +113,6 @@ def verify_model_smoke_test(paths: AppPaths, model_id: str) -> dict[str, Any]:
                     raise RuntimeError("VieNeu-TTS smoke test returned empty audio")
             finally:
                 tts.close()
-        elif model_id == "nllb_200_distilled_600m_ct2":
-            import ctranslate2
-            import sentencepiece as spm
-
-            nllb_dir = target_path if target_path.is_dir() else target_path.parent
-            sp_model = nllb_dir / "sentencepiece.bpe.model"
-            sp = spm.SentencePieceProcessor(str(sp_model))
-            translator = ctranslate2.Translator(
-                str(nllb_dir),
-                device="cpu",
-                compute_type="int8",
-                inter_threads=1,
-                intra_threads=2,
-            )
-            try:
-                tokens = ["eng_Latn", *sp.encode("Hello", out_type=str), "</s>"]
-                out = translator.translate_batch(
-                    [tokens],
-                    target_prefix=[["vie_Latn"]],
-                    beam_size=1,
-                    max_decoding_length=24,
-                )
-                if not out or not out[0].hypotheses:
-                    raise RuntimeError("NLLB-200 smoke test returned no hypothesis")
-            finally:
-                del translator
         else:
             _smoke_test_onnx_generic(model_id, target_path)
         gc.collect()

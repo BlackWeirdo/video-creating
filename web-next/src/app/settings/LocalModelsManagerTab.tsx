@@ -73,11 +73,17 @@ export function LocalModelsManagerTab({
       </div>
 
       <div className="grid md:grid-cols-2 gap-3.5">
-        {localModels.map((m) => {
+        {localModels
+          .filter((m) => !m.retired || m.installed_on_disk || m.status === "ready")
+          .map((m) => {
+          const isRetired = Boolean(m.retired);
           const isNc = (m.license || "").includes("NC");
           let statusLabel = "Chưa tải";
           let statusTone: PillTone = "neutral";
-          if (m.status === "downloading") {
+          if (isRetired) {
+            statusLabel = `Không còn dùng — xóa để giải phóng ${m.size_mb} MB`;
+            statusTone = "amber";
+          } else if (m.status === "downloading") {
             statusLabel = `Đang tải (${Math.round((m.progress || 0) * 100)}%)`;
             statusTone = "sky";
           } else if (m.status === "downloaded") {
@@ -112,7 +118,7 @@ export function LocalModelsManagerTab({
                   <Badge tone={statusTone}>{statusLabel}</Badge>
                 </div>
 
-                {m.status === "downloading" && (
+                {!isRetired && m.status === "downloading" && (
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-canvas)]">
                     <div
                       className="h-full bg-[var(--c-solid)] transition-all duration-200"
@@ -123,17 +129,17 @@ export function LocalModelsManagerTab({
                   </div>
                 )}
 
-                {isNc && (
+                {!isRetired && isNc && (
                   <div className="text-[11.5px] text-[var(--st-amber-tx)]">
                     Lưu ý: Giấy phép phi thương mại — chỉ dùng làm đường dịch dự phòng khi mất mạng.
                   </div>
                 )}
-                {m.missing_python_pkgs && m.missing_python_pkgs.length > 0 && (
+                {!isRetired && m.missing_python_pkgs && m.missing_python_pkgs.length > 0 && (
                   <div className="text-[11.5px] text-[var(--st-amber-tx)]">
                     Thiếu thư viện: {m.missing_python_pkgs.join(", ")}
                   </div>
                 )}
-                {m.error && (
+                {!isRetired && m.error && (
                   <div className="text-[12px] text-[var(--st-rose-tx)] break-words">
                     {m.error}
                   </div>
@@ -141,7 +147,7 @@ export function LocalModelsManagerTab({
               </div>
 
               <div className="flex justify-end gap-2">
-                {m.status !== "ready" && (
+                {!isRetired && m.status !== "ready" && (
                   <Button
                     type="button"
                     size="sm"
@@ -169,7 +175,7 @@ export function LocalModelsManagerTab({
                   </Button>
                 )}
 
-                {m.installed_on_disk && m.status !== "ready" && (
+                {!isRetired && m.installed_on_disk && m.status !== "ready" && (
                   <Button
                     type="button"
                     size="sm"
@@ -221,7 +227,9 @@ export function LocalModelsManagerTab({
         title="Xác nhận gỡ mô hình AI cục bộ"
         description={
           removeTarget
-            ? `Gỡ tệp mô hình "${removeTarget.name}" (~${removeTarget.size_mb} MB) khỏi ổ cứng? Bạn có thể tải lại bất kỳ lúc nào.`
+            ? removeTarget.retired
+              ? `Gỡ tệp mô hình không còn dùng "${removeTarget.name}" (~${removeTarget.size_mb} MB) để giải phóng ổ cứng?`
+              : `Gỡ tệp mô hình "${removeTarget.name}" (~${removeTarget.size_mb} MB) khỏi ổ cứng? Bạn có thể tải lại bất kỳ lúc nào.`
             : ""
         }
       >

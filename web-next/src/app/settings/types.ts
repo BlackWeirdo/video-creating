@@ -6,6 +6,7 @@ export interface LocalModelRow {
   status: string;
   progress: number;
   installed_on_disk: boolean;
+  retired?: boolean;
   license?: string;
   smoke_tested?: boolean;
   missing_python_pkgs?: string[];

@@ -9,6 +9,14 @@ from videocreator.db import get_conn, query_all, query_one
 from videocreator.db_rows import parse_json_list
 from videocreator.paths import AppPaths
 
+RETIRED_MODEL_IDS: frozenset[str] = frozenset(
+    {
+        "nllb_200_distilled_600m_ct2",
+        "paddle_lama_inpaint",
+        "speaker_embedding_onnx",
+    }
+)
+
 
 def _find_missing_python_pkgs(pkgs: list[str]) -> list[str]:
     missing: list[str] = []
@@ -40,23 +48,26 @@ def _check_installed_on_disk(local_path: str, files: list[dict[str, Any]]) -> bo
 
 
 def model_row_to_dict(row: dict[str, Any]) -> dict[str, Any]:
+    model_id = str(row["model_id"])
+    is_retired = model_id in RETIRED_MODEL_IDS
     local_path = str(row.get("local_path") or "")
     files_raw = parse_json_list(row.get("files_json"))
     files: list[dict[str, Any]] = [f for f in files_raw if isinstance(f, dict)]
     req_pkgs = [
         str(x) for x in parse_json_list(row.get("requires_python_pkgs")) if str(x).strip()
     ]
-    missing_pkgs = _find_missing_python_pkgs(req_pkgs)
+    missing_pkgs = [] if is_retired else _find_missing_python_pkgs(req_pkgs)
     exists_on_disk = _check_installed_on_disk(local_path, files)
     return {
         "rowid": int(row["rowid"]) if row.get("rowid") is not None else 0,
-        "model_id": str(row["model_id"]),
+        "model_id": model_id,
         "name": str(row["name"]),
         "category": str(row["category"]),
         "size_mb": int(row.get("size_mb") or 0),
         "status": str(row["status"]),
         "local_path": local_path,
         "installed_on_disk": exists_on_disk,
+        "retired": is_retired,
         "sha256": str(row.get("sha256") or ""),
         "download_url": str(row.get("download_url") or ""),
         "files": files,
