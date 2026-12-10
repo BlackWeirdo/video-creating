@@ -58,31 +58,15 @@ def load_pending_plan_options(paths: AppPaths, suggestion_id: int) -> dict[str, 
         return {}
 
 
-def enqueue_plan_for_suggestion(
+def _merge_formula_shots_for_plan(
     paths: AppPaths,
-    suggestion_id: int,
+    *,
+    ws_id: int,
+    ws_aspect: str,
+    formula: dict[str, Any],
     ready_reqs: list[dict[str, Any]],
-) -> int | None:
-    """Builds updated suggestion formula, saves plan request params, and enqueues `plan` once unless the prior `plan` job failed."""
-    ref_key = -int(suggestion_id)
-    with get_write_conn(paths.db_file) as conn:
-        already = conn.execute(
-            "SELECT id FROM jobs WHERE kind = 'plan' AND ref_id = ? AND status != 'failed' ORDER BY id DESC LIMIT 1",
-            (ref_key,),
-        ).fetchone()
-        if already is not None:
-            return int(already["id"])
-
-    sug = query_one(paths.db_file, "SELECT * FROM suggestions WHERE id = ?", (int(suggestion_id),))
-    if sug is None:
-        return None
-    ws_id = int(sug.get("workspace_id") or 1)
-    ws = require_workspace(paths.db_file, ws_id)
-    ws_aspect = str(ws.get("default_aspect_ratio") or "9:16")
-
+) -> dict[str, Any]:
     ready_shot_ids = [int(r["shot_id"]) for r in ready_reqs if r.get("shot_id") is not None]
-
-    formula = load_suggestion_formula(paths.db_file, int(suggestion_id)) or {}
     usable_ids = existing_usable_shot_ids(paths, ws_id)
 
     beat_map_by_idx: dict[int, dict[str, Any]] = {}
@@ -175,13 +159,46 @@ def enqueue_plan_for_suggestion(
     formula["recommended_shot_ids"] = merged_rec_ids
     formula["beat_shot_map"] = [beat_map_by_idx[k] for k in sorted(beat_map_by_idx)]
     formula["required_shots"] = required_shots
+    return formula
+
+
+def enqueue_plan_for_suggestion(
+    paths: AppPaths,
+    suggestion_id: int,
+    ready_reqs: list[dict[str, Any]],
+) -> int | None:
+    """Builds updated suggestion formula, saves plan request params, and enqueues `plan` once unless the prior `plan` job failed."""
+    ref_key = -int(suggestion_id)
+    with get_write_conn(paths.db_file) as conn:
+        already = conn.execute(
+            "SELECT id FROM jobs WHERE kind = 'plan' AND ref_id = ? AND status != 'failed' ORDER BY id DESC LIMIT 1",
+            (ref_key,),
+        ).fetchone()
+        if already is not None:
+            return int(already["id"])
+
+    sug = query_one(paths.db_file, "SELECT * FROM suggestions WHERE id = ?", (int(suggestion_id),))
+    if sug is None:
+        return None
+    ws_id = int(sug.get("workspace_id") or 1)
+    ws = require_workspace(paths.db_file, ws_id)
+    ws_aspect = str(ws.get("default_aspect_ratio") or "9:16")
+
+    raw_formula = load_suggestion_formula(paths.db_file, int(suggestion_id)) or {}
+    formula = _merge_formula_shots_for_plan(
+        paths,
+        ws_id=ws_id,
+        ws_aspect=ws_aspect,
+        formula=raw_formula,
+        ready_reqs=ready_reqs,
+    )
 
     stored_formula = loads_or(sug.get("formula_json"), {})
     if not isinstance(stored_formula, dict):
         stored_formula = {}
-    stored_formula["recommended_shot_ids"] = merged_rec_ids
+    stored_formula["recommended_shot_ids"] = formula["recommended_shot_ids"]
     stored_formula["beat_shot_map"] = formula["beat_shot_map"]
-    stored_formula["required_shots"] = required_shots
+    stored_formula["required_shots"] = formula["required_shots"]
     with get_conn(paths.db_file) as conn:
         conn.execute(
             "UPDATE suggestions SET formula_json = ? WHERE id = ?",

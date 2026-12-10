@@ -68,154 +68,135 @@ def existing_usable_shot_ids(paths: AppPaths, workspace_id: int) -> set[int]:
     }
 
 
-def plan_missing_beats(paths: AppPaths, suggestion_id: int) -> list[dict[str, Any]]:
-    """Identifies beats in `suggestion_id` lacking a real matching shot in the workspace (Muse capped at 4)."""
-    sug = query_one(paths.db_file, "SELECT * FROM suggestions WHERE id = ?", (int(suggestion_id),))
-    if sug is None:
-        raise LookupError(f"Suggestion #{suggestion_id} not found")
+def _classify_structured_beat(
+    idx: int,
+    raw_b: dict[str, Any],
+    *,
+    sug_text: str,
+    ws_policy: str,
+    usable_ids: set[int],
+    allowed_paper_worlds: set[str],
+    muse_count: int,
+    paper_count: int,
+) -> tuple[dict[str, Any] | None, int, int]:
+    vsrc = str(raw_b.get("visual_source") or "footage").strip()
+    role = str(raw_b.get("role") or ("hook" if idx == 0 else "closeup")).strip() or "closeup"
+    desc = str(
+        raw_b.get("description") or raw_b.get("what") or sug_text or "Dynamic visual beat"
+    ).strip()
+    try:
+        dur_raw = float(raw_b.get("duration_s") or 4.0)
+    except (TypeError, ValueError):
+        dur_raw = 4.0
+    dur_sec = max(4, min(10, int(round(dur_raw))))
+    raw_sid = raw_b.get("shot_id")
+    sid_val: int | None = None
+    if raw_sid is not None:
+        try:
+            sid_val = int(raw_sid)
+        except (TypeError, ValueError):
+            sid_val = None
+    prod_vis = bool(raw_b.get("product_visible", False))
+    vtags = [str(t) for t in (raw_b.get("visual_tags") or []) if str(t).strip()]
 
-    ws_id = int(sug.get("workspace_id") or 1)
-    ws_row = query_one(
-        paths.db_file,
-        "SELECT content_policy FROM workspaces WHERE id = ?",
-        (ws_id,),
-    )
-    ws_policy = str((ws_row or {}).get("content_policy") or "strict_footage")
-    formula = load_suggestion_formula(paths.db_file, int(suggestion_id)) or {}
-    trend_analysis = (
-        formula.get("trend_analysis")
-        if isinstance(formula.get("trend_analysis"), dict)
-        else {}
-    )
-    usable_ids = existing_usable_shot_ids(paths, ws_id)
-    sug_text = str(sug.get("text") or "").strip()
+    base = {
+        "beat_idx": idx,
+        "role": role[:40],
+        "what": desc[:260],
+        "duration_s": dur_sec,
+        "product_visible": prod_vis,
+        "visual_tags": vtags[:8],
+    }
 
-    structured_beats = formula.get("beats")
-    if (
-        isinstance(structured_beats, list)
-        and structured_beats
-        and any(isinstance(b, dict) and "visual_source" in b for b in structured_beats)
-    ):
-        missing_structured: list[dict[str, Any]] = []
-        allowed_paper_worlds = set(channel_papercraft_worlds(paths.db_file, ws_id))
-        muse_count = 0
-        paper_count = 0
-        for idx, raw_b in enumerate(structured_beats):
-            if not isinstance(raw_b, dict):
-                continue
-            vsrc = str(raw_b.get("visual_source") or "footage").strip()
-            role = str(raw_b.get("role") or ("hook" if idx == 0 else "closeup")).strip() or "closeup"
-            desc = str(
-                raw_b.get("description")
-                or raw_b.get("what")
-                or sug_text
-                or "Dynamic visual beat"
-            ).strip()
-            try:
-                dur_raw = float(raw_b.get("duration_s") or 4.0)
-            except (TypeError, ValueError):
-                dur_raw = 4.0
-            dur_sec = max(4, min(10, int(round(dur_raw))))
-            raw_sid = raw_b.get("shot_id")
-            sid_val: int | None = None
-            if raw_sid is not None:
-                try:
-                    sid_val = int(raw_sid)
-                except (TypeError, ValueError):
-                    sid_val = None
-            prod_vis = bool(raw_b.get("product_visible", False))
-            vtags = [str(t) for t in (raw_b.get("visual_tags") or []) if str(t).strip()]
+    if vsrc == "footage":
+        if sid_val is not None and sid_val in usable_ids:
+            return None, muse_count, paper_count
+        if ws_policy not in ("hybrid_remix", "full_ai") or muse_count >= MAX_GENERATED_SCENES_PER_SUGGESTION:
+            return None, muse_count, paper_count
+        return {**base, "visual_source": "footage"}, muse_count + 1, paper_count
 
-            if vsrc == "footage":
-                if sid_val is not None and sid_val in usable_ids:
-                    continue
-                if ws_policy not in ("hybrid_remix", "full_ai"):
-                    continue
-                if muse_count >= MAX_GENERATED_SCENES_PER_SUGGESTION:
-                    continue
-                muse_count += 1
-                missing_structured.append(
-                    {
-                        "beat_idx": idx,
-                        "role": role[:40],
-                        "what": desc[:260],
-                        "duration_s": dur_sec,
-                        "visual_source": "footage",
-                        "product_visible": prod_vis,
-                        "visual_tags": vtags[:8],
-                    }
-                )
-            elif vsrc in ("ai_broll", "product_motion", "presenter"):
-                if muse_count >= MAX_GENERATED_SCENES_PER_SUGGESTION:
-                    continue
-                muse_count += 1
-                missing_structured.append(
-                    {
-                        "beat_idx": idx,
-                        "role": role[:40],
-                        "what": desc[:260],
-                        "duration_s": dur_sec,
-                        "visual_source": vsrc,
-                        "product_visible": prod_vis,
-                        "visual_tags": vtags[:8],
-                    }
-                )
-            elif vsrc == "papercraft":
-                world = str(raw_b.get("papercraft_world") or "").strip()
-                if (
-                    idx > 0
-                    and world in allowed_paper_worlds
-                    and paper_count < MAX_PAPERCRAFT_BEATS
-                ):
-                    preset, mood = resolve_papercraft_preset_and_mood(
-                        world,
-                        raw_b.get("papercraft_preset"),
-                        raw_b.get("papercraft_mood"),
-                    )
-                    paper_count += 1
-                    missing_structured.append(
-                        {
-                            "beat_idx": idx,
-                            "role": role[:40],
-                            "what": desc[:260],
-                            "duration_s": dur_sec,
-                            "visual_source": "papercraft",
-                            "papercraft_world": world,
-                            "papercraft_preset": preset,
-                            "papercraft_mood": mood,
-                            "product_visible": False,
-                            "visual_tags": vtags[:8],
-                        }
-                    )
-                else:
-                    if muse_count >= MAX_GENERATED_SCENES_PER_SUGGESTION:
-                        continue
-                    muse_count += 1
-                    missing_structured.append(
-                        {
-                            "beat_idx": idx,
-                            "role": role[:40],
-                            "what": desc[:260],
-                            "duration_s": dur_sec,
-                            "visual_source": "ai_broll",
-                            "product_visible": prod_vis,
-                            "visual_tags": vtags[:8],
-                        }
-                    )
-            elif vsrc == "text_card":
-                missing_structured.append(
-                    {
-                        "beat_idx": idx,
-                        "role": role[:40],
-                        "what": desc[:260],
-                        "duration_s": max(2, min(10, int(round(dur_raw)))),
-                        "visual_source": "text_card",
-                        "product_visible": False,
-                        "visual_tags": vtags[:8],
-                    }
-                )
-        return missing_structured
+    if vsrc in ("ai_broll", "product_motion", "presenter"):
+        if muse_count >= MAX_GENERATED_SCENES_PER_SUGGESTION:
+            return None, muse_count, paper_count
+        return {**base, "visual_source": vsrc}, muse_count + 1, paper_count
 
+    if vsrc == "papercraft":
+        world = str(raw_b.get("papercraft_world") or "").strip()
+        if idx > 0 and world in allowed_paper_worlds and paper_count < MAX_PAPERCRAFT_BEATS:
+            preset, mood = resolve_papercraft_preset_and_mood(
+                world,
+                raw_b.get("papercraft_preset"),
+                raw_b.get("papercraft_mood"),
+            )
+            return (
+                {
+                    **base,
+                    "visual_source": "papercraft",
+                    "papercraft_world": world,
+                    "papercraft_preset": preset,
+                    "papercraft_mood": mood,
+                    "product_visible": False,
+                },
+                muse_count,
+                paper_count + 1,
+            )
+        if muse_count >= MAX_GENERATED_SCENES_PER_SUGGESTION:
+            return None, muse_count, paper_count
+        return {**base, "visual_source": "ai_broll"}, muse_count + 1, paper_count
+
+    if vsrc == "text_card":
+        return (
+            {
+                **base,
+                "duration_s": max(2, min(10, int(round(dur_raw)))),
+                "visual_source": "text_card",
+                "product_visible": False,
+            },
+            muse_count,
+            paper_count,
+        )
+
+    return None, muse_count, paper_count
+
+
+def _plan_structured_missing_beats(
+    paths: AppPaths,
+    *,
+    ws_id: int,
+    ws_policy: str,
+    sug_text: str,
+    usable_ids: set[int],
+    structured_beats: list[Any],
+) -> list[dict[str, Any]]:
+    missing_structured: list[dict[str, Any]] = []
+    allowed_paper_worlds = set(channel_papercraft_worlds(paths.db_file, ws_id))
+    muse_count = 0
+    paper_count = 0
+    for idx, raw_b in enumerate(structured_beats):
+        if not isinstance(raw_b, dict):
+            continue
+        item, muse_count, paper_count = _classify_structured_beat(
+            idx,
+            raw_b,
+            sug_text=sug_text,
+            ws_policy=ws_policy,
+            usable_ids=usable_ids,
+            allowed_paper_worlds=allowed_paper_worlds,
+            muse_count=muse_count,
+            paper_count=paper_count,
+        )
+        if item is not None:
+            missing_structured.append(item)
+    return missing_structured
+
+
+def _plan_legacy_missing_beats(
+    formula: dict[str, Any],
+    trend_analysis: dict[str, Any],
+    *,
+    sug_text: str,
+    usable_ids: set[int],
+) -> list[dict[str, Any]]:
     raw_beats: list[Any] = []
     if isinstance(trend_analysis.get("structure"), list) and trend_analysis["structure"]:
         raw_beats = list(trend_analysis["structure"])
@@ -297,6 +278,51 @@ def plan_missing_beats(paths: AppPaths, suggestion_id: int) -> list[dict[str, An
             break
 
     return missing
+
+
+def plan_missing_beats(paths: AppPaths, suggestion_id: int) -> list[dict[str, Any]]:
+    """Identifies beats in `suggestion_id` lacking a real matching shot in the workspace (Muse capped at 4)."""
+    sug = query_one(paths.db_file, "SELECT * FROM suggestions WHERE id = ?", (int(suggestion_id),))
+    if sug is None:
+        raise LookupError(f"Suggestion #{suggestion_id} not found")
+
+    ws_id = int(sug.get("workspace_id") or 1)
+    ws_row = query_one(
+        paths.db_file,
+        "SELECT content_policy FROM workspaces WHERE id = ?",
+        (ws_id,),
+    )
+    ws_policy = str((ws_row or {}).get("content_policy") or "strict_footage")
+    formula = load_suggestion_formula(paths.db_file, int(suggestion_id)) or {}
+    trend_analysis = (
+        formula.get("trend_analysis")
+        if isinstance(formula.get("trend_analysis"), dict)
+        else {}
+    )
+    usable_ids = existing_usable_shot_ids(paths, ws_id)
+    sug_text = str(sug.get("text") or "").strip()
+
+    structured_beats = formula.get("beats")
+    if (
+        isinstance(structured_beats, list)
+        and structured_beats
+        and any(isinstance(b, dict) and "visual_source" in b for b in structured_beats)
+    ):
+        return _plan_structured_missing_beats(
+            paths,
+            ws_id=ws_id,
+            ws_policy=ws_policy,
+            sug_text=sug_text,
+            usable_ids=usable_ids,
+            structured_beats=structured_beats,
+        )
+
+    return _plan_legacy_missing_beats(
+        formula,
+        trend_analysis,
+        sug_text=sug_text,
+        usable_ids=usable_ids,
+    )
 
 
 def select_workspace_product(

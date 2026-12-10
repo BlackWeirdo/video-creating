@@ -93,6 +93,137 @@ def _enqueue_fidelity_retry_task(
     return int(new_task["id"])
 
 
+def _handle_fidelity_rejection(
+    paths: AppPaths,
+    *,
+    req_row: dict[str, Any],
+    task_row: dict[str, Any],
+    shot_id: int,
+    reason: str,
+) -> bool:
+    """Records fidelity rejection and queues one retry when eligible. Returns True if retry is in flight."""
+    req_id = int(req_row["id"])
+    attempts = int(req_row.get("attempts") or 1)
+    with get_conn(paths.db_file) as conn:
+        conn.execute(
+            """
+            UPDATE assets
+            SET meta_json = json_set(COALESCE(meta_json, '{}'), '$.fidelity_rejected', json('true'))
+            WHERE id = (SELECT asset_id FROM shots WHERE id = ?)
+            """,
+            (shot_id,),
+        )
+        conn.execute(
+            "UPDATE shots SET quality = 1, has_product = 0, product_ids_json = '[]' WHERE id = ?",
+            (shot_id,),
+        )
+        conn.execute(
+            "UPDATE asset_requests SET shot_id = ?, status = 'rejected', error = ? WHERE id = ?",
+            (shot_id, reason[:500], req_id),
+        )
+        record_audit(
+            conn,
+            actor="fidelity_check",
+            action="asset_resolver.fidelity_rejected",
+            object_type="asset_request",
+            object_id=req_id,
+            detail=f"shot={shot_id} attempt={attempts} reason={reason[:160]}",
+        )
+    if attempts < MAX_FIDELITY_ATTEMPTS:
+        try:
+            retry_tid = _enqueue_fidelity_retry_task(paths, req_row, task_row, reason)
+        except Exception as exc:
+            retry_tid = None
+            combined_err = f"{reason[:280]} | retry_failed: {str(exc)[:200]}"[:500]
+            logger.error(
+                "Failed to enqueue fidelity retry task for request #%d (shot #%d): %s",
+                req_id,
+                shot_id,
+                exc,
+            )
+            with get_conn(paths.db_file) as conn:
+                conn.execute(
+                    "UPDATE asset_requests SET status = 'rejected', error = ? WHERE id = ?",
+                    (combined_err, req_id),
+                )
+                record_audit(
+                    conn,
+                    actor="fidelity_check",
+                    action="asset_resolver.fidelity_retry_failed",
+                    object_type="asset_request",
+                    object_id=req_id,
+                    detail=f"shot={shot_id} err={str(exc)[:160]}",
+                )
+        if retry_tid is not None:
+            return True
+    return False
+
+
+def _handle_succeeded_muse_shot(
+    paths: AppPaths,
+    *,
+    req_row: dict[str, Any],
+    task_row: dict[str, Any],
+    vision_provider: AIProvider | None,
+) -> bool:
+    """Evaluates product fidelity on a succeeded Muse shot and updates `asset_requests`. Returns True to finalize."""
+    req_id = int(req_row["id"])
+    shot_id = int(task_row["shot_id"])
+    pid = int(req_row["product_id"]) if req_row.get("product_id") is not None else None
+    if pid is not None:
+        try:
+            passed, reason = check_product_fidelity(
+                paths,
+                shot_id,
+                pid,
+                vision_provider=vision_provider,
+            )
+        except Exception as exc:
+            err_msg = f"{FIDELITY_UNCHECKED_PREFIX} {str(exc)[:300]}"
+            logger.warning(
+                "Product fidelity check failed on shot #%d (request #%d); keeping shot for manual review: %s",
+                shot_id,
+                req_id,
+                exc,
+            )
+            with get_conn(paths.db_file) as conn:
+                conn.execute(
+                    "UPDATE asset_requests SET shot_id = ?, status = 'ready', error = ? WHERE id = ?",
+                    (shot_id, err_msg, req_id),
+                )
+                record_audit(
+                    conn,
+                    actor="fidelity_check",
+                    action="asset_resolver.fidelity_unchecked",
+                    object_type="asset_request",
+                    object_id=req_id,
+                    detail=f"shot={shot_id} err={str(exc)[:160]}",
+                )
+            return True
+
+        if not passed:
+            retry_in_flight = _handle_fidelity_rejection(
+                paths,
+                req_row=req_row,
+                task_row=task_row,
+                shot_id=shot_id,
+                reason=reason,
+            )
+            return not retry_in_flight
+
+    with get_conn(paths.db_file) as conn:
+        if pid is not None:
+            conn.execute(
+                "UPDATE shots SET has_product = 1, product_ids_json = ? WHERE id = ?",
+                (json.dumps([pid]), shot_id),
+            )
+        conn.execute(
+            "UPDATE asset_requests SET shot_id = ?, status = 'ready', error = NULL WHERE id = ?",
+            (shot_id, req_id),
+        )
+    return True
+
+
 def on_muse_task_finished(
     paths: AppPaths,
     task_row: dict[str, Any],
@@ -119,107 +250,14 @@ def on_muse_task_finished(
     t_status = str(task_row.get("status") or "")
 
     if t_status == "succeeded" and task_row.get("shot_id") is not None:
-        shot_id = int(task_row["shot_id"])
-        pid = int(req_row["product_id"]) if req_row.get("product_id") is not None else None
-        if pid is not None:
-            try:
-                passed, reason = check_product_fidelity(
-                    paths,
-                    shot_id,
-                    pid,
-                    vision_provider=vision_provider,
-                )
-            except Exception as exc:
-                err_msg = f"{FIDELITY_UNCHECKED_PREFIX} {str(exc)[:300]}"
-                logger.warning(
-                    "Product fidelity check failed on shot #%d (request #%d); keeping shot for manual review: %s",
-                    shot_id,
-                    req_id,
-                    exc,
-                )
-                with get_conn(paths.db_file) as conn:
-                    conn.execute(
-                        "UPDATE asset_requests SET shot_id = ?, status = 'ready', error = ? WHERE id = ?",
-                        (shot_id, err_msg, req_id),
-                    )
-                    record_audit(
-                        conn,
-                        actor="fidelity_check",
-                        action="asset_resolver.fidelity_unchecked",
-                        object_type="asset_request",
-                        object_id=req_id,
-                        detail=f"shot={shot_id} err={str(exc)[:160]}",
-                    )
-                finalize_suggestion_assets_into_plan(paths, suggestion_id)
-                return
-
-            if not passed:
-                attempts = int(req_row.get("attempts") or 1)
-                with get_conn(paths.db_file) as conn:
-                    conn.execute(
-                        """
-                        UPDATE assets
-                        SET meta_json = json_set(COALESCE(meta_json, '{}'), '$.fidelity_rejected', json('true'))
-                        WHERE id = (SELECT asset_id FROM shots WHERE id = ?)
-                        """,
-                        (shot_id,),
-                    )
-                    conn.execute(
-                        "UPDATE shots SET quality = 1, has_product = 0, product_ids_json = '[]' WHERE id = ?",
-                        (shot_id,),
-                    )
-                    conn.execute(
-                        "UPDATE asset_requests SET shot_id = ?, status = 'rejected', error = ? WHERE id = ?",
-                        (shot_id, reason[:500], req_id),
-                    )
-                    record_audit(
-                        conn,
-                        actor="fidelity_check",
-                        action="asset_resolver.fidelity_rejected",
-                        object_type="asset_request",
-                        object_id=req_id,
-                        detail=f"shot={shot_id} attempt={attempts} reason={reason[:160]}",
-                    )
-                if attempts < MAX_FIDELITY_ATTEMPTS:
-                    try:
-                        retry_tid = _enqueue_fidelity_retry_task(paths, req_row, task_row, reason)
-                    except Exception as exc:
-                        retry_tid = None
-                        combined_err = f"{reason[:280]} | retry_failed: {str(exc)[:200]}"[:500]
-                        logger.error(
-                            "Failed to enqueue fidelity retry task for request #%d (shot #%d): %s",
-                            req_id,
-                            shot_id,
-                            exc,
-                        )
-                        with get_conn(paths.db_file) as conn:
-                            conn.execute(
-                                "UPDATE asset_requests SET status = 'rejected', error = ? WHERE id = ?",
-                                (combined_err, req_id),
-                            )
-                            record_audit(
-                                conn,
-                                actor="fidelity_check",
-                                action="asset_resolver.fidelity_retry_failed",
-                                object_type="asset_request",
-                                object_id=req_id,
-                                detail=f"shot={shot_id} err={str(exc)[:160]}",
-                            )
-                    if retry_tid is not None:
-                        return
-                finalize_suggestion_assets_into_plan(paths, suggestion_id)
-                return
-
-        with get_conn(paths.db_file) as conn:
-            if pid is not None:
-                conn.execute(
-                    "UPDATE shots SET has_product = 1, product_ids_json = ? WHERE id = ?",
-                    (json.dumps([pid]), shot_id),
-                )
-            conn.execute(
-                "UPDATE asset_requests SET shot_id = ?, status = 'ready', error = NULL WHERE id = ?",
-                (shot_id, req_id),
-            )
+        should_finalize = _handle_succeeded_muse_shot(
+            paths,
+            req_row=req_row,
+            task_row=task_row,
+            vision_provider=vision_provider,
+        )
+        if not should_finalize:
+            return
     elif t_status in ("failed", "cancelled"):
         err = str(task_row.get("error") or f"Muse task {t_status}")[:500]
         next_status = "rejected" if str(req_row.get("status") or "") == "rejected" else "failed"
