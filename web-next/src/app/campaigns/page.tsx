@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   ArrowRight,
   Loader2,
   Pause,
@@ -248,6 +249,16 @@ export default function CampaignsPage() {
                       </Badge>
                     )}
                   </div>
+
+                  {camp.hold_reason && (
+                    <div
+                      role="status"
+                      className="rounded-[9px] border border-[var(--st-amber-bd)] bg-[var(--st-amber-bg)] px-3 py-2 text-[12px] text-[var(--st-amber-tx)] flex items-start gap-2"
+                    >
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span>{camp.hold_reason}</span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">

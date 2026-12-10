@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
+  AlertTriangle,
   ArrowLeft,
   BarChart3,
   CheckCircle2,
@@ -519,7 +520,18 @@ export default function CampaignDetailKanbanPage() {
               Kanban...
             </Card>
           ) : (
-            <CampaignKanbanBoard items={items} />
+            <div className="space-y-3">
+              {campaign?.hold_reason && (
+                <div
+                  role="status"
+                  className="rounded-[11px] border border-[var(--st-amber-bd)] bg-[var(--st-amber-bg)] px-4 py-2.5 text-[12.5px] text-[var(--st-amber-tx)] flex items-start gap-2"
+                >
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{campaign.hold_reason}</span>
+                </div>
+              )}
+              <CampaignKanbanBoard items={items} />
+            </div>
           )}
         </TabPanel>
 

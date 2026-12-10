@@ -250,9 +250,15 @@ def test_conductor_promotion_routing_mix_balancing_and_limits(tmp_path: Path) ->
     app = create_app(data_dir=tmp_path / "data_promo_cond", start_worker=False)
     paths = app.state.paths
 
-    ws_src = create_workspace(paths.db_file, name="Nguồn", niche="Review")
-    ws_dest = create_workspace(paths.db_file, name="Kênh Monetize", niche="Công nghệ")
-    ws_off = create_workspace(paths.db_file, name="Kênh Không Nhận", niche="Thể thao")
+    ws_src = create_workspace(
+        paths.db_file, name="Nguồn", niche="Review", content_policy="full_ai"
+    )
+    ws_dest = create_workspace(
+        paths.db_file, name="Kênh Monetize", niche="Công nghệ", content_policy="full_ai"
+    )
+    ws_off = create_workspace(
+        paths.db_file, name="Kênh Không Nhận", niche="Thể thao", content_policy="full_ai"
+    )
 
     for ws in (ws_dest, ws_off):
         update_channel_profile(paths.db_file, ws, {"stage": "monetize"})  # 60/40 mix

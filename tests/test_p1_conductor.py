@@ -446,7 +446,9 @@ def test_conductor_muse_budget_holds_idea_and_failed_video_retries_then_fails_on
 def test_campaigns_v1_api_d7_validation_and_plan_failure_no_retry(tmp_path: Path) -> None:
     app = create_app(data_dir=tmp_path / "data_api", start_worker=False)
     paths = app.state.paths
-    ws_a = create_workspace(paths.db_file, name="Kênh A", niche="Sách")
+    ws_a = create_workspace(
+        paths.db_file, name="Kênh A", niche="Sách", content_policy="full_ai"
+    )
     ws_b = create_workspace(paths.db_file, name="Kênh B", niche="Nhạc")
 
     offer_b = create_offer(paths.db_file, ws_b, name="Offer Kênh B", kind="own")

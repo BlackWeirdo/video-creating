@@ -219,7 +219,9 @@ def test_conductor_schedules_series_once_per_day_increments_number_and_prioritiz
 ) -> None:
     app = create_app(data_dir=tmp_path / "data_series_cond", start_worker=False)
     paths = app.state.paths
-    ws_id = create_workspace(paths.db_file, name="Kênh Gia Dụng", niche="Gia dụng")
+    ws_id = create_workspace(
+        paths.db_file, name="Kênh Gia Dụng", niche="Gia dụng", content_policy="full_ai"
+    )
 
     with get_conn(paths.db_file) as conn:
         fmt_other = int(

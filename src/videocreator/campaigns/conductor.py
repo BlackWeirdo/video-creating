@@ -10,7 +10,7 @@ from typing import Any
 from videocreator.ai import AIProvider
 from videocreator.ai.budget import app_timezone
 from videocreator.campaigns.cross_promo import due_cross_promotions
-from videocreator.campaigns.crud import TERMINAL_CONTENT_STAGES
+from videocreator.campaigns.crud import TERMINAL_CONTENT_STAGES, campaign_hold_reason
 from videocreator.campaigns.router import choose_promo_offer, eligible_promotion_offers
 from videocreator.campaigns.series import due_series, render_episode_title
 from videocreator.campaigns.variants import (
@@ -196,6 +196,8 @@ def _run_conductor_tick_locked(
         "variants_resolved": 0,
         "failed": 0,
         "held_by_budget": 0,
+        "held_backlog": 0,
+        "held_no_footage": 0,
         "no_candidates": 0,
         "offer_inactive": 0,
         "explore": 0,
@@ -599,6 +601,11 @@ def _run_conductor_tick_locked(
         )
         total_today = len(today_rows)
         if total_today >= daily_target:
+            continue
+
+        hold = campaign_hold_reason(paths.db_file, camp)
+        if hold is not None:
+            stats[f"held_{hold[0]}"] += 1
             continue
 
         growth_today = sum(1 for r in today_rows if str(r["kind"]) == "growth")

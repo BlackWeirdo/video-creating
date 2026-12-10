@@ -66,6 +66,7 @@ export interface CampaignRecord {
   accept_promotions?: boolean;
   budgets: CampaignBudgets;
   stage_counts: Record<string, number>;
+  hold_reason?: string | null;
   created_at: string;
 }
 
@@ -101,6 +102,8 @@ export interface ConductorTickResult {
   variants_resolved?: number;
   failed: number;
   held_by_budget: number;
+  held_backlog?: number;
+  held_no_footage?: number;
   no_candidates: number;
   offer_inactive: number;
   explore?: number;

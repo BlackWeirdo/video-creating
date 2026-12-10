@@ -10,6 +10,7 @@ from typing import Any
 from videocreator.db import get_conn, query_all, query_one, record_audit
 from videocreator.jsonutil import loads_or
 from videocreator.offers import get_offer
+from videocreator.pipeline.assembly import count_workspace_shots
 from videocreator.pipeline.asset_resolver import (
     MAX_GENERATED_SCENES_PER_SUGGESTION,
     summarize_asset_requests_by_suggestion,
@@ -35,8 +36,22 @@ VALID_CONTENT_STAGES: tuple[str, ...] = (
 TERMINAL_CONTENT_STAGES: tuple[str, ...] = ("posted", "failed", "dropped")
 VALID_BUDGET_KEYS: tuple[str, ...] = ("muse_tasks_per_day", "renders_per_day")
 AUTONOMY_NEEDED_CLEAN = 10
+BACKLOG_HOLD_FACTOR = 2
 AUTONOMY_L3_NEEDED_DAYS = 14
 AUTONOMY_L3_NEEDED_APPROVED = 10
+
+_MSG_NO_FOOTAGE = (
+    "Kênh chỉ dùng cảnh quay thật nhưng Kho Footage & Shot đang trống. "
+    "Nạp và phân tích footage để chiến dịch tạo nội dung tiếp."
+)
+_MSG_BACKLOG_NO_ACCOUNT = (
+    "Đang có {n} video chờ duyệt hoặc chờ lịch đăng (tối đa {cap}) và kênh chưa nối tài khoản đăng bài nào. "
+    "Nối tài khoản ở trang Duyệt & Lịch đăng để video được xếp lịch; chiến dịch sẽ tạo tiếp khi bớt tồn đọng."
+)
+_MSG_BACKLOG = (
+    "Đang có {n} video chờ duyệt hoặc chờ lịch đăng (tối đa {cap}). "
+    "Duyệt hoặc từ chối bớt ở trang Duyệt & Lịch đăng để chiến dịch tạo tiếp."
+)
 DECIDED_VIDEO_STATUSES: tuple[str, ...] = (
     "approved",
     "scheduled",
@@ -332,6 +347,40 @@ def has_active_campaign(db_file: Path, workspace_id: int | None) -> bool:
         return False
 
 
+def campaign_hold_reason(
+    db_file: Path, campaign: dict[str, Any]
+) -> tuple[str, str] | None:
+    """Returns `(code, message_vi)` when new item generation for `campaign` should be held (D6–D8)."""
+    ws_id = int(campaign["workspace_id"])
+    ws_row = query_one(
+        db_file, "SELECT content_policy FROM workspaces WHERE id = ?", (ws_id,)
+    )
+    policy = str((ws_row or {}).get("content_policy") or "strict_footage").strip().lower()
+    if policy == "strict_footage" and count_workspace_shots(db_file, ws_id) == 0:
+        return ("no_footage", _MSG_NO_FOOTAGE)
+
+    cid = int(campaign["id"])
+    daily_target = max(1, int(campaign.get("daily_target") or 2))
+    cap = BACKLOG_HOLD_FACTOR * daily_target
+    cnt_row = query_one(
+        db_file,
+        "SELECT COUNT(*) AS n FROM content_items WHERE campaign_id = ? AND stage IN ('ready', 'approved')",
+        (cid,),
+    )
+    n = int((cnt_row or {}).get("n") or 0)
+    if n >= cap:
+        acc_row = query_one(
+            db_file,
+            "SELECT COUNT(*) AS c FROM accounts WHERE workspace_id = ? AND enabled = 1",
+            (ws_id,),
+        )
+        enabled_accounts = int((acc_row or {}).get("c") or 0)
+        tpl = _MSG_BACKLOG_NO_ACCOUNT if enabled_accounts == 0 else _MSG_BACKLOG
+        return ("backlog", tpl.format(n=n, cap=cap))
+
+    return None
+
+
 def _serialize_campaign(
     db_file: Path,
     row: dict[str, Any],
@@ -361,13 +410,15 @@ def _serialize_campaign(
             (cid,),
         )
         counts = {str(r["stage"]): int(r["cnt"] or 0) for r in agg_rows}
+    status_str = str(row.get("status") or "active")
+    hold = campaign_hold_reason(db_file, row) if status_str == "active" else None
     return {
         "id": cid,
         "workspace_id": int(row["workspace_id"]),
         "offer_id": int(row["offer_id"]) if row.get("offer_id") is not None else None,
         "offer": offer_summary,
         "name": str(row.get("name") or ""),
-        "status": str(row.get("status") or "active"),
+        "status": status_str,
         "daily_target": int(row.get("daily_target") or 2),
         "autonomy_level": int(row.get("autonomy_level") or 1),
         "autonomy_changed_at": row.get("autonomy_changed_at"),
@@ -377,6 +428,7 @@ def _serialize_campaign(
         "accept_promotions": bool(row.get("accept_promotions")),
         "budgets": budgets,
         "stage_counts": counts,
+        "hold_reason": hold[1] if hold is not None else None,
         "created_at": str(row.get("created_at") or ""),
     }
 

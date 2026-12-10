@@ -497,7 +497,12 @@ def test_select_suggestion_candidates_preferred_format_and_conductor_wiring_and_
 ) -> None:
     app = create_app(data_dir=tmp_path / "data_conductor_loop", start_worker=False)
     paths = app.state.paths
-    ws_id = create_workspace(paths.db_file, name="Kênh Điều Phối Học", niche="Chăm sóc da")
+    ws_id = create_workspace(
+        paths.db_file,
+        name="Kênh Điều Phối Học",
+        niche="Chăm sóc da",
+        content_policy="full_ai",
+    )
 
     update_channel_profile(
         paths.db_file,
