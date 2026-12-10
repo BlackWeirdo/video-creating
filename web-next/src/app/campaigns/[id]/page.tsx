@@ -4,7 +4,6 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
-  AlertTriangle,
   ArrowLeft,
   BarChart3,
   CheckCircle2,
@@ -23,33 +22,27 @@ import { apiFetch } from "@/lib/api";
 import { useApiQuery } from "@/hooks/useApiQuery";
 import type {
   CampaignRecord,
-  CampaignStatus,
   ConductorTickResult,
   ContentItemRecord,
 } from "@/app/campaigns/types";
 import { CampaignKanbanBoard } from "@/app/campaigns/_components/CampaignKanbanBoard";
 import { CampaignResultsTab } from "@/app/campaigns/_components/CampaignResultsTab";
+import {
+  CAMPAIGN_STATUS_BADGE,
+  CampaignStageSummary,
+  EndCampaignDialog,
+} from "@/app/campaigns/_components/CampaignStageSummary";
 import { PageHeader } from "@/components/vc/PageHeader";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SelectBox } from "@/components/ui/form-controls";
 import {
-  ModalDialog,
   TabPanel,
   TabsBar,
   TabsRoot,
   TabTrigger,
 } from "@/components/ui/overlays";
-
-const STATUS_BADGE: Record<
-  CampaignStatus,
-  { label: string; tone: "emerald" | "amber" | "neutral" }
-> = {
-  active: { label: "Đang chạy", tone: "emerald" },
-  paused: { label: "Tạm dừng", tone: "amber" },
-  ended: { label: "Đã kết thúc", tone: "neutral" },
-};
 
 interface CampaignKanbanBundle {
   campaign: CampaignRecord;
@@ -245,8 +238,8 @@ export default function CampaignDetailKanbanPage() {
   };
 
   const stMeta = campaign
-    ? STATUS_BADGE[campaign.status] || STATUS_BADGE.active
-    : STATUS_BADGE.active;
+    ? CAMPAIGN_STATUS_BADGE[campaign.status] || CAMPAIGN_STATUS_BADGE.active
+    : CAMPAIGN_STATUS_BADGE.active;
   const elig = campaign?.autonomy_eligibility;
   const elig3 = campaign?.autonomy_level3_eligibility;
   const readyCount = items.filter((it) => it.stage === "ready").length;
@@ -521,14 +514,11 @@ export default function CampaignDetailKanbanPage() {
             </Card>
           ) : (
             <div className="space-y-3">
-              {campaign?.hold_reason && (
-                <div
-                  role="status"
-                  className="rounded-[11px] border border-[var(--st-amber-bd)] bg-[var(--st-amber-bg)] px-4 py-2.5 text-[12.5px] text-[var(--st-amber-tx)] flex items-start gap-2"
-                >
-                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{campaign.hold_reason}</span>
-                </div>
+              {campaign && (
+                <CampaignStageSummary
+                  stageCounts={campaign.stage_counts}
+                  holdReason={campaign.hold_reason}
+                />
               )}
               <CampaignKanbanBoard items={items} />
             </div>
@@ -543,37 +533,12 @@ export default function CampaignDetailKanbanPage() {
         </TabPanel>
       </TabsRoot>
 
-      <ModalDialog
-        open={Boolean(endTarget)}
-        onOpenChange={(o) => {
-          if (!o && !busyAction) setEndTarget(null);
-        }}
-        title="Kết thúc chiến dịch"
-        description={
-          endTarget
-            ? `Kết thúc chiến dịch "${endTarget.name}"? Chiến dịch đã kết thúc không thể mở lại; Conductor sẽ ngừng tạo ý tưởng mới cho chiến dịch này.`
-            : ""
-        }
-      >
-        <div className="flex justify-end gap-2 pt-2">
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={busyAction}
-            onClick={() => setEndTarget(null)}
-          >
-            Hủy
-          </Button>
-          <Button
-            type="button"
-            variant="danger"
-            disabled={busyAction}
-            onClick={() => void confirmEnd()}
-          >
-            Xác nhận kết thúc
-          </Button>
-        </div>
-      </ModalDialog>
+      <EndCampaignDialog
+        target={endTarget}
+        busy={busyAction}
+        onCancel={() => setEndTarget(null)}
+        onConfirm={() => void confirmEnd()}
+      />
     </div>
   );
 }

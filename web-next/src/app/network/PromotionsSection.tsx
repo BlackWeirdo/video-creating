@@ -1,18 +1,16 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import {
-  Loader2,
-  Megaphone,
-  Pause,
-  Play,
-  Plus,
-  RefreshCw,
-  Square,
-} from "lucide-react";
+import { Loader2, Megaphone, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { apiFetch } from "@/lib/api";
 import { useApiQuery } from "@/hooks/useApiQuery";
+import {
+  type ChannelOption,
+  ChannelSelectField,
+  PromotionStatusActions,
+  PromotionStatusBadge,
+} from "@/app/network/PromotionShared";
 import { Card, SectionHeading } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -60,26 +58,12 @@ interface PromotionRecord {
   ineligible_channels: IneligibleChannelRow[];
 }
 
-interface ChannelOption {
-  workspace_id: number;
-  name: string;
-}
-
 interface OfferOption {
   id: number;
   name: string;
   kind: string;
   status: string;
 }
-
-const PROMO_STATUS_META: Record<
-  string,
-  { label: string; tone: "emerald" | "amber" | "neutral" }
-> = {
-  active: { label: "Đang chạy", tone: "emerald" },
-  paused: { label: "Tạm dừng", tone: "amber" },
-  ended: { label: "Đã kết thúc", tone: "neutral" },
-};
 
 export function PromotionsSection({ channels }: { channels: ChannelOption[] }) {
   const [sourceWsId, setSourceWsId] = useState<string>("");
@@ -242,20 +226,13 @@ export function PromotionsSection({ channels }: { channels: ChannelOption[] }) {
         className="space-y-3 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5"
       >
         <div className="grid md:grid-cols-3 gap-3">
-          <div>
-            <FieldLabel htmlFor="promo-ws">Kênh nguồn *</FieldLabel>
-            <SelectBox
-              id="promo-ws"
-              value={sourceWsId}
-              onChange={(e) => setSourceWsId(e.target.value)}
-            >
-              {channels.map((ch) => (
-                <option key={ch.workspace_id} value={String(ch.workspace_id)}>
-                  {ch.name}
-                </option>
-              ))}
-            </SelectBox>
-          </div>
+          <ChannelSelectField
+            id="promo-ws"
+            label="Kênh nguồn *"
+            value={sourceWsId}
+            channels={channels}
+            onChange={setSourceWsId}
+          />
           <div>
             <FieldLabel htmlFor="promo-offer">Offer (active) *</FieldLabel>
             <SelectBox
@@ -360,7 +337,6 @@ export function PromotionsSection({ channels }: { channels: ChannelOption[] }) {
       ) : (
         <div className="space-y-3">
           {promotions.map((promo) => {
-            const stMeta = PROMO_STATUS_META[promo.status] || PROMO_STATUS_META.active;
             const busy = busyPromoId === promo.id;
             return (
               <div
@@ -373,7 +349,7 @@ export function PromotionsSection({ channels }: { channels: ChannelOption[] }) {
                       <strong className="text-[14px] text-[var(--text-primary)]">
                         {promo.name}
                       </strong>
-                      <Badge tone={stMeta.tone}>{stMeta.label}</Badge>
+                      <PromotionStatusBadge status={promo.status} />
                       <Badge tone="cluster" className="tabular-nums">
                         Tối đa {promo.max_items_per_channel} item/kênh
                       </Badge>
@@ -389,52 +365,14 @@ export function PromotionsSection({ channels }: { channels: ChannelOption[] }) {
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {promo.status !== "ended" && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        disabled={busy}
-                        onClick={() => void handleReassign(promo.id)}
-                      >
-                        <RefreshCw className="w-3.5 h-3.5" /> Chấm lại
-                      </Button>
-                    )}
-                    {promo.status === "active" && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        disabled={busy}
-                        onClick={() => void handleStatusChange(promo.id, "paused")}
-                      >
-                        <Pause className="w-3.5 h-3.5" /> Tạm dừng
-                      </Button>
-                    )}
-                    {promo.status === "paused" && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        disabled={busy}
-                        onClick={() => void handleStatusChange(promo.id, "active")}
-                      >
-                        <Play className="w-3.5 h-3.5" /> Tiếp tục
-                      </Button>
-                    )}
-                    {promo.status !== "ended" && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="danger"
-                        disabled={busy}
-                        onClick={() => void handleStatusChange(promo.id, "ended")}
-                      >
-                        <Square className="w-3.5 h-3.5" /> Kết thúc
-                      </Button>
-                    )}
-                  </div>
+                  <PromotionStatusActions
+                    status={promo.status}
+                    busy={busy}
+                    onReassign={() => void handleReassign(promo.id)}
+                    onChangeStatus={(next) =>
+                      void handleStatusChange(promo.id, next)
+                    }
+                  />
                 </div>
 
                 <div className="overflow-x-auto">

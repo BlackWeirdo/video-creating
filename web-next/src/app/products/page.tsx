@@ -1,11 +1,17 @@
 "use client";
 
 import React, { useState } from "react";
-import { FolderKanban, Loader2, Plus, Trash2 } from "lucide-react";
+import { FolderKanban, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiFetch, useWorkspace } from "@/lib/api";
 import { useApiQuery } from "@/hooks/useApiQuery";
 import type { Product } from "@/app/products/types";
+import {
+  CatalogTextField,
+  ConfirmDeleteDialog,
+  FormErrorBanner,
+  SaveSubmitButton,
+} from "@/app/products/CatalogFormBlocks";
 import {
   ProductImagesManager,
   StagedProductImagePicker,
@@ -16,8 +22,7 @@ import { EmptyState } from "@/components/vc/StatCard";
 import { Card, SectionHeading } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { FieldLabel, TextareaBox, TextInput } from "@/components/ui/form-controls";
-import { ModalDialog } from "@/components/ui/overlays";
+import { FieldLabel, TextareaBox } from "@/components/ui/form-controls";
 
 const FACT_LABELS: Record<string, string> = {
   stone: "Đá / Chi tiết",
@@ -119,14 +124,7 @@ export default function ProductsPage() {
         description="Mọi thông số chất liệu, kích thước, giá niêm yết và ảnh tham chiếu tại đây là nguồn sự thật để AI viết lời thoại và giữ đúng ngoại hình sản phẩm."
       />
 
-      {err && (
-        <div
-          role="alert"
-          className="rounded-[11px] border border-[var(--st-rose-bd)] bg-[var(--st-rose-bg)] px-4 py-2.5 text-[13px] text-[var(--st-rose-tx)]"
-        >
-          {err}
-        </div>
-      )}
+      <FormErrorBanner message={err} />
 
       <Card tinted>
         <form onSubmit={handleCreate} className="space-y-4">
@@ -135,61 +133,49 @@ export default function ProductsPage() {
           </SectionHeading>
 
           <div className="grid md:grid-cols-2 gap-3.5">
-            <div>
-              <FieldLabel htmlFor="prd-name">Tên sản phẩm *</FieldLabel>
-              <TextInput
-                id="prd-name"
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="VD: Dây chuyền Bạc Hồ Điệp S925"
-              />
-            </div>
-            <div>
-              <FieldLabel htmlFor="prd-mat">Chất liệu chính</FieldLabel>
-              <TextInput
-                id="prd-mat"
-                value={material}
-                onChange={(e) => setMaterial(e.target.value)}
-                placeholder="VD: Bạc S925 nguyên khối phủ bạch kim"
-              />
-            </div>
-            <div>
-              <FieldLabel htmlFor="prd-stone">Đá / Chi tiết đính kèm</FieldLabel>
-              <TextInput
-                id="prd-stone"
-                value={stone}
-                onChange={(e) => setStone(e.target.value)}
-                placeholder="VD: Đá CZ 5A giác cắt kim cương"
-              />
-            </div>
-            <div>
-              <FieldLabel htmlFor="prd-size">Kích thước / Trọng lượng</FieldLabel>
-              <TextInput
-                id="prd-size"
-                value={size}
-                onChange={(e) => setSize(e.target.value)}
-                placeholder="VD: Dây 40+5cm • 3.8g"
-              />
-            </div>
-            <div>
-              <FieldLabel htmlFor="prd-craft">Kỹ thuật chế tác</FieldLabel>
-              <TextInput
-                id="prd-craft"
-                value={craftsmanship}
-                onChange={(e) => setCraftsmanship(e.target.value)}
-                placeholder="VD: Đánh bóng gương thủ công"
-              />
-            </div>
-            <div>
-              <FieldLabel htmlFor="prd-price">Giá bán niêm yết</FieldLabel>
-              <TextInput
-                id="prd-price"
-                value={price}
-                onChange={(e) => setPrice(e.target.value)}
-                placeholder="VD: 389.000đ"
-              />
-            </div>
+            <CatalogTextField
+              id="prd-name"
+              label="Tên sản phẩm *"
+              required
+              value={name}
+              onChange={setName}
+              placeholder="VD: Dây chuyền Bạc Hồ Điệp S925"
+            />
+            <CatalogTextField
+              id="prd-mat"
+              label="Chất liệu chính"
+              value={material}
+              onChange={setMaterial}
+              placeholder="VD: Bạc S925 nguyên khối phủ bạch kim"
+            />
+            <CatalogTextField
+              id="prd-stone"
+              label="Đá / Chi tiết đính kèm"
+              value={stone}
+              onChange={setStone}
+              placeholder="VD: Đá CZ 5A giác cắt kim cương"
+            />
+            <CatalogTextField
+              id="prd-size"
+              label="Kích thước / Trọng lượng"
+              value={size}
+              onChange={setSize}
+              placeholder="VD: Dây 40+5cm • 3.8g"
+            />
+            <CatalogTextField
+              id="prd-craft"
+              label="Kỹ thuật chế tác"
+              value={craftsmanship}
+              onChange={setCraftsmanship}
+              placeholder="VD: Đánh bóng gương thủ công"
+            />
+            <CatalogTextField
+              id="prd-price"
+              label="Giá bán niêm yết"
+              value={price}
+              onChange={setPrice}
+              placeholder="VD: 389.000đ"
+            />
           </div>
 
           <div>
@@ -211,15 +197,7 @@ export default function ProductsPage() {
             onChangeStagedFiles={setStagedFiles}
           />
 
-          <Button type="submit" disabled={submitting}>
-            {submitting ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" /> Đang lưu...
-              </>
-            ) : (
-              "Lưu Sản Phẩm"
-            )}
-          </Button>
+          <SaveSubmitButton submitting={submitting} label="Lưu Sản Phẩm" />
         </form>
       </Card>
 
@@ -283,35 +261,18 @@ export default function ProductsPage() {
         </div>
       )}
 
-      <ModalDialog
+      <ConfirmDeleteDialog
         open={Boolean(deleteTarget)}
-        onOpenChange={(o) => {
-          if (!o) setDeleteTarget(null);
-        }}
         title="Ẩn sản phẩm khỏi danh mục"
         description={
           deleteTarget
             ? `Bạn có chắc muốn ẩn sản phẩm "${deleteTarget.name}" khỏi Workspace hiện tại không?`
             : ""
         }
-      >
-        <div className="flex justify-end gap-2 pt-2">
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => setDeleteTarget(null)}
-          >
-            Hủy
-          </Button>
-          <Button
-            type="button"
-            variant="danger"
-            onClick={() => void confirmDelete()}
-          >
-            Ẩn sản phẩm
-          </Button>
-        </div>
-      </ModalDialog>
+        confirmLabel="Ẩn sản phẩm"
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => void confirmDelete()}
+      />
     </div>
   );
 }

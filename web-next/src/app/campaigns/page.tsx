@@ -4,7 +4,6 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  AlertTriangle,
   ArrowRight,
   Loader2,
   Pause,
@@ -20,24 +19,18 @@ import { apiFetch, useWorkspace } from "@/lib/api";
 import { useApiQuery } from "@/hooks/useApiQuery";
 import type {
   CampaignRecord,
-  CampaignStatus,
   ConductorTickResult,
 } from "@/app/campaigns/types";
+import {
+  CAMPAIGN_STATUS_BADGE,
+  CampaignStageSummary,
+  EndCampaignDialog,
+} from "@/app/campaigns/_components/CampaignStageSummary";
 import { CampaignWizardModal } from "@/app/campaigns/_components/CampaignWizardModal";
 import { PageHeader } from "@/components/vc/PageHeader";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ModalDialog } from "@/components/ui/overlays";
-
-const STATUS_BADGE: Record<
-  CampaignStatus,
-  { label: string; tone: "emerald" | "amber" | "neutral" }
-> = {
-  active: { label: "Đang chạy", tone: "emerald" },
-  paused: { label: "Tạm dừng", tone: "amber" },
-  ended: { label: "Đã kết thúc", tone: "neutral" },
-};
 
 export default function CampaignsPage() {
   const router = useRouter();
@@ -178,18 +171,8 @@ export default function CampaignsPage() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {campaigns.map((camp) => {
-            const stMeta = STATUS_BADGE[camp.status] || STATUS_BADGE.active;
-            const counts = camp.stage_counts || {};
-            const ideaCnt = (counts.idea || 0) + (counts.accepted || 0);
-            const inFlightCnt =
-              (counts.assets || 0) +
-              (counts.scripting || 0) +
-              (counts.rendering || 0) +
-              (counts.qa || 0);
-            const readyCnt = counts.ready || 0;
-            const approvedCnt = counts.approved || 0;
-            const postedCnt = (counts.scheduled || 0) + (counts.posted || 0);
-            const failedCnt = counts.failed || 0;
+            const stMeta =
+              CAMPAIGN_STATUS_BADGE[camp.status] || CAMPAIGN_STATUS_BADGE.active;
             const isBusy = busyId === camp.id;
 
             return (
@@ -225,40 +208,10 @@ export default function CampaignsPage() {
                     <Badge tone={stMeta.tone}>{stMeta.label}</Badge>
                   </div>
 
-                  <div className="flex flex-wrap gap-1.5">
-                    <Badge tone="neutral" className="tabular-nums">
-                      Ý tưởng: {ideaCnt}
-                    </Badge>
-                    <Badge tone="sky" className="tabular-nums">
-                      Đang sản xuất: {inFlightCnt}
-                    </Badge>
-                    <Badge tone="emerald" className="tabular-nums">
-                      Sẵn sàng duyệt: {readyCnt}
-                    </Badge>
-                    {approvedCnt > 0 && (
-                      <Badge tone="amber" className="tabular-nums">
-                        Đã duyệt · chờ lịch: {approvedCnt}
-                      </Badge>
-                    )}
-                    <Badge tone="cluster" className="tabular-nums">
-                      Lên lịch / Đăng: {postedCnt}
-                    </Badge>
-                    {failedCnt > 0 && (
-                      <Badge tone="rose" className="tabular-nums">
-                        Lỗi: {failedCnt}
-                      </Badge>
-                    )}
-                  </div>
-
-                  {camp.hold_reason && (
-                    <div
-                      role="status"
-                      className="rounded-[9px] border border-[var(--st-amber-bd)] bg-[var(--st-amber-bg)] px-3 py-2 text-[12px] text-[var(--st-amber-tx)] flex items-start gap-2"
-                    >
-                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                      <span>{camp.hold_reason}</span>
-                    </div>
-                  )}
+                  <CampaignStageSummary
+                    stageCounts={camp.stage_counts}
+                    holdReason={camp.hold_reason}
+                  />
                 </div>
 
                 <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
@@ -335,39 +288,12 @@ export default function CampaignsPage() {
         }}
       />
 
-      <ModalDialog
-        open={Boolean(endTarget)}
-        onOpenChange={(o) => {
-          if (!o && (endTarget === null || busyId !== endTarget.id)) {
-            setEndTarget(null);
-          }
-        }}
-        title="Kết thúc chiến dịch"
-        description={
-          endTarget
-            ? `Kết thúc chiến dịch "${endTarget.name}"? Chiến dịch đã kết thúc không thể mở lại; Conductor sẽ ngừng tạo ý tưởng mới cho chiến dịch này.`
-            : ""
-        }
-      >
-        <div className="flex justify-end gap-2 pt-2">
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={endTarget !== null && busyId === endTarget.id}
-            onClick={() => setEndTarget(null)}
-          >
-            Hủy
-          </Button>
-          <Button
-            type="button"
-            variant="danger"
-            disabled={endTarget !== null && busyId === endTarget.id}
-            onClick={() => void confirmEndCampaign()}
-          >
-            Xác nhận kết thúc
-          </Button>
-        </div>
-      </ModalDialog>
+      <EndCampaignDialog
+        target={endTarget}
+        busy={endTarget !== null && busyId === endTarget.id}
+        onCancel={() => setEndTarget(null)}
+        onConfirm={() => void confirmEndCampaign()}
+      />
     </div>
   );
 }

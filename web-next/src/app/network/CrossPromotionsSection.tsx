@@ -1,22 +1,18 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import {
-  ArrowLeftRight,
-  Loader2,
-  Pause,
-  Play,
-  Plus,
-  RefreshCw,
-  Square,
-} from "lucide-react";
+import { ArrowLeftRight, Loader2, Plus, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { apiFetch } from "@/lib/api";
 import { useApiQuery } from "@/hooks/useApiQuery";
+import {
+  type ChannelOption,
+  ChannelSelectField,
+  PromotionStatusActions,
+  PromotionStatusBadge,
+} from "@/app/network/PromotionShared";
 import { Card, SectionHeading } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { FieldLabel, SelectBox } from "@/components/ui/form-controls";
 
 interface CrossPromotionRecord {
   id: number;
@@ -28,20 +24,6 @@ interface CrossPromotionRecord {
   status: "active" | "paused" | "ended" | string;
   created_at: string;
 }
-
-interface ChannelOption {
-  workspace_id: number;
-  name: string;
-}
-
-const CP_STATUS_META: Record<
-  string,
-  { label: string; tone: "emerald" | "amber" | "neutral" }
-> = {
-  active: { label: "Đang chạy", tone: "emerald" },
-  paused: { label: "Tạm dừng", tone: "amber" },
-  ended: { label: "Đã kết thúc", tone: "neutral" },
-};
 
 export function CrossPromotionsSection({
   channels,
@@ -152,37 +134,23 @@ export function CrossPromotionsSection({
         onSubmit={handleCreate}
         className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end rounded-[11px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 p-3.5"
       >
-        <div>
-          <FieldLabel htmlFor="cp-source">Kênh nguồn (tạo video)</FieldLabel>
-          <SelectBox
-            id="cp-source"
-            value={sourceWsId}
-            onChange={(e) => setSourceWsId(e.target.value)}
-          >
-            <option value="">Chọn kênh nguồn</option>
-            {channels.map((ch) => (
-              <option key={ch.workspace_id} value={String(ch.workspace_id)}>
-                {ch.name}
-              </option>
-            ))}
-          </SelectBox>
-        </div>
+        <ChannelSelectField
+          id="cp-source"
+          label="Kênh nguồn (tạo video)"
+          value={sourceWsId}
+          channels={channels}
+          placeholder="Chọn kênh nguồn"
+          onChange={setSourceWsId}
+        />
 
-        <div>
-          <FieldLabel htmlFor="cp-target">Kênh đích (được giới thiệu)</FieldLabel>
-          <SelectBox
-            id="cp-target"
-            value={targetWsId}
-            onChange={(e) => setTargetWsId(e.target.value)}
-          >
-            <option value="">Chọn kênh đích</option>
-            {channels.map((ch) => (
-              <option key={ch.workspace_id} value={String(ch.workspace_id)}>
-                {ch.name}
-              </option>
-            ))}
-          </SelectBox>
-        </div>
+        <ChannelSelectField
+          id="cp-target"
+          label="Kênh đích (được giới thiệu)"
+          value={targetWsId}
+          channels={channels}
+          placeholder="Chọn kênh đích"
+          onChange={setTargetWsId}
+        />
 
         <div className="flex justify-end">
           <Button type="submit" disabled={creating || channels.length < 2}>
@@ -215,7 +183,6 @@ export function CrossPromotionsSection({
       ) : (
         <div className="space-y-2">
           {items.map((cp) => {
-            const stMeta = CP_STATUS_META[cp.status] || CP_STATUS_META.active;
             const busy = busyId === cp.id;
             return (
               <div
@@ -230,43 +197,14 @@ export function CrossPromotionsSection({
                   <strong className="text-[var(--text-primary)]">
                     {cp.target_workspace_name || `Kênh #${cp.target_workspace_id}`}
                   </strong>
-                  <Badge tone={stMeta.tone}>{stMeta.label}</Badge>
+                  <PromotionStatusBadge status={cp.status} />
                 </div>
 
-                {cp.status !== "ended" && (
-                  <div className="flex items-center gap-1.5">
-                    {cp.status === "active" ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        disabled={busy}
-                        onClick={() => void handleStatus(cp, "paused")}
-                      >
-                        <Pause className="w-3.5 h-3.5" /> Tạm dừng
-                      </Button>
-                    ) : (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        disabled={busy}
-                        onClick={() => void handleStatus(cp, "active")}
-                      >
-                        <Play className="w-3.5 h-3.5" /> Tiếp tục
-                      </Button>
-                    )}
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="danger"
-                      disabled={busy}
-                      onClick={() => void handleStatus(cp, "ended")}
-                    >
-                      <Square className="w-3.5 h-3.5" /> Kết thúc
-                    </Button>
-                  </div>
-                )}
+                <PromotionStatusActions
+                  status={cp.status}
+                  busy={busy}
+                  onChangeStatus={(next) => void handleStatus(cp, next)}
+                />
               </div>
             );
           })}

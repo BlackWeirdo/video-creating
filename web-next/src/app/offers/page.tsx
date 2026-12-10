@@ -20,6 +20,12 @@ import { apiFetch, useWorkspace } from "@/lib/api";
 import { useApiQuery } from "@/hooks/useApiQuery";
 import type { Offer, OfferKind, OfferStatus } from "@/app/offers/types";
 import {
+  CatalogTextField,
+  ConfirmDeleteDialog,
+  FormErrorBanner,
+  SaveSubmitButton,
+} from "@/app/products/CatalogFormBlocks";
+import {
   ProductImagesManager,
   StagedProductImagePicker,
   uploadProductImageFiles,
@@ -38,7 +44,6 @@ import {
   TextInput,
 } from "@/components/ui/form-controls";
 import {
-  ModalDialog,
   TabPanel,
   TabsBar,
   TabsRoot,
@@ -411,14 +416,7 @@ export default function OffersPage() {
         }
       />
 
-      {err && (
-        <div
-          role="alert"
-          className="rounded-[11px] border border-[var(--st-rose-bd)] bg-[var(--st-rose-bg)] px-4 py-2.5 text-[13px] text-[var(--st-rose-tx)]"
-        >
-          {err}
-        </div>
-      )}
+      <FormErrorBanner message={err} />
 
       <OfferScoutSection
         workspaceId={activeWorkspaceId}
@@ -702,24 +700,20 @@ export default function OffersPage() {
                   Thêm {"{sub_id}"} vào link (vd ...?sub_id={"{sub_id}"}) để đo hoa hồng theo từng video.
                 </p>
               </div>
-              <div>
-                <FieldLabel htmlFor="of-src-url">Link trang sản phẩm gốc</FieldLabel>
-                <TextInput
-                  id="of-src-url"
-                  value={sourceUrl}
-                  onChange={(e) => setSourceUrl(e.target.value)}
-                  placeholder="https://..."
-                />
-              </div>
-              <div>
-                <FieldLabel htmlFor="of-mat">Chất liệu / Thành phần chính</FieldLabel>
-                <TextInput
-                  id="of-mat"
-                  value={material}
-                  onChange={(e) => setMaterial(e.target.value)}
-                  placeholder="VD: Thép không gỉ 304, nhựa BPA-free"
-                />
-              </div>
+              <CatalogTextField
+                id="of-src-url"
+                label="Link trang sản phẩm gốc"
+                value={sourceUrl}
+                onChange={setSourceUrl}
+                placeholder="https://..."
+              />
+              <CatalogTextField
+                id="of-mat"
+                label="Chất liệu / Thành phần chính"
+                value={material}
+                onChange={setMaterial}
+                placeholder="VD: Thép không gỉ 304, nhựa BPA-free"
+              />
             </div>
 
             <div className="grid md:grid-cols-2 gap-3.5">
@@ -774,24 +768,20 @@ export default function OffersPage() {
             </div>
 
             <div className="grid md:grid-cols-2 gap-3.5">
-              <div>
-                <FieldLabel htmlFor="of-cta">Lời kêu gọi hành động (CTA)</FieldLabel>
-                <TextInput
-                  id="of-cta"
-                  value={cta}
-                  onChange={(e) => setCta(e.target.value)}
-                  placeholder="VD: Nhấn vào giỏ hàng góc trái để xem ưu đãi hôm nay"
-                />
-              </div>
-              <div>
-                <FieldLabel htmlFor="of-comp">Lưu ý tuân thủ / Từ cấm</FieldLabel>
-                <TextInput
-                  id="of-comp"
-                  value={complianceNotes}
-                  onChange={(e) => setComplianceNotes(e.target.value)}
-                  placeholder="VD: Không cam kết chữa bệnh, nêu rõ công dụng hỗ trợ"
-                />
-              </div>
+              <CatalogTextField
+                id="of-cta"
+                label="Lời kêu gọi hành động (CTA)"
+                value={cta}
+                onChange={setCta}
+                placeholder="VD: Nhấn vào giỏ hàng góc trái để xem ưu đãi hôm nay"
+              />
+              <CatalogTextField
+                id="of-comp"
+                label="Lưu ý tuân thủ / Từ cấm"
+                value={complianceNotes}
+                onChange={setComplianceNotes}
+                placeholder="VD: Không cam kết chữa bệnh, nêu rõ công dụng hỗ trợ"
+              />
             </div>
 
             {editingId === null && (
@@ -802,17 +792,13 @@ export default function OffersPage() {
               />
             )}
 
-            <Button type="submit" disabled={submitting || importingText}>
-              {submitting ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" /> Đang lưu...
-                </>
-              ) : editingId !== null ? (
-                "Lưu Cập Nhật Offer"
-              ) : (
-                "Lưu Offer Thủ Công"
-              )}
-            </Button>
+            <SaveSubmitButton
+              submitting={submitting}
+              disabled={importingText}
+              label={
+                editingId !== null ? "Lưu Cập Nhật Offer" : "Lưu Offer Thủ Công"
+              }
+            />
           </form>
         )}
       </Card>
@@ -987,35 +973,18 @@ export default function OffersPage() {
         </div>
       )}
 
-      <ModalDialog
+      <ConfirmDeleteDialog
         open={Boolean(deleteTarget)}
-        onOpenChange={(o) => {
-          if (!o) setDeleteTarget(null);
-        }}
         title="Xóa Offer"
         description={
           deleteTarget
             ? `Bạn có chắc muốn xóa Offer "${deleteTarget.name}"? Hồ sơ Sản phẩm & ảnh tham chiếu gốc vẫn được giữ an toàn cho các video cũ.`
             : ""
         }
-      >
-        <div className="flex justify-end gap-2 pt-2">
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => setDeleteTarget(null)}
-          >
-            Hủy
-          </Button>
-          <Button
-            type="button"
-            variant="danger"
-            onClick={() => void confirmDelete()}
-          >
-            Xác nhận xóa
-          </Button>
-        </div>
-      </ModalDialog>
+        confirmLabel="Xác nhận xóa"
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => void confirmDelete()}
+      />
     </div>
   );
 }
