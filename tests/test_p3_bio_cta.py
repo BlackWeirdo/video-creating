@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from videocreator.app import create_app
-from videocreator.channels import get_channel_profile, update_channel_profile
+from videocreator.channels.profiles import get_channel_profile, update_channel_profile
 from videocreator.tracking.bio_page import publish_bio_page, render_bio_html
 from videocreator.workspaces import create_workspace, get_workspace
 

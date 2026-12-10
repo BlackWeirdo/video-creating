@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fakes.fake_muse_gateway import FakeMuseGatewayServer  # noqa: E402
 
 from videocreator.app import create_app
-from videocreator.channels import get_channel_profile, update_channel_profile
+from videocreator.channels.profiles import get_channel_profile, update_channel_profile
 from videocreator.config import load_settings, save_settings
 from videocreator.db import get_conn, query_all
 from videocreator.jsonutil import loads_or

@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from videocreator.ai import AIError, AIProvider, BudgetExceeded, get_provider
 from videocreator.localday import budget_day
-from videocreator.channels import channel_brief
+from videocreator.channels.profiles import channel_brief
 from videocreator.db import get_conn, query_all, query_one, record_audit
 from videocreator.jobs import QuotaWaitRequested
 from videocreator.offers import create_offer, get_offer

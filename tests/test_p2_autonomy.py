@@ -17,7 +17,7 @@ from videocreator.campaigns.crud import (
     update_campaign,
 )
 from videocreator.campaigns.digest import build_workspace_campaign_digest
-from videocreator.channels import update_channel_profile
+from videocreator.channels.profiles import update_channel_profile
 from videocreator.db import get_conn, query_all, query_one, record_audit
 from videocreator.posting.accounts import upsert_account
 from videocreator.workspaces import create_workspace, update_workspace

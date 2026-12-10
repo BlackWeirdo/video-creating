@@ -9,7 +9,8 @@ from pathlib import Path
 from typing import Any
 
 from videocreator.localday import app_timezone, budget_day
-from videocreator.channels import current_mix, get_channel_profile
+from videocreator.channels.profiles import get_channel_profile
+from videocreator.channels.stages import current_mix
 from videocreator.db import get_setting, get_write_conn, query_all, query_one, set_setting
 from videocreator.network.followers import fetch_follower_count
 from videocreator.paths import AppPaths

@@ -572,7 +572,7 @@ def try_autopilot_approve(
             return False
 
     if camp_level in (2, 3):
-        from videocreator.channels import get_channel_profile
+        from videocreator.channels.profiles import get_channel_profile
 
         ws_id = int(v_row.get("workspace_id") or 1)
         with _CAMPAIGN_AUTOPILOT_LOCK:

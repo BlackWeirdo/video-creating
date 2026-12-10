@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from support.db import make_client, make_paths
-from videocreator.channels import apply_bootstrap
+from videocreator.channels.bootstrap import apply_bootstrap
 from videocreator.db import query_all, query_one
 from videocreator.jobs import COMPUTE_JOB_KINDS, classify_job_lane
 from videocreator.trends.base import TrendItem

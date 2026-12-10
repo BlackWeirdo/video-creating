@@ -5,7 +5,7 @@ import logging
 from typing import Any
 
 from videocreator.ai import AIProvider
-from videocreator.channels import get_channel_profile
+from videocreator.channels.profiles import get_channel_profile
 from videocreator.config import load_settings
 from videocreator.db import get_conn, query_all, query_one, record_audit
 from videocreator.muse_gateway.client import MuseGatewayClient

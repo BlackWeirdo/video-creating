@@ -8,7 +8,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from videocreator.ai import AIProvider, get_provider
-from videocreator.channels import channel_brief
+from videocreator.channels.profiles import channel_brief
 from videocreator.db import get_write_conn, query_all
 from videocreator.jsonutil import loads_or
 from videocreator.network.comments import MAX_REPLY_TEXT_LEN

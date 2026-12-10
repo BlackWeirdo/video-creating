@@ -13,7 +13,7 @@ from support.ai import ConductorSuggestWriter
 from support.db import make_client, make_paths
 from videocreator.campaigns.conductor import derive_stage, run_conductor_tick
 from videocreator.campaigns.crud import create_campaign, list_campaign_items
-from videocreator.channels import update_channel_profile
+from videocreator.channels.profiles import update_channel_profile
 from videocreator.config import load_settings, save_settings
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.muse_gateway.store import create_muse_task

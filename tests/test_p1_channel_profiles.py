@@ -10,12 +10,8 @@ from pydantic import BaseModel
 
 from support.db import make_client
 from videocreator.ai.base import AIProvider
-from videocreator.channels import (
-    channel_brief,
-    current_mix,
-    evaluate_stage_transition,
-    get_channel_profile,
-)
+from videocreator.channels.profiles import channel_brief, get_channel_profile
+from videocreator.channels.stages import current_mix, evaluate_stage_transition
 from videocreator.db import get_conn, query_one
 from videocreator.trends.suggest import (
     SuggestionCandidateSchema,

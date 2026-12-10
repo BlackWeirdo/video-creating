@@ -10,7 +10,7 @@ import pytest
 from support.db import make_client, make_paths
 from support.media import solid_video
 from videocreator.approval_queue import list_pending_approval_videos
-from videocreator.channels import update_channel_profile
+from videocreator.channels.profiles import update_channel_profile
 from videocreator.config import load_settings, save_settings
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.job_handlers import register_job_handlers

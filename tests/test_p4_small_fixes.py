@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from support.db import make_client, make_paths
-from videocreator.channels import update_channel_profile
+from videocreator.channels.profiles import update_channel_profile
 from videocreator.posting.storage_r2 import is_r2_configured
 from videocreator.tracking.bio_page import refresh_all_bio_pages
 from videocreator.workspaces import create_workspace

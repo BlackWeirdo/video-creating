@@ -8,13 +8,9 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from videocreator.ai.base import AIError
-from videocreator.channels import (
-    apply_bootstrap,
-    bootstrap_channel,
-    confirm_stage_suggestion,
-    get_channel_profile,
-    update_channel_profile,
-)
+from videocreator.channels.bootstrap import apply_bootstrap, bootstrap_channel
+from videocreator.channels.profiles import get_channel_profile, update_channel_profile
+from videocreator.channels.stages import confirm_stage_suggestion
 from videocreator.jobs import QuotaWaitRequested
 from videocreator.paths import AppPaths
 from videocreator.posting.base import PermanentPostError, TransientPostError

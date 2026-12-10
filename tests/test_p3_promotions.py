@@ -15,7 +15,7 @@ from videocreator.ai import AIError, AIProvider
 from videocreator.campaigns.conductor import run_conductor_tick
 from videocreator.campaigns.crud import create_campaign, update_campaign
 from videocreator.campaigns.router import assign_promotion, create_promotion, update_promotion
-from videocreator.channels import update_channel_profile
+from videocreator.channels.profiles import update_channel_profile
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.jobs import QuotaWaitRequested
 from videocreator.offers import create_offer, get_offer

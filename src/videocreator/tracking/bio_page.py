@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from videocreator.channels import get_channel_profile
+from videocreator.channels.profiles import get_channel_profile
 from videocreator.config import load_settings
 from videocreator.db import get_write_conn, query_all, query_one
 from videocreator.offers import is_http_url

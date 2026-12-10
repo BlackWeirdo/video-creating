@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from videocreator.ai import AIProvider, get_provider
 from videocreator.localday import local_day_window_utc
-from videocreator.channels import channel_brief
+from videocreator.channels.profiles import channel_brief
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.jsonutil import parse_str_list
 from videocreator.offers import get_offer

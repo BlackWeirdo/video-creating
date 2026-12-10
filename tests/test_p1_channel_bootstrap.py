@@ -10,7 +10,7 @@ from pydantic import BaseModel
 
 from videocreator.ai.base import AIProvider
 from videocreator.app import create_app
-from videocreator.channels import (
+from videocreator.channels.bootstrap import (
     BootstrapHotThresholdsSchema,
     BootstrapPersonaSchema,
     BootstrapWatchItemSchema,

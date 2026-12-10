@@ -19,7 +19,7 @@ from videocreator.campaigns.variants import (
     resolve_variant_group,
     variant_group,
 )
-from videocreator.channels import current_mix
+from videocreator.channels.stages import current_mix
 from videocreator.config import load_settings
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.jobs import enqueue_job

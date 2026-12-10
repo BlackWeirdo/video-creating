@@ -212,7 +212,7 @@ class AppScheduler:
             logger.error("Error in nightly channel network stats: %s", exc)
 
         try:
-            from videocreator.channels import evaluate_all_stage_transitions
+            from videocreator.channels.stages import evaluate_all_stage_transitions
 
             await asyncio.to_thread(evaluate_all_stage_transitions, self.paths)
         except Exception as exc:

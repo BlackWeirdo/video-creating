@@ -5,7 +5,7 @@ from collections.abc import Callable
 from datetime import datetime
 
 from videocreator.approvals import count_campaign_autopilot_today
-from videocreator.channels import get_channel_profile
+from videocreator.channels.profiles import get_channel_profile
 from videocreator.db import query_all, query_one
 from videocreator.jsonutil import loads_or
 from videocreator.localday import local_day_window_utc

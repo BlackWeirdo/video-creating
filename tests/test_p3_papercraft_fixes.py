@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from support import seed
 from support.db import make_paths
 from support.media import solid_video
-from videocreator.channels import channel_brief, update_channel_profile
+from videocreator.channels.profiles import channel_brief, update_channel_profile
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.papercraft.planning import filter_papercraft_shots
 from videocreator.papercraft.store import create_papercraft_render, import_papercraft_clip

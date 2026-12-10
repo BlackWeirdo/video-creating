@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from videocreator.ai import AIProvider, get_provider
 from videocreator.approvals import recent_feedback_hint
-from videocreator.channels import channel_brief
+from videocreator.channels.profiles import channel_brief
 from videocreator.db import get_conn, query_one, record_audit
 from videocreator.jsonutil import loads_or
 from videocreator.offers import get_offer

@@ -14,7 +14,7 @@ from support.ai import ConductorSuggestWriter
 from support.db import make_client, make_paths
 from videocreator.campaigns.conductor import run_conductor_tick
 from videocreator.campaigns.crud import create_campaign, list_campaign_items
-from videocreator.channels import update_channel_profile
+from videocreator.channels.profiles import update_channel_profile
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.learning import choose_format_and_angle, refresh_format_stats
 from videocreator.offers import create_offer
