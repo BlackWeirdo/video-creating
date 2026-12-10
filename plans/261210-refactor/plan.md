@@ -52,7 +52,7 @@ Phân vai: Claude lập plan, viết handoff từng phase và review; Gemini cod
 | **R3** | [Hạ tầng test dùng chung, chạy nhanh hơn](phase-r3-test-infra.md) | R1 | 2–3 ngày | Hoàn thành |
 | **R4** | [Lõi dùng chung](phase-r4-shared-core.md) | R3 | 2–3 ngày | Hoàn thành |
 | **R5** | [Tách module và hàm quá lớn](phase-r5-split-modules.md) | R4 | 4–5 ngày | Hoàn thành |
-| **R6** | [Bỏ Node.js khỏi phần chạy UI](phase-r6-drop-ui-node.md) | R5 | 3–4 ngày, cần review bảo mật | Chưa làm |
+| **R6** | [Bỏ Node.js khỏi phần chạy UI](phase-r6-drop-ui-node.md) | R5 | 3–4 ngày, cần review bảo mật | Hoàn thành |
 
 ```
 R0 ─► R1 ─┬─► R2
@@ -98,15 +98,15 @@ R2 và R3 độc lập với nhau. R3 làm sớm để mọi vòng review sau ch
 
 | Chỉ số | Baseline (R0) | Sau R1 | Sau R2 | Sau R3 | Sau R4 | Sau R5 | Sau R6 |
 |---|---|---|---|---|---|---|---|
-| Dòng Python `src/` | 77.222 (376 file) | 64.795 (308 file; −12.427) | 64.775 (308 file; −20) | 64.831 (308 file; +56) | 64.719 (313 file; −112) | 65.829 (340 file; +1.110 tách 6 gói) | |
-| Dòng TS `web-next/src` | 35.849 (149 file) | 30.920 (130 file; −4.929) | 30.929 (130 file; +9) | 30.929 (130 file; 0) | 30.980 (133 file; +51) | 31.592 (145 file; +612 tách 12 file `_components`) | |
-| Số file test / số test | 158 file `test_*.py` (162 `.py`) / 638 mặc định (681 tổng) | 148 file `test_*.py` (152 `.py`) / 619 mặc định (654 tổng) | 148 file `test_*.py` (152 `.py`) / 619 mặc định (654 tổng) | 149 file `test_*.py` (159 `.py`) / 620 mặc định (655 tổng) | 149 file `test_*.py` (159 `.py`) / 620 mặc định (655 tổng) | 149 file `test_*.py` (159 `.py`) / 620 mặc định (655 tổng) | |
-| Full suite (phút, giờ local) | 20,71 phút (1.242,36 s; 16:17:12 → 16:38:03) | 16,72 phút (1.002,94 s; 17:14:58 → 17:31:43) | 16,83 phút (1.009,72 s; 19:00:32 → 19:17:24) | 8,83–11,52 phút (`-n 4` ×3: 691,18 s `21:49:42→22:01:15`; 529,61 s `22:01:29→22:10:20`; 630,12 s `22:10:30→22:21:02`; −44,4%→−57,4%) | 11,97 phút (`-n 4`: 717,97 s `22:47:50→22:59:49`; chạy lại 1 test Remotion xanh `107,36 s`) | 17,41 phút (`-n 4`: 1.044,87 s `00:07:38→00:25:07`; chạy lại 2 test Remotion xanh `154,52 s` & `117,85 s`) | |
-| `.venv` (MB) | 1.205,0 | 1.205,0 (dọn ở R2) | 1.075,3 (−129,7 MB; prod venv: 1.122,8 → 999,1) | 1.076,0 (+0,7 MB `pytest-xdist` dev) | 1.076,0 | 1.076,0 | |
-| Bộ cài staging (MB) | chưa có `installer/staging` (`installer/dist`: 587,7; `runtime`: 648,3) | `web-next/.next/standalone`: 63,4 (−2,1 MB); staging đo ở R2 | `staging`: 999,8; `runtime`: 414,8 (−233,5); `Setup.exe`: 508,4 (−79,3); `standalone`: 62,2 (+827 MB model `retired`) | không đổi so với R2 | `standalone`: 62,3; còn lại như R2 | `standalone`: 62,2; còn lại như R2 | |
-| RAM khi app nghỉ 5 phút (MB, tổng theo tiến trình) | App: 792,4 (`python` 542,0 + `pythonw` 33,6 + `node` 125,6 + `webview2` 91,3) / Toàn máy: 901,2 | đo lại ở R6 | đo lại ở R6 | đo lại ở R6 | đo lại ở R6 | đo lại ở R6 | |
-| Số tiến trình khi app nghỉ | App: 14 (`python` 2, `pythonw` 2, `node` 4, `webview2` 6) / Toàn máy: 27 | đo lại ở R6 | đo lại ở R6 | đo lại ở R6 | đo lại ở R6 | đo lại ở R6 | |
-| Cửa sổ lặp 8 dòng (`src` / `tests` / `web-next/src`) | 655 / 815 / 206 | 440 / 758 / 94 | 440 / 758 / 94 | 442 / 298 / 94 (`tests`: −460, −60,7%) | 259 / 298 / 75 (`src`: −181 vs sau R1, −41,1%; `TS`: −19) | 256 / 298 / 71 (`src`: −3; `TS`: −4) | |
+| Dòng Python `src/` | 77.222 (376 file) | 64.795 (308 file; −12.427) | 64.775 (308 file; −20) | 64.831 (308 file; +56) | 64.719 (313 file; −112) | 65.829 (340 file; +1.110 tách 6 gói) | 66.004 (341 file; +175 vs R5; −11.218 / −14,5% vs R0) |
+| Dòng TS `web-next/src` | 35.849 (149 file) | 30.920 (130 file; −4.929) | 30.929 (130 file; +9) | 30.929 (130 file; 0) | 30.980 (133 file; +51) | 31.592 (145 file; +612 tách 12 file `_components`) | 31.132 (133 file; −460 xóa 12 file proxy; −4.717 / −13,2% vs R0) |
+| Số file test / số test | 158 file `test_*.py` (162 `.py`) / 638 mặc định (681 tổng) | 148 file `test_*.py` (152 `.py`) / 619 mặc định (654 tổng) | 148 file `test_*.py` (152 `.py`) / 619 mặc định (654 tổng) | 149 file `test_*.py` (159 `.py`) / 620 mặc định (655 tổng) | 149 file `test_*.py` (159 `.py`) / 620 mặc định (655 tổng) | 149 file `test_*.py` (159 `.py`) / 620 mặc định (655 tổng) | 150 file `test_*.py` (160 `.py`) / 626 mặc định (661 tổng; +6 test `test_r6_launch_session.py`) |
+| Full suite (phút, giờ local) | 20,71 phút (1.242,36 s; 16:17:12 → 16:38:03) | 16,72 phút (1.002,94 s; 17:14:58 → 17:31:43) | 16,83 phút (1.009,72 s; 19:00:32 → 19:17:24) | 8,83–11,52 phút (`-n 4` ×3: 691,18 s `21:49:42→22:01:15`; 529,61 s `22:01:29→22:10:20`; 630,12 s `22:10:30→22:21:02`; −44,4%→−57,4%) | 11,97 phút (`-n 4`: 717,97 s `22:47:50→22:59:49`; chạy lại 1 test Remotion xanh `107,36 s`) | 17,41 phút (`-n 4`: 1.044,87 s `00:07:38→00:25:07`; chạy lại 2 test Remotion xanh `154,52 s` & `117,85 s`) | 7,76 phút (`-n 4`: 465,71 s `01:23:56→01:31:43`; `625 passed, 1 skipped`; −62,5% vs R0; `-m slow`: 419,31 s `13 passed`) |
+| `.venv` (MB) | 1.205,0 | 1.205,0 (dọn ở R2) | 1.075,3 (−129,7 MB; prod venv: 1.122,8 → 999,1) | 1.076,0 (+0,7 MB `pytest-xdist` dev) | 1.076,0 | 1.076,0 | 1.076,0 (−129,0 MB vs R0) |
+| Bộ cài staging (MB) | chưa có `installer/staging` (`installer/dist`: 587,7; `runtime`: 648,3) | `web-next/.next/standalone`: 63,4 (−2,1 MB); staging đo ở R2 | `staging`: 999,8; `runtime`: 414,8 (−233,5); `Setup.exe`: 508,4 (−79,3); `standalone`: 62,2 (+827 MB model `retired`) | không đổi so với R2 | `standalone`: 62,3; còn lại như R2 | `standalone`: 62,2; còn lại như R2 | `staging`: 999,8; `web-next/out`: 3,5 (−58,7 vs `standalone`); `Setup.exe`: 493,3 (−94,4 MB vs R0) |
+| RAM khi app nghỉ 5 phút (MB, tổng theo tiến trình) | App: 792,4 (`python` 542,0 + `pythonw` 33,6 + `node` 125,6 + `webview2` 91,3) / Toàn máy: 901,2 | đo lại ở R6 | đo lại ở R6 | đo lại ở R6 | đo lại ở R6 | đo lại ở R6 | Cây VC2: 619,3 (`python` 0 + `pythonw` 169,5 + `node` 83,4 [Muse] + `webview2` 366,4; −173,1 MB / −21,8% vs R0) / Toàn máy: 953,6 (gồm 245,8 MB `pytest` dự án khác) |
+| Số tiến trình khi app nghỉ | App: 14 (`python` 2, `pythonw` 2, `node` 4, `webview2` 6) / Toàn máy: 27 | đo lại ở R6 | đo lại ở R6 | đo lại ở R6 | đo lại ở R6 | đo lại ở R6 | Cây VC2: 9 (`python` 0, `pythonw` 2, `node` 1 [Muse; 0 `node` UI, −3 `node`], `webview2` 6; −5 vs R0) / Toàn máy: 16 (−11 vs R0) |
+| Cửa sổ lặp 8 dòng (`src` / `tests` / `web-next/src`) | 655 / 815 / 206 | 440 / 758 / 94 | 440 / 758 / 94 | 442 / 298 / 94 (`tests`: −460, −60,7%) | 259 / 298 / 75 (`src`: −181 vs sau R1, −41,1%; `TS`: −19) | 256 / 298 / 71 (`src`: −3; `TS`: −4) | 256 / 309 / 71 (`src`: −60,9% vs R0; `tests`: −62,1% vs R0; `TS`: −65,5% vs R0) |
 
 ## 7. Quyết định đã chốt
 
