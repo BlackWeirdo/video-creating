@@ -23,7 +23,7 @@ from videocreator.trends.auto_hunter import (
     run_auto_trend_hunter_tick,
     update_auto_hunter_config,
 )
-from videocreator.trends.readiness import clear_apify_usage_cache
+from videocreator.trends.readiness.apify import clear_apify_usage_cache
 from videocreator.trends.scan_job import _post_scan_for_workspace
 from videocreator.trends.suggest import summarize_shot_library
 from videocreator.workspaces import channel_label, create_workspace, niche_hashtag

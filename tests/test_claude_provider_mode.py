@@ -20,7 +20,7 @@ from videocreator.ai.claude import (
 )
 from videocreator.config import load_settings, save_settings
 from videocreator.paths import AppPaths
-from videocreator.trends.readiness import check_ai_readiness
+from videocreator.trends.readiness.ai import check_ai_readiness
 
 pytestmark = pytest.mark.local
 

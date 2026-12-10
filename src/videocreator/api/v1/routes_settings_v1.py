@@ -23,7 +23,7 @@ from videocreator.muse_gateway.security import validate_gateway_base_url
 from videocreator.paths import AppPaths
 from videocreator.pipeline.shot_library import count_workspace_shots
 from videocreator.secrets_store import SecretsStore
-from videocreator.trends.readiness import clear_apify_usage_cache
+from videocreator.trends.readiness.apify import clear_apify_usage_cache
 from videocreator.trends.youtube import validate_youtube_api_key_format
 from videocreator.workspaces import get_workspace
 

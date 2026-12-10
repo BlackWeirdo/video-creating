@@ -304,7 +304,7 @@ def evaluate_auto_quota_guard(
     now_dt: datetime | None = None,
 ) -> dict[str, Any]:
     """Evaluates YouTube daily units and Apify monthly spend against the auto-scan reserve guard."""
-    from videocreator.trends.readiness import fetch_apify_usage_cached, get_cached_apify_usage
+    from videocreator.trends.readiness.apify import fetch_apify_usage_cached, get_cached_apify_usage
 
     sec = secrets or SecretsStore(paths.secrets_file)
     reserve = max(0, min(50, int(quota_reserve_pct)))
@@ -466,7 +466,7 @@ def get_auto_hunter_status(
     )
 
     if runnable_items is None:
-        from videocreator.trends.readiness import evaluate_source_statuses
+        from videocreator.trends.readiness.sources import evaluate_source_statuses
 
         statuses = evaluate_source_statuses(paths, secrets, check_apify_live=check_apify_live, now_dt=cur_now)
         ready_names = {s["name"] for s in statuses if s["state"] == "ready"}
@@ -553,7 +553,7 @@ def run_auto_trend_hunter_tick(
     now_dt: datetime | None = None,
 ) -> list[dict[str, Any]]:
     """Checks all active workspaces (or one `workspace_id`) and enqueues due `auto_scan_trends` jobs."""
-    from videocreator.trends.readiness import evaluate_source_statuses
+    from videocreator.trends.readiness.sources import evaluate_source_statuses
     from videocreator.trends.scan import build_trend_sources
 
     cur_now = utc_now(now_dt)
@@ -741,7 +741,7 @@ def run_auto_scan_trends_job(
     """Executes one scheduled/catch-up Auto Trend Hunter job (`auto_scan_trends`)."""
     from videocreator.api.v1.routes_system import clear_nav_counts_cache
     from videocreator.trends.analyse_queue import enqueue_top_trends
-    from videocreator.trends.readiness import check_ai_readiness
+    from videocreator.trends.readiness.ai import check_ai_readiness
     from videocreator.trends.scan import scan_all
     from videocreator.trends.suggest import make_suggestions
 

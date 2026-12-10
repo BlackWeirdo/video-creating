@@ -11,7 +11,7 @@ from videocreator.paths import AppPaths
 from videocreator.secrets_store import SecretsStore
 from videocreator.trends.analyse_queue import enqueue_top_trends
 from videocreator.trends.auto_hunter import get_auto_hunter_config, is_trend_item_hot
-from videocreator.trends.readiness import check_ai_readiness
+from videocreator.trends.readiness.ai import check_ai_readiness
 from videocreator.trends.scan import scan_all
 from videocreator.trends.suggest import make_suggestions
 

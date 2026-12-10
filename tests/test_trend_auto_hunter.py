@@ -16,7 +16,7 @@ from videocreator.trends.auto_hunter import (
     update_auto_hunter_config,
 )
 from videocreator.trends.base import TrendItem, WatchItem
-from videocreator.trends.readiness import clear_apify_usage_cache
+from videocreator.trends.readiness.apify import clear_apify_usage_cache
 from videocreator.trends.youtube import add_youtube_quota_used, youtube_quota_day
 from videocreator.workspaces import create_workspace
 

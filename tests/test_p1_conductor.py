@@ -452,7 +452,7 @@ def test_auto_scan_and_post_scan_skip_make_suggestions_when_campaign_active(
         update_auto_hunter_config,
     )
     from videocreator.trends.base import TrendItem
-    from videocreator.trends.readiness import clear_apify_usage_cache
+    from videocreator.trends.readiness.apify import clear_apify_usage_cache
     from videocreator.trends.scan_job import _post_scan_for_workspace
 
     clear_apify_usage_cache()

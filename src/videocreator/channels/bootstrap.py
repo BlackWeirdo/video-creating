@@ -25,7 +25,8 @@ from videocreator.trends.auto_hunter import (
     upsert_auto_hunter_config_in_tx,
 )
 from videocreator.trends.facebook import normalize_facebook_source
-from videocreator.trends.readiness import SOURCE_METADATA, evaluate_source_statuses
+from videocreator.trends.readiness import SOURCE_METADATA
+from videocreator.trends.readiness.sources import evaluate_source_statuses
 from videocreator.workspaces import get_workspace, require_workspace
 
 

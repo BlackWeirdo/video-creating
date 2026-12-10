@@ -10,7 +10,7 @@ from videocreator.db import get_setting, query_one
 from videocreator.onboarding import WIZARD_COMPLETED_KEY
 from videocreator.paths import AppPaths
 from videocreator.secrets_store import SecretsStore
-from videocreator.trends.readiness import check_ai_readiness
+from videocreator.trends.readiness.ai import check_ai_readiness
 from videocreator.workspaces import get_workspace
 
 

@@ -35,9 +35,9 @@ from videocreator.trends.auto_hunter import (
 )
 from videocreator.trends.facebook import normalize_facebook_source
 from videocreator.trends.links import add_pasted_link
-from videocreator.trends.readiness import (
+from videocreator.trends.readiness import evaluate_trends_readiness
+from videocreator.trends.readiness.sources import (
     evaluate_source_statuses,
-    evaluate_trends_readiness,
     probe_source_connection,
 )
 from videocreator.trends.scan import build_trend_sources
