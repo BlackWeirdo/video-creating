@@ -16,7 +16,7 @@ from videocreator.db import get_conn, migrate, query_all
 from videocreator.models_manager import get_local_model, install_local_model
 from videocreator.paths import AppPaths, get_paths
 from videocreator.pipeline.characters import create_character, cutout_character, save_character_ref_image
-from videocreator.tts.synthesizer import synthesize_speech_segments
+from videocreator.tts.synthesizer import synthesize_with_local_fallback
 
 
 def _make_speech_like_wav_bytes(duration_s: float = 4.2, sr: int = 24000) -> bytes:
@@ -149,12 +149,14 @@ def test_r4_real_rembg_u2net_cutout_and_vieneu_channel_voice(tmp_path: Path) -> 
         character_id=int(ch["id"]),
     )
 
-    track = synthesize_speech_segments(
+    used_providers: list[str] = []
+    wav_path = synthesize_with_local_fallback(
         paths,
-        [{"text": "Chào mừng các bạn đến với bản tin sáng nay.", "duration_s": 4.0}],
+        lines=[("Chào mừng các bạn đến với bản tin sáng nay.", 4.0)],
         lang="vi",
+        voice=cv["voice_token"],
         work_dir=tmp_path / "vieneu_cv_out",
-        voice_override=cv["voice_token"],
+        used_providers_out=used_providers,
     )
-    assert track is not None and track.audio_path.is_file()
-    assert not any("âm hiệu nhịp kiểm thử" in w for w in track.warnings)
+    assert wav_path.is_file()
+    assert used_providers == ["vieneu"]
