@@ -65,14 +65,21 @@ def _ensure_sample_video(dest: Path, *, size: str, duration_s: int, freq_hz: int
 
 
 @pytest.fixture(scope="session", autouse=True)
-def ensure_test_sample_clips() -> None:
-    """Generates missing synthetic MP4 fixtures on fresh clones / CI using real FFmpeg."""
+def ensure_test_sample_clips(tmp_path_factory: pytest.TempPathFactory) -> None:
+    """Generates missing synthetic MP4 fixtures and pre-migrated SQLite template DB once per session."""
+    from support.db import build_checkpointed_template_db, set_template_db_path
+    from support.media import set_media_cache_dir
+
     samples_dir = TESTS_DIR / "samples"
     _ensure_sample_video(samples_dir / "clip1_6s.mp4", size="720x1280", duration_s=6, freq_hz=440)
     _ensure_sample_video(samples_dir / "clip2_6s.mp4", size="720x1280", duration_s=6, freq_hz=554)
     _ensure_sample_video(
         samples_dir / "clip_landscape_5s.mp4", size="1280x720", duration_s=5, freq_hz=330
     )
+
+    tpl_dir = tmp_path_factory.mktemp("vc_session_support")
+    set_template_db_path(build_checkpointed_template_db(tpl_dir / "template.db"))
+    set_media_cache_dir(tpl_dir / "media_cache")
 
 
 def pytest_configure(config: pytest.Config) -> None:
