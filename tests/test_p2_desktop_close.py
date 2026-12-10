@@ -15,7 +15,8 @@ import uvicorn
 from fastapi import FastAPI
 
 from support.db import make_client, make_paths
-from videocreator.__main__ import _stop_backend, wait_for_health
+from videocreator.desktop import wait_for_health
+from videocreator.desktop.window import _stop_backend
 from videocreator.db import query_one
 from videocreator.jobs import JobRegistry, JobWorker, enqueue_job
 from videocreator.paths import REPO_ROOT, pick_available_port
@@ -116,9 +117,9 @@ def _run_child_spawning_grandchild(
     )
     child_code = (
         "import os, subprocess, sys\n"
-        "import videocreator.__main__ as m\n"
+        "import videocreator.desktop.children as m\n"
         "if sys.argv[2] == '1':\n"
-        "    m._kill_children_with_this_process()\n"
+        "    m.kill_children_with_this_process()\n"
         "    if m._WINDOWS_JOB_HANDLE is None:\n"
         "        sys.exit(2)\n"
         "subprocess.Popen([\n"

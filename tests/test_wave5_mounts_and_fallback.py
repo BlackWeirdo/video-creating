@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-import videocreator.__main__ as cli_main
+import videocreator.desktop.window as cli_main
 from support.db import make_client, make_paths
 from videocreator.app import create_app
 
@@ -50,7 +50,7 @@ def test_desktop_launcher_uses_diagnostic_page_on_nextjs_failure_and_warns_on_cl
 
     port1 = _free_port()
     base1 = f"http://127.0.0.1:{port1}"
-    rc1 = cli_main._run_desktop_window(
+    rc1 = cli_main.run_desktop_window(
         app,
         "127.0.0.1",
         port1,
@@ -66,7 +66,7 @@ def test_desktop_launcher_uses_diagnostic_page_on_nextjs_failure_and_warns_on_cl
 
     port2 = _free_port()
     base2 = f"http://127.0.0.1:{port2}"
-    rc2 = cli_main._run_desktop_window(
+    rc2 = cli_main.run_desktop_window(
         app,
         "127.0.0.1",
         port2,

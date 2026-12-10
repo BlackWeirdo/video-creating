@@ -17,7 +17,8 @@ import pytest
 import uvicorn
 
 from videocreator import __version__
-from videocreator.__main__ import start_nextjs_standalone, stop_nextjs_standalone, wait_for_health
+from videocreator.desktop import wait_for_health
+from videocreator.desktop.nextjs import start_nextjs_standalone, stop_nextjs_standalone
 from videocreator.app import create_app
 from videocreator.paths import REPO_ROOT, find_ffmpeg_binary, find_node_runtime, get_paths
 
@@ -229,7 +230,8 @@ from videocreator.paths import (
     get_paths,
 )
 from videocreator.app import create_app
-from videocreator.__main__ import start_nextjs_standalone, stop_nextjs_standalone, wait_for_health
+from videocreator.desktop import wait_for_health
+from videocreator.desktop.nextjs import start_nextjs_standalone, stop_nextjs_standalone
 
 app_root = Path(os.path.abspath(r"{app_dir}"))
 node_bin = Path(os.path.abspath(find_node_runtime()))

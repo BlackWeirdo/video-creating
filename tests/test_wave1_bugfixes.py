@@ -16,7 +16,8 @@ import pytest
 import uvicorn
 
 from support.db import make_client, make_paths
-from videocreator.__main__ import start_nextjs_standalone, stop_nextjs_standalone, wait_for_health
+from videocreator.desktop import wait_for_health
+from videocreator.desktop.nextjs import start_nextjs_standalone, stop_nextjs_standalone
 from videocreator.app import create_app
 from videocreator.config import load_settings, save_settings
 from videocreator.db import query_one

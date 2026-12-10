@@ -147,7 +147,8 @@ def test_app_dashboard_and_persistence_across_restarts(tmp_path: Path) -> None:
 
 
 def test_single_instance_lock_and_non_localhost_guard(tmp_path: Path) -> None:
-    from videocreator.__main__ import SingleInstanceLock, main
+    from videocreator.desktop.cli import main
+    from videocreator.desktop.single_instance import SingleInstanceLock
 
     lock_file = tmp_path / "instance.lock"
     mutex_name = f"Local\\VideoCreatorTestMutex_{tmp_path.name}"

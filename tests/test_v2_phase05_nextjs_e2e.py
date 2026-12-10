@@ -12,18 +12,19 @@ from typing import Any
 import pytest
 import uvicorn
 
-from videocreator.__main__ import (
-    find_node_runtime,
-    is_port_available,
-    parse_args,
-    pick_available_port,
-    start_nextjs_standalone,
-    stop_nextjs_standalone,
-    wait_for_health,
-)
 from videocreator.app import create_app
 from videocreator.db import query_one
-from videocreator.paths import APP_NAME, REPO_ROOT, get_paths
+from videocreator.desktop import wait_for_health
+from videocreator.desktop.cli import parse_args
+from videocreator.desktop.nextjs import start_nextjs_standalone, stop_nextjs_standalone
+from videocreator.paths import (
+    APP_NAME,
+    REPO_ROOT,
+    find_node_runtime,
+    get_paths,
+    is_port_available,
+    pick_available_port,
+)
 
 pytestmark = [pytest.mark.local, pytest.mark.slow]
 
