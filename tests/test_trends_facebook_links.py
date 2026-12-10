@@ -13,9 +13,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from videocreator.app import create_app
+from support.db import make_client, make_paths
 from videocreator.config import load_settings, save_settings
 from videocreator.db import (
     DEFAULT_MIGRATIONS_DIR,
@@ -26,7 +25,7 @@ from videocreator.db import (
     query_all,
     set_setting,
 )
-from videocreator.paths import AppPaths, get_paths
+from videocreator.paths import AppPaths
 from videocreator.tg.link_command import handle_link_command
 from videocreator.trends.facebook import FACEBOOK_MANUAL_REASON, normalize_facebook_source
 from videocreator.trends.link_parse import (
@@ -239,9 +238,9 @@ def test_migration_010_keeps_rows_and_allows_new_sources(tmp_path: Path) -> None
 
 @pytest.mark.local
 def test_watchlist_validates_source_kind_and_facebook_links(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, client = make_client(tmp_path)
     paths: AppPaths = app.state.paths
-    with TestClient(app) as client:
+    with client:
         # Locked source without Apify key is blocked on `/api/v1/watchlist`
         r_locked = client.post(
             "/api/v1/watchlist",
@@ -293,9 +292,9 @@ def test_watchlist_validates_source_kind_and_facebook_links(tmp_path: Path) -> N
 
 @pytest.mark.local
 def test_add_link_route_rejects_without_network_and_daily_cap(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, client = make_client(tmp_path)
     paths: AppPaths = app.state.paths
-    with TestClient(app) as client:
+    with client:
         r = client.post("/api/v1/trends/link", json={"url": "https://www.facebook.com/TiffanyAndCo"})
         assert r.status_code == 400
         assert "Link Fanpage hoặc Profile hãy thêm ở trang Watchlist" in r.text
@@ -311,8 +310,7 @@ def test_add_link_route_rejects_without_network_and_daily_cap(tmp_path: Path) ->
 
 @pytest.mark.local
 def test_analyse_job_skips_items_already_analysed(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    paths: AppPaths = app.state.paths
+    paths: AppPaths = make_paths(tmp_path)
     reel = parse_single_video(REEL, platform="facebook", url="https://www.facebook.com/reel/1195289147628387")
     tid = upsert_trend_item(paths.db_file, reel, now_dt=NOW)
     with get_conn(paths.db_file) as conn:
@@ -324,7 +322,7 @@ def test_analyse_job_skips_items_already_analysed(tmp_path: Path) -> None:
 
 @pytest.mark.local
 def test_pinned_items_lead_suggestion_candidates_and_show_badge(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, client = make_client(tmp_path)
     paths: AppPaths = app.state.paths
     reel = parse_single_video(REEL, platform="facebook", url="https://www.facebook.com/reel/1195289147628387")
     page = parse_single_video(PAGE_VIDEO, platform="facebook", url="https://www.facebook.com/cnn/videos/10155529876156509/")
@@ -338,7 +336,7 @@ def test_pinned_items_lead_suggestion_candidates_and_show_badge(tmp_path: Path) 
 
     assert [r["id"] for r in select_suggestion_candidates(paths.db_file)] == [reel_id, page_id]  # ...pinned still first
 
-    with TestClient(app) as client:
+    with client:
         trends_resp = client.get("/api/v1/trends?source=facebook")
     assert trends_resp.status_code == 200
     trends_by_id = {int(t["id"]): t for t in trends_resp.json()["trends"]}
@@ -347,8 +345,7 @@ def test_pinned_items_lead_suggestion_candidates_and_show_badge(tmp_path: Path) 
 
 @pytest.mark.local
 def test_telegram_link_command_checks_permission_and_input_without_network(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
     cfg = load_settings(paths.config_file)
     cfg.telegram.allowed_chat_ids = [-100999888]
     cfg.telegram.approver_user_ids = [101]
@@ -370,8 +367,7 @@ def test_telegram_link_command_checks_permission_and_input_without_network(tmp_p
 def test_add_pasted_facebook_reel_live(tmp_path: Path) -> None:
     if not os.environ.get("RUN_LIVE_FB_LINK"):
         pytest.skip("RUN_LIVE_FB_LINK not set (calls facebook.com)")
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    paths: AppPaths = app.state.paths
+    paths: AppPaths = make_paths(tmp_path)
 
     trend_id, item = add_pasted_link(paths, "https://www.facebook.com/reel/1195289147628387")
 

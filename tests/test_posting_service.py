@@ -9,11 +9,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
-from videocreator.app import create_app
-from videocreator.db import get_conn, migrate, query_all, query_one
-from videocreator.paths import get_paths
+from support.db import make_client, make_paths
+from support.media import sample_clip
+from videocreator.db import get_conn, query_all, query_one
 from videocreator.posting.accounts import upsert_account
 from videocreator.posting.base import PermanentPostError, PostResult, TransientPostError
 from videocreator.posting.captions import build_manual_bundle_zip
@@ -22,8 +21,7 @@ from videocreator.posting.publish import publish_due_posts
 from videocreator.posting.publish_outcomes import compute_next_attempt_iso
 from videocreator.posting.service import cleanup_staged_r2_objects, schedule_approved_video
 
-SAMPLES_DIR = Path(__file__).resolve().parent / "samples"
-CLIP_PORTRAIT = SAMPLES_DIR / "clip1_6s.mp4"
+CLIP_PORTRAIT = sample_clip("clip1")
 
 
 @pytest.mark.local
@@ -48,8 +46,7 @@ def test_backoff_and_meta_error_classification() -> None:
 def test_unapproved_video_cannot_be_scheduled_and_approved_publishes_multi_account(
     tmp_path: Path,
 ) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
 
     acc_fb = upsert_account(
         paths,
@@ -179,7 +176,7 @@ def test_unapproved_video_cannot_be_scheduled_and_approved_publishes_multi_accou
 
 @pytest.mark.local
 def test_transient_retry_backoff_and_manual_bundle_zip(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, client = make_client(tmp_path)
     paths = app.state.paths
 
     acc_id = upsert_account(
@@ -264,7 +261,7 @@ def test_transient_retry_backoff_and_manual_bundle_zip(tmp_path: Path) -> None:
         assert "captions.txt" in names
         assert "Hello" in zf.read("captions.txt").decode("utf-8")
 
-    with TestClient(app) as client:
+    with client:
         dl = client.get("/api/v1/videos/5/manual-bundle")
         assert dl.status_code == 200
         assert dl.headers["content-type"] == "application/zip"
@@ -288,8 +285,7 @@ def test_tiktok_inbox_message_carries_caption_to_paste(tmp_path: Path) -> None:
     """The inbox API takes no caption, so the Telegram notice must carry it (FR-PST-10)."""
     from videocreator.posting.publish_outcomes import inbox_message_text
 
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
     captions = {"tiktok": {"text": "Nhẫn bạc chế tác thủ công", "hashtags": ["#bacthucong", "#nhanbac"]}}
     with get_conn(paths.db_file) as conn:
         conn.execute(
@@ -355,8 +351,7 @@ def test_find_recent_post_matches_caption_after_schedule() -> None:
 def test_in_flight_post_is_recovered_and_finished_not_marked_missed(tmp_path: Path) -> None:
     from videocreator.job_store import recover_interrupted_jobs
 
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
     acc_fb = upsert_account(paths, platform="facebook", external_id="page_1", name="FB", access_token="t", lang="vi")
     acc_ig = upsert_account(paths, platform="instagram", external_id="ig_1", name="IG", access_token="t", lang="vi")
     out_video = paths.media_dir / "output" / "video_5.mp4"

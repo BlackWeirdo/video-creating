@@ -6,12 +6,11 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
+from support.db import make_client, make_paths
 from videocreator.api.v1.routes_system import _shared_snapshot_payload
-from videocreator.app import create_app
 from videocreator.config import load_settings, save_settings
-from videocreator.db import get_conn, migrate, query_one
+from videocreator.db import get_conn, query_one
 from videocreator.muse_gateway.dispatcher import run_muse_dispatcher_tick
 from videocreator.paths import AppPaths
 from videocreator.pipeline.plan_prompts import build_script_prompt
@@ -67,8 +66,7 @@ def _seed_shot(paths: AppPaths, ws_id: int, name: str) -> int:
 
 def test_failed_auto_scan_is_retried_next_tick_and_counts_toward_daily_cap(tmp_path: Path) -> None:
     clear_apify_usage_cache()
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    paths: AppPaths = app.state.paths
+    paths: AppPaths = make_paths(tmp_path)
     _ready_youtube_watch(paths)
     update_auto_hunter_config(paths.db_file, 1, daily_auto_scan_cap=2)
 
@@ -93,8 +91,7 @@ def test_failed_auto_scan_is_retried_next_tick_and_counts_toward_daily_cap(tmp_p
 
 
 def test_auto_scan_job_with_unknown_run_never_guesses_a_workspace(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    paths: AppPaths = app.state.paths
+    paths: AppPaths = make_paths(tmp_path)
     ws2 = int(create_workspace(paths.db_file, name="Kênh Hai", niche="du lịch"))
 
     msg = run_auto_scan_trends_job(paths, ws2)
@@ -104,8 +101,7 @@ def test_auto_scan_job_with_unknown_run_never_guesses_a_workspace(tmp_path: Path
 
 def test_tick_skips_source_readiness_when_no_workspace_is_due(tmp_path: Path) -> None:
     clear_apify_usage_cache()
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    paths: AppPaths = app.state.paths
+    paths: AppPaths = make_paths(tmp_path)
     _ready_youtube_watch(paths)
     update_auto_hunter_config(paths.db_file, 1, enabled=False)
 
@@ -114,8 +110,7 @@ def test_tick_skips_source_readiness_when_no_workspace_is_due(tmp_path: Path) ->
 
 
 def test_scan_post_processing_uses_each_workspace_hot_thresholds(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    paths: AppPaths = app.state.paths
+    paths: AppPaths = make_paths(tmp_path)
     ws2 = int(create_workspace(paths.db_file, name="Kênh Nhỏ", niche="ẩm thực"))
     update_auto_hunter_config(paths.db_file, 1, min_views=10000, min_outlier_mult=0.0)
     update_auto_hunter_config(paths.db_file, ws2, min_views=1000, min_outlier_mult=0.0)
@@ -138,8 +133,7 @@ def test_scan_post_processing_uses_each_workspace_hot_thresholds(tmp_path: Path)
 
 
 def test_shot_summary_and_studio_brief_stay_inside_the_workspace(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    paths: AppPaths = app.state.paths
+    paths: AppPaths = make_paths(tmp_path)
     ws2 = int(create_workspace(paths.db_file, name="Kênh Bếp", niche="ẩm thực"))
     own_shot = _seed_shot(paths, ws2, "bep")
     other_shot = _seed_shot(paths, 1, "khac")
@@ -156,8 +150,7 @@ def test_shot_summary_and_studio_brief_stay_inside_the_workspace(tmp_path: Path)
 
 
 def test_prompts_name_the_channel_instead_of_a_fixed_industry(tmp_path: Path) -> None:
-    db_file = tmp_path / "app.db"
-    migrate(db_file)
+    db_file = make_paths(tmp_path).db_file
     ws = int(create_workspace(db_file, name="Gỗ Mộc", niche="Đồ gỗ"))
     label = channel_label(db_file, ws)
     assert label == "Gỗ Mộc (ngành hàng: Đồ gỗ)"
@@ -183,7 +176,7 @@ def test_prompts_name_the_channel_instead_of_a_fixed_industry(tmp_path: Path) ->
 
 
 def test_sse_snapshot_is_shared_between_tabs_within_its_ttl(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, client = make_client(tmp_path)
     paths: AppPaths = app.state.paths
 
     first = _shared_snapshot_payload(paths, None)
@@ -191,15 +184,14 @@ def test_sse_snapshot_is_shared_between_tabs_within_its_ttl(tmp_path: Path) -> N
         conn.execute("INSERT INTO jobs (kind, status, lane, workspace_id) VALUES ('render', 'queued', 'compute', 1)")
     assert _shared_snapshot_payload(paths, None) == first, "second tab reuses the snapshot within the TTL"
 
-    with TestClient(app) as client:
+    with client:
         fresh = client.get("/api/v1/events", params={"once": "true"}).text
     assert '"render"' in fresh, "once=true still builds a fresh snapshot"
 
 
 def test_muse_tick_is_idle_without_tasks_and_makes_no_gateway_call(tmp_path: Path) -> None:
-    paths = AppPaths(tmp_path / "app_data")
+    paths = make_paths(tmp_path / "app_data")
     paths.ensure_dirs()
-    migrate(paths.db_file)
     cfg = load_settings(paths.config_file)
     cfg.muse_gateway.enabled = True
     cfg.muse_gateway.base_url = "http://127.0.0.1:9"  # nothing listens here
@@ -213,8 +205,7 @@ def test_muse_tick_is_idle_without_tasks_and_makes_no_gateway_call(tmp_path: Pat
 def test_failed_plan_reopened_suggestion_is_not_pushed_to_telegram_again(tmp_path: Path) -> None:
     from videocreator.pipeline.plan_request import run_plan_footage, save_plan_request_params
 
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    paths: AppPaths = app.state.paths
+    paths: AppPaths = make_paths(tmp_path)
     with get_conn(paths.db_file) as conn:
         conn.execute(
             "INSERT INTO trend_items (id, workspace_id, source, external_id, url, published_at, score, analysis_json) "

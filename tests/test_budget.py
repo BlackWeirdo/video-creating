@@ -6,18 +6,17 @@ from pathlib import Path
 
 import pytest
 
+from support.db import make_client, make_paths
 from videocreator.ai.base import BudgetExceeded, UnpricedModelError
 from videocreator.ai.budget import budget_day, check_budget, estimate_token_cost, get_daily_api_spend, record_usage
 from videocreator.config import Settings, save_settings
-from videocreator.db import migrate, query_all
-from videocreator.paths import get_paths
+from videocreator.db import query_all
 from videocreator.timeutil import local_day, local_day_start_utc_iso
 
 
 @pytest.mark.local
 def test_subscription_calls_cost_zero_and_do_not_consume_api_budget(tmp_path: Path) -> None:
-    db_file = tmp_path / "videocreator.db"
-    migrate(db_file)
+    db_file = make_paths(tmp_path).db_file
     settings = Settings()
     settings.budget.daily_usd = 0.01
 
@@ -40,8 +39,7 @@ def test_subscription_calls_cost_zero_and_do_not_consume_api_budget(tmp_path: Pa
 
 @pytest.mark.local
 def test_api_budget_cap_blocks_when_daily_limit_reached(tmp_path: Path) -> None:
-    db_file = tmp_path / "videocreator.db"
-    migrate(db_file)
+    db_file = make_paths(tmp_path).db_file
     settings = Settings()
     settings.budget.daily_usd = 0.01
 
@@ -72,8 +70,7 @@ def test_api_budget_cap_blocks_when_daily_limit_reached(tmp_path: Path) -> None:
 @pytest.mark.local
 def test_unpriced_model_is_blocked_before_the_call(tmp_path: Path) -> None:
     """A model missing from [prices] would be recorded at $0 and never hit the cap (BR-COST-02)."""
-    db_file = tmp_path / "app.db"
-    migrate(db_file)
+    db_file = make_paths(tmp_path).db_file
     settings = Settings()
 
     with pytest.raises(UnpricedModelError, match="gemini-9-unknown"):
@@ -85,8 +82,7 @@ def test_unpriced_model_is_blocked_before_the_call(tmp_path: Path) -> None:
 
 @pytest.mark.local
 def test_budget_day_rolls_over_at_local_midnight(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
     save_settings(paths.config_file, Settings())  # schedule.timezone = Asia/Ho_Chi_Minh
 
     # 06:00 and 08:00 Vietnam time on the 15th are the same budget day (UTC changes date in between)
@@ -128,8 +124,7 @@ def test_router_skips_an_unpriced_api_model_and_uses_the_next_provider(tmp_path:
         def generate_json(self, prompt, schema):  # type: ignore[no-untyped-def]
             return schema.model_validate({"text": "ok"})
 
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
     settings = Settings()
     settings.ai.routes.writer = ["gemini_api", "next_provider"]
     settings.ai.policy.api_fallback = "auto"
@@ -151,8 +146,7 @@ def test_mistyped_timezone_falls_back_instead_of_breaking_every_ai_call(tmp_path
     assert local_day("Asia/Saigon-typo", now) == "2026-11-16"  # default zone (Vietnam), no exception
     assert local_day_start_utc_iso("", now) == "2026-11-15T17:00:00Z"
 
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
     settings = Settings()
     settings.schedule.timezone = "Nowhere/Land"
     save_settings(paths.config_file, settings)
@@ -163,13 +157,10 @@ def test_mistyped_timezone_falls_back_instead_of_breaking_every_ai_call(tmp_path
 
 @pytest.mark.local
 def test_settings_form_rejects_an_unknown_timezone(tmp_path: Path) -> None:
-    from fastapi.testclient import TestClient
-
-    from videocreator.app import create_app
     from videocreator.config import load_settings
 
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    with TestClient(app) as client:
+    app, client = make_client(tmp_path)
+    with client:
         bad = client.put("/api/v1/settings", json={"schedule": {"timezone": "Asia/Saigon-typo"}})
         assert bad.status_code == 400
         ok = client.put("/api/v1/settings", json={"schedule": {"timezone": "Asia/Bangkok"}})

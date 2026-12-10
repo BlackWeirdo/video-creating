@@ -7,11 +7,10 @@ from pathlib import Path
 from typing import Type, TypeVar
 
 import pytest
-from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
+from support.db import make_client, make_paths
 from videocreator.ai.base import AIError, AIProvider
-from videocreator.app import create_app
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.trends.analyse import TrendMetadataAnalysisSchema
 from videocreator.trends.formats import (
@@ -147,8 +146,7 @@ class AnalyseOkFormatFailWriter(AIProvider):
 def test_two_trend_items_matching_same_format_increment_score_and_link_items(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_match", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_match")
     ws_id = create_workspace(paths.db_file, name="Kênh Đồ Uống", niche="Pha chế")
 
     analysis_payload = json.dumps(
@@ -213,8 +211,7 @@ def test_two_trend_items_matching_same_format_increment_score_and_link_items(
 
 
 def test_decay_formats_ten_nights_transitions_active_to_fading(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data_decay", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_decay")
     ws_id = create_workspace(paths.db_file, name="Kênh Skincare", niche="Skincare")
 
     with get_conn(paths.db_file) as conn:
@@ -265,8 +262,7 @@ def test_decay_formats_ten_nights_transitions_active_to_fading(tmp_path: Path) -
 def test_select_suggestion_candidates_ranks_by_format_trend_score_and_saves_format_id(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_rank", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_rank")
     ws_id = create_workspace(paths.db_file, name="Kênh Gia Dụng", niche="Gia dụng")
 
     analysis_json = json.dumps({"hook": "Mẹo dọn bếp nhanh", "analysis_mode": "video"})
@@ -333,8 +329,7 @@ def test_select_suggestion_candidates_ranks_by_format_trend_score_and_saves_form
 def test_writer_error_during_assign_format_does_not_fail_run_analyse_trend_job(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_isolation", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_isolation")
     ws_id = create_workspace(paths.db_file, name="Kênh Cà Phê", niche="Cà phê")
 
     with get_conn(paths.db_file) as conn:
@@ -366,7 +361,7 @@ def test_writer_error_during_assign_format_does_not_fail_run_analyse_trend_job(
 
 
 def test_formats_v1_api_list_and_patch(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data_api", start_worker=False)
+    app, client = make_client(tmp_path / "data_api")
     paths = app.state.paths
     ws_id = create_workspace(paths.db_file, name="Kênh Thời Trang", niche="Phối đồ")
 
@@ -382,7 +377,7 @@ def test_formats_v1_api_list_and_patch(tmp_path: Path) -> None:
             or 0
         )
 
-    with TestClient(app) as client:
+    with client:
         res_list = client.get(f"/api/v1/formats?workspace_id={ws_id}")
         assert res_list.status_code == 200
         body_list = res_list.json()
@@ -408,8 +403,7 @@ def test_formats_v1_api_list_and_patch(tmp_path: Path) -> None:
 def test_cross_workspace_format_id_is_ignored_in_ranking_and_suggestion(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_cross_ws", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_cross_ws")
     ws_a = create_workspace(paths.db_file, name="Kênh A", niche="Trà")
     ws_b = create_workspace(paths.db_file, name="Kênh B", niche="Cà phê")
 

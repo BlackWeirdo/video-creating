@@ -2,22 +2,23 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Iterator
+from contextlib import contextmanager
 import json
-import threading
 from datetime import datetime, timezone
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
+from support.db import make_client, make_paths
+from support.http import LoopbackRequest, loopback_server
 from videocreator.ai.budget import budget_day
-from videocreator.app import create_app
 from videocreator.db import get_conn, query_all, query_one, set_setting
 from videocreator.job_store import cancel_queued_job, complete_job, update_job_progress
 from videocreator.jobs import JobRegistry, enqueue_job, get_job, run_one_job
 from videocreator.paths import AppPaths
+from videocreator.secrets_store import SecretsStore
 from videocreator.trends.apify import APIFY_TOKEN_KEY
 from videocreator.trends.base import TrendItem, WatchItem
 from videocreator.trends.links import MAX_PASTED_LINKS_PER_DAY
@@ -37,42 +38,23 @@ from videocreator.trends.youtube import DAILY_YOUTUBE_QUOTA_LIMIT, add_youtube_q
 pytestmark = pytest.mark.local
 
 
-class _LocalTestServer:
-    """Real localhost HTTP server (no mocks) serving configurable responses for connection & balance tests."""
-
-    def __init__(self, responder: Any) -> None:
-        self.responder = responder
+class _ServerBox:
+    def __init__(self, base_url: str) -> None:
+        self.base_url = base_url
         self.request_count = 0
-        self.paths: list[str] = []
-        parent = self
 
-        class _Handler(BaseHTTPRequestHandler):
-            def do_GET(self) -> None:
-                parent.request_count += 1
-                parent.paths.append(self.path)
-                status, payload = parent.responder(self.path, dict(self.headers))
-                body = json.dumps(payload).encode("utf-8")
-                self.send_response(status)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
 
-            def log_message(self, _format: str, *_args: Any) -> None:
-                return
+@contextmanager
+def _local_get_server(responder: Any) -> Iterator[_ServerBox]:
+    box = _ServerBox("")
 
-        self._httpd = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-        self.base_url = f"http://127.0.0.1:{self._httpd.server_port}"
-        self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
+    def _handle(req: LoopbackRequest) -> tuple[int, dict[str, Any]]:
+        box.request_count += 1
+        return responder(req.raw_path, req.headers)
 
-    def __enter__(self) -> _LocalTestServer:
-        self._thread.start()
-        return self
-
-    def __exit__(self, *_exc: Any) -> None:
-        self._httpd.shutdown()
-        self._httpd.server_close()
-        self._thread.join(timeout=2.0)
+    with loopback_server({("GET", "/*"): _handle}) as (base_url, _counts):
+        box.base_url = base_url
+        yield box
 
 
 class _DummyYouTubeSource:
@@ -93,10 +75,10 @@ class _DummyYouTubeSource:
 
 def test_hard_lock_blocks_locked_watchlist_and_empty_scan(tmp_path: Path) -> None:
     clear_apify_usage_cache()
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, client = make_client(tmp_path)
     paths: AppPaths = app.state.paths
 
-    with TestClient(app) as client:
+    with client:
         res = client.get("/api/v1/watchlist?workspace_id=1")
         assert res.status_code == 200
         body = res.json()
@@ -129,7 +111,7 @@ def test_hard_lock_blocks_locked_watchlist_and_empty_scan(tmp_path: Path) -> Non
 
 def test_three_level_amber_quota_allows_watchlist_but_blocks_scan(tmp_path: Path) -> None:
     clear_apify_usage_cache()
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, client = make_client(tmp_path)
     paths: AppPaths = app.state.paths
     app.state.secrets.set("YOUTUBE_API_KEY", "yt_test_key_quota")
 
@@ -146,7 +128,7 @@ def test_three_level_amber_quota_allows_watchlist_but_blocks_scan(tmp_path: Path
     tags = {f"tag{i}": now_iso for i in range(30)}
     set_setting(paths.db_file, "ig_hashtag_7d", json.dumps(tags))
 
-    with TestClient(app) as client:
+    with client:
         wl = client.get("/api/v1/watchlist?workspace_id=1").json()
         by_name = {s["name"]: s for s in wl["sources"]}
         assert by_name["youtube"]["state"] == "temporarily_locked"
@@ -170,9 +152,8 @@ def test_three_level_amber_quota_allows_watchlist_but_blocks_scan(tmp_path: Path
 
 def test_apify_balance_cache_and_budget_lock_real_http(tmp_path: Path) -> None:
     clear_apify_usage_cache()
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    paths: AppPaths = app.state.paths
-    sec = app.state.secrets
+    paths: AppPaths = make_paths(tmp_path)
+    sec = SecretsStore(paths.secrets_file)
     sec.set(APIFY_TOKEN_KEY, "apify_live_test_token")
 
     mode = {"status": 200, "used": 4.80, "limit": 5.00}
@@ -187,7 +168,7 @@ def test_apify_balance_cache_and_budget_lock_real_http(tmp_path: Path) -> None:
             }
         }
 
-    with _LocalTestServer(responder) as srv:
+    with _local_get_server(responder) as srv:
         u1 = fetch_apify_usage_cached(paths, sec, api_base=srv.base_url)
         u2 = fetch_apify_usage_cached(paths, sec, api_base=srv.base_url)
         assert u1 is not None and u2 is not None
@@ -213,9 +194,8 @@ def test_apify_balance_cache_and_budget_lock_real_http(tmp_path: Path) -> None:
 
 
 def test_manual_youtube_connection_test_and_fingerprint_invalidation(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    paths: AppPaths = app.state.paths
-    sec = app.state.secrets
+    paths: AppPaths = make_paths(tmp_path)
+    sec = SecretsStore(paths.secrets_file)
     sec.set("YOUTUBE_API_KEY", "bad_key_1")
 
     state = {"status": 400}
@@ -225,7 +205,7 @@ def test_manual_youtube_connection_test_and_fingerprint_invalidation(tmp_path: P
             return 400, {"error": {"message": "API key not valid."}}
         return 200, {"items": [{"id": "dQw4w9WgXcQ"}]}
 
-    with _LocalTestServer(responder) as srv:
+    with _local_get_server(responder) as srv:
         # 1. Invalid key -> persists Red locked state
         res_bad = probe_source_connection(paths, sec, "youtube", youtube_api_base=srv.base_url)
         assert res_bad["ok"] is False
@@ -248,12 +228,12 @@ def test_manual_youtube_connection_test_and_fingerprint_invalidation(tmp_path: P
 
 def test_partial_scan_workspace_isolation_eta_and_job_step_completion(tmp_path: Path) -> None:
     clear_apify_usage_cache()
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, client = make_client(tmp_path)
     paths: AppPaths = app.state.paths
     sec = app.state.secrets
     sec.set("YOUTUBE_API_KEY", "yt_key_partial")
 
-    with TestClient(app) as client:
+    with client:
         ws2_resp = client.post(
             "/api/v1/workspaces",
             json={"name": "WS Two", "niche": "gem", "content_policy": "hybrid_remix"},
@@ -343,9 +323,8 @@ def test_partial_scan_workspace_isolation_eta_and_job_step_completion(tmp_path: 
 
 
 def test_ai_readiness_and_pasted_link_daily_cap_lock(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    paths: AppPaths = app.state.paths
-    sec = app.state.secrets
+    paths: AppPaths = make_paths(tmp_path)
+    sec = SecretsStore(paths.secrets_file)
 
     ai_off = check_ai_readiness(paths, sec, claude_finder=lambda: None)
     assert ai_off["ready"] is False
@@ -379,9 +358,8 @@ def test_youtube_rejects_mismatched_gemini_aq_or_oauth_keys_and_splits_comma_key
     )
     assert normalize_youtube_keyword_query("nhẫn bạc s925") == "nhẫn bạc s925"
 
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    paths: AppPaths = app.state.paths
-    sec = app.state.secrets
+    paths: AppPaths = make_paths(tmp_path)
+    sec = SecretsStore(paths.secrets_file)
 
     # Pasting a Gemini/Vertex Express key (AQ....) into YOUTUBE_API_KEY locks YouTube immediately
     sec.set("YOUTUBE_API_KEY", "AQ.Ab8RN6ExampleGeminiExpressKeyNotValidForYouTubeDataApi")
@@ -403,7 +381,7 @@ def test_youtube_rejects_mismatched_gemini_aq_or_oauth_keys_and_splits_comma_key
             }
         }
 
-    with _LocalTestServer(responder_401) as srv:
+    with _local_get_server(responder_401) as srv:
         import httpx
         import videocreator.trends.youtube as yt_mod
 

@@ -8,9 +8,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
-from videocreator.app import create_app
+from support.db import make_client, make_paths
+from support.media import sample_clip
 from videocreator.campaigns.crud import create_campaign
 from videocreator.config import AffiliateNetworkConfig, Settings, load_settings, save_settings
 from videocreator.db import get_conn, query_all, query_one
@@ -25,8 +25,7 @@ from videocreator.workspaces import create_workspace
 
 pytestmark = pytest.mark.local
 
-SAMPLES_DIR = Path(__file__).resolve().parent / "samples"
-CLIP_PORTRAIT = SAMPLES_DIR / "clip1_6s.mp4"
+CLIP_PORTRAIT = sample_clip("clip1")
 
 
 class InProcessRecordingPoster:
@@ -154,8 +153,7 @@ def test_build_tracked_url_utm_override_placeholder_and_network_param() -> None:
 def test_ensure_tracked_link_per_post_distinct_sub_ids_and_idempotent_retry(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_distinct", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_distinct")
     ws_id = create_workspace(paths.db_file, name="Kênh Gia Dụng", niche="Gia dụng")
 
     offer = create_offer(
@@ -248,7 +246,7 @@ def test_ensure_tracked_link_per_post_distinct_sub_ids_and_idempotent_retry(
 def test_publish_due_posts_platform_captions_threads_truncation_bio_code_and_growth_skip(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_pub", start_worker=False)
+    app, client = make_client(tmp_path / "data_pub")
     paths = app.state.paths
     ws_id = create_workspace(paths.db_file, name="Kênh Thời Trang", niche="Thời trang")
 
@@ -270,7 +268,7 @@ def test_publish_due_posts_platform_captions_threads_truncation_bio_code_and_gro
     )
 
     # Verify /api/v1/offers exposes `attributable: bool` accurately
-    with TestClient(app) as client:
+    with client:
         res_offers = client.get(f"/api/v1/offers?workspace_id={ws_id}").json()["offers"]
         by_id = {o["id"]: o for o in res_offers}
         assert by_id[offer_aff["id"]]["attributable"] is True
