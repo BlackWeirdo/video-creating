@@ -216,9 +216,14 @@ export function CampaignKanbanBoard({ items }: CampaignKanbanBoardProps) {
 
   return (
     <div className="space-y-4">
-      {/* 8-column horizontal Kanban */}
+      {/* Horizontal Kanban, one column per KANBAN_COLUMNS entry */}
       <div className="overflow-x-auto pb-2">
-        <div className="grid grid-cols-8 gap-3 min-w-[1320px]">
+        <div
+          className="grid gap-3"
+          style={{
+            gridTemplateColumns: `repeat(${KANBAN_COLUMNS.length}, minmax(150px, 1fr))`,
+          }}
+        >
           {KANBAN_COLUMNS.map((col) => {
             const colItems = items.filter((it) =>
               col.stages.includes(it.stage)

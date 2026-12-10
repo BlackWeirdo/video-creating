@@ -150,7 +150,7 @@ export const KANBAN_COLUMNS: KanbanColumnSpec[] = [
   { id: "rendering", label: "Dựng", stages: ["rendering"] },
   { id: "qa", label: "Kiểm định", stages: ["qa"] },
   { id: "ready", label: "Sẵn sàng", stages: ["ready"] },
-  { id: "approved", label: "Đã duyệt · chờ lịch", stages: ["approved"] },
+  { id: "approved", label: "Đã duyệt", stages: ["approved"] },
   { id: "scheduled", label: "Đã lên lịch", stages: ["scheduled"] },
   { id: "posted", label: "Đã đăng", stages: ["posted"] },
 ];
