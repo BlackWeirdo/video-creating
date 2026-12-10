@@ -6,9 +6,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from videocreator.app import create_app
+from support.db import make_client, make_paths
 from videocreator.channels import apply_bootstrap
 from videocreator.db import query_all, query_one
 from videocreator.jobs import COMPUTE_JOB_KINDS, classify_job_lane
@@ -36,8 +35,7 @@ def test_recent_velocity_formula_window_and_negative_clamp() -> None:
 def test_upsert_tracks_recent_velocity_drops_stagnant_and_copies_short_window(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_vel", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_vel")
 
     t0 = datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc)
     pub = t0 - timedelta(hours=48)
@@ -135,8 +133,7 @@ def test_upsert_tracks_recent_velocity_drops_stagnant_and_copies_short_window(
 
 
 def test_paid_ad_skips_outlier_and_applies_ads_score_factor(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data_ad", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_ad")
 
     t0 = datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc)
     pub = t0 - timedelta(hours=24)
@@ -175,12 +172,12 @@ def test_analyse_trend_runs_on_compute_lane() -> None:
 
 
 def test_watchlist_rejects_commas_and_bootstrap_splits_them(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data_watch", start_worker=False)
+    app, tc = make_client(tmp_path / "data_watch")
     paths = app.state.paths
     app.state.secrets.set("YOUTUBE_API_KEY", "AIzaSyA12345678901234567890123456789012")
     ws_id = create_workspace(paths.db_file, name="Kênh Test", niche="Gia dụng")
 
-    with TestClient(app) as client:
+    with tc as client:
         bad = client.post(
             "/api/v1/watchlist",
             json={"workspace_id": ws_id, "source": "youtube", "kind": "keyword", "value": "a, b"},

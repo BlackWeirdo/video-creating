@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from videocreator.db import execute, migrate, query_one
+from support.db import make_paths
+from videocreator.db import execute, query_one
 from videocreator.state import InvalidTransitionError, transition, transition_footage
 from videocreator.state_posts import transition_post
 
@@ -14,8 +15,7 @@ pytestmark = pytest.mark.local
 
 
 def test_valid_and_invalid_video_transitions(tmp_path: Path) -> None:
-    db_file = tmp_path / "app.db"
-    migrate(db_file)
+    db_file = make_paths(tmp_path).db_file
     vid = execute(db_file, "INSERT INTO videos (status) VALUES ('planned')")
 
     # Cannot jump directly from planned to approved
@@ -41,8 +41,7 @@ def test_valid_and_invalid_video_transitions(tmp_path: Path) -> None:
 
 
 def test_concurrent_duplicate_approvals_only_one_wins(tmp_path: Path) -> None:
-    db_file = tmp_path / "app.db"
-    migrate(db_file)
+    db_file = make_paths(tmp_path).db_file
     vid = execute(db_file, "INSERT INTO videos (status) VALUES ('pending_approval')")
 
     def _attempt_approve(actor: str) -> bool:
@@ -71,8 +70,7 @@ def test_concurrent_duplicate_approvals_only_one_wins(tmp_path: Path) -> None:
 
 
 def test_footage_and_post_transitions_update_video_status(tmp_path: Path) -> None:
-    db_file = tmp_path / "app.db"
-    migrate(db_file)
+    db_file = make_paths(tmp_path).db_file
 
     ftg_id = execute(
         db_file,

@@ -4,12 +4,11 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
 from fakes.fake_muse_gateway import FakeMuseGatewayServer
-from videocreator.app import create_app
+from support.db import make_client, make_paths
 from videocreator.config import load_settings, save_settings
-from videocreator.db import migrate, query_one
+from videocreator.db import query_one
 from videocreator.muse_gateway.dispatcher import run_muse_dispatcher_tick
 from videocreator.muse_gateway.security import sanitize_prompt
 from videocreator.muse_gateway.store import (
@@ -26,9 +25,7 @@ pytestmark = pytest.mark.local
 
 
 def _init_paths_for_fake(tmp_path: Path, base_url: str) -> AppPaths:
-    paths = AppPaths(tmp_path / "app_data")
-    paths.ensure_dirs()
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / "app_data")
     cfg = load_settings(paths.config_file)
     cfg.muse_gateway.enabled = True
     cfg.muse_gateway.mode = "local_sidecar"
@@ -68,14 +65,14 @@ def test_one_click_pairing_saves_secret_without_leaking_and_restricts_models(
     # Scenario 3
     with FakeMuseGatewayServer(tmp_path) as gw:
         gw.state.combos.append({"id": "cb-1", "name": "muse-pro-combo", "accountIds": ["acc-1"], "strategy": "round-robin"})
-        app = create_app(data_dir=tmp_path / "pair_app", start_worker=False)
+        app, tc_client = make_client(tmp_path / "pair_app")
         paths: AppPaths = app.state.paths
         cfg = load_settings(paths.config_file)
         cfg.muse_gateway.enabled = True
         cfg.muse_gateway.base_url = gw.base_url
         save_settings(paths.config_file, cfg)
 
-        with TestClient(app) as tc:
+        with tc_client as tc:
             start_r = tc.post("/api/v1/muse/pair", json={"app_name": "Video Creator V2"})
             assert start_r.status_code == 200
             pair_id = start_r.json()["pair_id"]
@@ -195,7 +192,7 @@ def test_quota_cooldown_and_daily_cap_parking(tmp_path: Path) -> None:
 def test_video_import_probe_partial_flag_and_signed_webhook(tmp_path: Path) -> None:
     # Scenarios 7 & 8
     with FakeMuseGatewayServer(tmp_path) as gw:
-        app = create_app(data_dir=tmp_path / "wh_app", start_worker=False)
+        app, tc_client = make_client(tmp_path / "wh_app")
         paths: AppPaths = app.state.paths
         cfg = load_settings(paths.config_file)
         cfg.muse_gateway.enabled = True
@@ -213,7 +210,7 @@ def test_video_import_probe_partial_flag_and_signed_webhook(tmp_path: Path) -> N
         assert sub_row is not None and sub_row["gateway_task_id"]
         gw_id = str(sub_row["gateway_task_id"])
 
-        with TestClient(app) as tc:
+        with tc_client as tc:
             # Invalid signature -> 401
             bad_r = tc.post(
                 "/api/v1/integrations/muse/webhook",

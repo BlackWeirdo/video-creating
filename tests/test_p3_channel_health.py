@@ -6,10 +6,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
+from support.db import make_client, make_paths
 from videocreator.ai.budget import app_timezone
-from videocreator.app import create_app
 from videocreator.channels import (
     count_workspace_followers,
     evaluate_stage_transition,
@@ -72,8 +71,7 @@ def _seed_posted_video_with_72h(
 def test_collect_channel_stats_idempotent_and_isolates_follower_reader_errors(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_collect", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_collect")
     ws_id = create_workspace(paths.db_file, name="Kênh Sức Khỏe", niche="Sức khỏe")
 
     acc_yt = upsert_account(
@@ -171,8 +169,7 @@ def test_collect_channel_stats_idempotent_and_isolates_follower_reader_errors(
 def test_reach_and_follower_drop_alerts_thresholds_and_7d_cooldown(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_alerts", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_alerts")
     ws_id = create_workspace(paths.db_file, name="Kênh Cảnh Báo", niche="Ẩm thực")
     acc_id = upsert_account(
         paths,
@@ -270,7 +267,7 @@ def test_reach_and_follower_drop_alerts_thresholds_and_7d_cooldown(
 def test_min_followers_stage_transition_and_network_api_and_nightly_tick(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_net_api", start_worker=False)
+    app, tc = make_client(tmp_path / "data_net_api")
     paths = app.state.paths
 
     ws_id = create_workspace(paths.db_file, name="Kênh Tăng Trưởng", niche="Thể thao")
@@ -294,7 +291,7 @@ def test_min_followers_stage_transition_and_network_api_and_nightly_tick(
         workspace_id=ws_id,
     )
 
-    with TestClient(app) as client:
+    with tc as client:
         # Unknown stage_rules key -> 400 with exact supported-keys message
         bad_rule = client.put(
             f"/api/v1/workspaces/{ws_id}/channel-profile",
@@ -395,8 +392,7 @@ def test_min_followers_stage_transition_and_network_api_and_nightly_tick(
 def test_send_network_alerts_quiet_hours_falsy_result_retries_until_sent(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_quiet_retry", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_quiet_retry")
     ws_id = create_workspace(paths.db_file, name="Kênh Im Lặng", niche="Công nghệ")
     acc_id = upsert_account(
         paths,
@@ -481,8 +477,7 @@ def test_tiktok_and_threads_follower_parsers_and_fetch(tmp_path: Path) -> None:
     assert parse_threads_follower_count({"data": [{"name": "followers_count", "total_value": {}}]}) is None
 
     # End-to-end fetch via in-process httpx.MockTransport (no real network)
-    app = create_app(data_dir=tmp_path / "data_tt_th", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_tt_th")
     ws_id = create_workspace(paths.db_file, name="Kênh TT/TH")
     acc_tt = upsert_account(
         paths,

@@ -10,11 +10,10 @@ from typing import Any, Type, TypeVar
 
 import httpx
 import pytest
-from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
+from support.db import make_client, make_paths
 from videocreator.ai.base import AIProvider, BudgetExceeded
-from videocreator.app import create_app
 from videocreator.db import get_conn, get_setting, query_all, query_one
 from videocreator.jobs import QuotaWaitRequested
 from videocreator.network.comments import (
@@ -201,8 +200,7 @@ def test_platform_sample_parsers_extract_comments_and_skip_self() -> None:
 def test_fetch_dedup_filters_old_self_tiktok_and_handles_permission_errors(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_fetch", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_fetch")
     ws_id = create_workspace(paths.db_file, name="Kênh Gia Dụng", niche="Gia dụng")
 
     acc_yt = upsert_account(
@@ -309,7 +307,7 @@ def test_fetch_dedup_filters_old_self_tiktok_and_handles_permission_errors(
 def test_draft_untrusted_prompt_facts_scheduler_never_sends_and_human_send_lifecycle(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_lifecycle", start_worker=False)
+    app, tc = make_client(tmp_path / "data_lifecycle")
     paths = app.state.paths
     ws_id = create_workspace(paths.db_file, name="Kênh Bếp", niche="Đồ bếp")
     offer = create_offer(
@@ -415,7 +413,7 @@ def test_draft_untrusted_prompt_facts_scheduler_never_sends_and_human_send_lifec
     assert c2["draft_text"] == ""  # writer returned "" -> empty draft saved cleanly
 
     # 3. API send/fail/retry/dismiss flow
-    with TestClient(app) as client:
+    with tc as client:
         list_res = client.get(f"/api/v1/comments?workspace_id={ws_id}&status=drafted")
         assert list_res.status_code == 200
         assert len(list_res.json()["comments"]) == 2
@@ -471,8 +469,7 @@ def test_draft_untrusted_prompt_facts_scheduler_never_sends_and_human_send_lifec
 
 
 def test_concurrent_send_comment_reply_is_serialized_by_send_lock(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data_concurrent_send", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_concurrent_send")
     ws_id = create_workspace(paths.db_file, name="Kênh Gửi Song Song", niche="Gia dụng")
     acc_fb = upsert_account(
         paths,
@@ -550,8 +547,7 @@ def test_concurrent_send_comment_reply_is_serialized_by_send_lock(tmp_path: Path
 
 
 def test_draft_prompt_puts_author_inside_untrusted_comment_body(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data_author_prompt", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_author_prompt")
     ws_id = create_workspace(paths.db_file, name="Kênh Tác Giả", niche="Gia dụng")
     acc_yt = upsert_account(
         paths,

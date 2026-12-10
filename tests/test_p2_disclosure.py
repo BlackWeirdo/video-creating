@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from videocreator.app import create_app
+from support.db import make_paths
 from videocreator.db import get_conn, query_one
 from videocreator.offers import create_offer
 from videocreator.posting.captions import build_publish_caption, format_platform_caption
@@ -104,8 +104,7 @@ def _seed_video(
 def test_promo_affiliate_with_muse_adds_3_hashtags_on_facebook_and_text_label_on_threads(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_disc_promo", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_disc_promo")
     ws_id = create_workspace(paths.db_file, name="Kênh Affiliate AI", niche="Công nghệ")
 
     offer_aff = create_offer(
@@ -159,8 +158,7 @@ def test_promo_affiliate_with_muse_adds_3_hashtags_on_facebook_and_text_label_on
 def test_growth_footage_vs_ai_broll_vs_backdrop_and_text_card(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_disc_visuals", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_disc_visuals")
     ws_id = create_workspace(paths.db_file, name="Kênh Kiểm Cảnh AI", niche="Đời sống")
 
     real_shot = _seed_footage_shot(paths.db_file, ws_id, ["closeup", "broll"])
@@ -221,8 +219,7 @@ def test_growth_footage_vs_ai_broll_vs_backdrop_and_text_card(
 def test_case_insensitive_hashtag_dedupe_and_threads_500_char_truncation_keeps_link_and_label(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_disc_dedupe_trim", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_disc_dedupe_trim")
     ws_id = create_workspace(paths.db_file, name="Kênh Cắt Caption", niche="Mỹ phẩm")
 
     offer_own = create_offer(

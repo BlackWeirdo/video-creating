@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
+from support.db import make_paths
 from videocreator.config import load_settings, save_settings
-from videocreator.db import get_conn, migrate, query_all
-from videocreator.paths import get_paths
+from videocreator.db import get_conn, query_all
 from videocreator.pipeline.ffmpeg import run_ffmpeg
 from videocreator.timeutil import UTC_ISO_FORMAT
 from videocreator.trends.analyse import TrendMetadataAnalysisSchema, analyse_trend_item
@@ -44,8 +44,7 @@ def _seed_trend(db_file: Path, *, ext_id: str, url: str) -> int:
 
 
 def test_fetch_reference_video_detailed_reasons_and_caching(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
 
     assert fetch_reference_video_detailed(paths, 999999) == (None, "missing")
 
@@ -185,8 +184,7 @@ class _MetadataOnlyWriter:
 def test_fetch_reference_video_rejects_audio_only_without_using_daily_slot(
     tmp_path: Path,
 ) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
     tid = _seed_trend(
         paths.db_file,
         ext_id="audio_only_1",
@@ -215,8 +213,7 @@ def test_fetch_reference_video_rejects_audio_only_without_using_daily_slot(
 def test_analyse_trend_item_falls_back_to_metadata_only_on_audio_only_download(
     tmp_path: Path,
 ) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
     tid = _seed_trend(
         paths.db_file,
         ext_id="audio_only_analyse",

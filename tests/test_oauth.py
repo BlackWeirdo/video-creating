@@ -7,9 +7,8 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 import pytest
-from fastapi.testclient import TestClient
 
-from videocreator.app import create_app
+from support.db import make_client
 from videocreator.db import get_conn, query_one
 from videocreator.posting.accounts import upsert_account
 from videocreator.posting.oauth import build_authorize_url, consume_oauth_state
@@ -83,7 +82,7 @@ class _FakeOAuthHttpClient:
 
 @pytest.mark.local
 def test_oauth_authorize_url_csrf_state_and_code_exchange(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, _ = make_client(tmp_path)
     paths = app.state.paths
     secrets: SecretsStore = app.state.secrets
 
@@ -168,7 +167,7 @@ def test_oauth_authorize_url_csrf_state_and_code_exchange(tmp_path: Path) -> Non
 
 @pytest.mark.local
 def test_token_refresh_by_expiry_and_tiktok_inbox_confirmation(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, tc = make_client(tmp_path)
     paths = app.state.paths
     secrets: SecretsStore = app.state.secrets
     secrets.set("TIKTOK_CLIENT_KEY", "tt_key_654321")
@@ -245,7 +244,7 @@ def test_token_refresh_by_expiry_and_tiktok_inbox_confirmation(tmp_path: Path) -
     assert p_after["permalink"] == "https://www.tiktok.com/@silver_craft_tt/video/999"
 
     # Also verify /oauth/tiktok/start route redirects to tiktok.com
-    with TestClient(app) as client:
+    with tc as client:
         resp = client.get("/oauth/tiktok/start?lang=vi", follow_redirects=False)
         assert resp.status_code == 302
         assert "tiktok.com/v2/auth/authorize/" in resp.headers["location"]

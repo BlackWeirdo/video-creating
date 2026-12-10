@@ -7,11 +7,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
 from _trend_helpers import PlanBatchWriterAdapter
+from support.db import make_client, make_paths
 from videocreator.ai.base import RouteKind, T
-from videocreator.app import create_app
 from videocreator.approvals import (
     LEGACY_TG_NO_REASON,
     REJECT_REASON_CODES,
@@ -73,8 +72,7 @@ def _insert_video(
 
 
 def test_backdrop_only_gate_and_try_autopilot_approve_block(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    paths: AppPaths = app.state.paths
+    paths: AppPaths = make_paths(tmp_path)
     ws_auto = int(
         create_workspace(
             paths.db_file,
@@ -166,8 +164,7 @@ def test_backdrop_only_gate_and_try_autopilot_approve_block(tmp_path: Path) -> N
 
 
 def test_product_late_unverified_claims_and_fidelity_failed_gates(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    paths: AppPaths = app.state.paths
+    paths: AppPaths = make_paths(tmp_path)
     pid = create_product(paths.db_file, name="Nhẫn Bạc", material="S925")
 
     with get_conn(paths.db_file) as conn:
@@ -323,7 +320,7 @@ def test_structured_reject_via_api_and_telegram_feeds_into_planner_and_scorer(
         "other",
     }
 
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, tc = make_client(tmp_path)
     paths: AppPaths = app.state.paths
     cfg = load_settings(paths.config_file)
     cfg.telegram.allowed_chat_ids = [-100555]
@@ -334,7 +331,7 @@ def test_structured_reject_via_api_and_telegram_feeds_into_planner_and_scorer(
     v_tg = _insert_video(paths.db_file, plan={"title": "V2"})
 
     # 1. Reject via `/api/v1/approvals/{id}/reject` saves `code:ghi chú`
-    with TestClient(app) as client:
+    with tc as client:
         bad_code = client.post(
             f"/api/v1/approvals/{v_api}/reject",
             json={"reason_code": "invalid_code", "note": "x"},
@@ -475,8 +472,7 @@ def test_structured_reject_via_api_and_telegram_feeds_into_planner_and_scorer(
 
 
 def test_text_card_only_video_triggers_backdrop_only_gate(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    paths: AppPaths = app.state.paths
+    paths: AppPaths = make_paths(tmp_path)
 
     with get_conn(paths.db_file) as conn:
         tc_asset = int(

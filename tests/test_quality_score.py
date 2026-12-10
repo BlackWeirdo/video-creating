@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from videocreator.app import create_app
+from support.db import make_paths
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.pipeline.plan_schema import FactCheckResult
 from videocreator.pipeline.quality_frames import extract_score_frames, frame_times
@@ -99,7 +99,7 @@ def test_overall_is_computed_and_weakest_criterion_named() -> None:
 
 @pytest.mark.local
 def test_provider_gets_labeled_frames_and_good_video_goes_to_approval(tmp_path: Path) -> None:
-    paths = create_app(data_dir=tmp_path, start_worker=False).state.paths
+    paths = make_paths(tmp_path)
     vid = _rendered_video(paths)
     vision = _RecordedVision([_answer(9, 9, 8, 8)])
 
@@ -113,7 +113,7 @@ def test_provider_gets_labeled_frames_and_good_video_goes_to_approval(tmp_path: 
 
 @pytest.mark.local
 def test_unjudged_video_is_never_redone(tmp_path: Path) -> None:
-    paths = create_app(data_dir=tmp_path, start_worker=False).state.paths
+    paths = make_paths(tmp_path)
 
     # Missing master file: provider not called, no redo, approval with no score
     missing = _rendered_video(paths)
@@ -136,7 +136,7 @@ def test_unjudged_video_is_never_redone(tmp_path: Path) -> None:
 
 @pytest.mark.local
 def test_best_attempt_of_the_chain_goes_to_approval(tmp_path: Path) -> None:
-    paths = create_app(data_dir=tmp_path, start_worker=False).state.paths
+    paths = make_paths(tmp_path)
     v1 = _rendered_video(paths)
 
     # 7.5 < 8 -> redo #1
@@ -182,7 +182,7 @@ class _HintWriter:
 def test_redo_script_request_names_the_weak_criterion(tmp_path: Path) -> None:
     from videocreator.pipeline.replan import replan_video
 
-    paths = create_app(data_dir=tmp_path, start_worker=False).state.paths
+    paths = make_paths(tmp_path)
     with get_conn(paths.db_file) as conn:
         conn.execute(
             "INSERT INTO footage (id, path, sha256, duration_s, width, height, orientation, product_ids_json, status) "
@@ -208,7 +208,7 @@ def test_redo_script_request_names_the_weak_criterion(tmp_path: Path) -> None:
 def test_attempt_a_reviewer_redid_is_never_restored(tmp_path: Path) -> None:
     from videocreator.redo import redo_video
 
-    paths = create_app(data_dir=tmp_path, start_worker=False).state.paths
+    paths = make_paths(tmp_path)
     v1 = _rendered_video(paths)
     assert score_rendered_video(paths, v1, provider=_RecordedVision([_answer(9, 9, 9, 9)]))[0] == "pending_approval"
     v2 = redo_video(paths.db_file, v1, by="ui")  # the reviewer turns down the 9.0 video

@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
+from support.db import make_paths
 from videocreator.config import load_settings, save_settings
-from videocreator.db import get_conn, migrate
-from videocreator.paths import get_paths
+from videocreator.db import get_conn
 from videocreator.trends.analyse_queue import (
     ANALYSE_TREND_JOB_KIND,
     enqueue_top_trends,
@@ -42,8 +42,7 @@ def _seed_unanalysed_trends(db_file: Path, ws_id: int, scores: list[float]) -> d
 
 
 def test_scan_queue_stops_at_daily_download_capacity(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
     ws_id = create_workspace(paths.db_file, name="Kênh U4 Cap", content_policy="full_ai")
 
     cfg = load_settings(paths.config_file)
@@ -77,8 +76,7 @@ def test_scan_queue_stops_at_daily_download_capacity(tmp_path: Path) -> None:
 
 
 def test_no_cap_when_download_top_n_is_zero(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
     ws_id = create_workspace(paths.db_file, name="Kênh U4 Zero", content_policy="full_ai")
 
     cfg = load_settings(paths.config_file)

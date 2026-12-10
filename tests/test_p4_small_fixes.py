@@ -5,9 +5,8 @@ import logging
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from videocreator.app import create_app
+from support.db import make_client, make_paths
 from videocreator.channels import update_channel_profile
 from videocreator.posting.storage_r2 import is_r2_configured
 from videocreator.tracking.bio_page import refresh_all_bio_pages
@@ -17,11 +16,11 @@ pytestmark = pytest.mark.local
 
 
 def test_patch_workspace_updates_name_niche_and_tg_chat_id(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data_ws_patch", start_worker=False)
+    app, tc = make_client(tmp_path / "data_ws_patch")
     paths = app.state.paths
     ws_id = create_workspace(paths.db_file, name="Kênh Cũ", niche="general")
 
-    with TestClient(app) as client:
+    with tc as client:
         res = client.patch(
             f"/api/v1/workspaces/{ws_id}",
             json={
@@ -47,8 +46,7 @@ def test_patch_workspace_updates_name_niche_and_tg_chat_id(tmp_path: Path) -> No
 def test_refresh_all_bio_pages_skips_quietly_when_r2_unconfigured(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_bio_skip", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_bio_skip")
     ws_id = create_workspace(paths.db_file, name="Kênh Có CTA", niche="Đồ bếp")
     update_channel_profile(
         paths.db_file,

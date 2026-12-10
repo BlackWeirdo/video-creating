@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from videocreator.db import get_conn, migrate, query_all
-from videocreator.paths import get_paths
+from support.db import make_paths
+from videocreator.db import get_conn, query_all
 from videocreator.posting.base import Account, MetricsFetchError
 from videocreator.posting.metrics import _default_metrics_reader, collect_due_metrics, due_checkpoints
 from videocreator.posting.performance import list_performance_rows
@@ -53,8 +53,7 @@ def test_due_checkpoints_window_and_24h_expiry() -> None:
 
 @pytest.mark.local
 def test_collect_due_metrics_and_weekly_summary_aggregation(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
 
     with get_conn(paths.db_file) as conn:
         conn.execute(
@@ -161,8 +160,7 @@ class _FailingThenWorkingReader:
 
 @pytest.mark.local
 def test_failed_metric_fetch_is_retried_not_recorded_empty(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
     with get_conn(paths.db_file) as conn:
         conn.execute(
             "INSERT INTO accounts (id, platform, external_id, name, lang, secret_key, enabled) "

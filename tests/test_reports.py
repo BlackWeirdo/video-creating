@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from videocreator.app import create_app
+from support.db import make_paths
 from videocreator.config import load_settings, save_settings
 from videocreator.db import get_conn, query_one
 from videocreator.maintenance import (
@@ -21,8 +21,7 @@ from videocreator.reports import daily_summary
 
 @pytest.mark.local
 def test_daily_report_counts_and_token_expiry_alerts(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path)
 
     tz_ict = ZoneInfo("Asia/Ho_Chi_Minh")
     now_local = datetime(2026, 11, 14, 21, 30, 0, tzinfo=tz_ict)
@@ -116,8 +115,7 @@ def test_daily_report_counts_and_token_expiry_alerts(tmp_path: Path) -> None:
 
 @pytest.mark.local
 def test_nightly_backup_retention_and_disk_cleanup(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path)
 
     cfg = load_settings(paths.config_file)
     cfg.retention.backup_keep = 2

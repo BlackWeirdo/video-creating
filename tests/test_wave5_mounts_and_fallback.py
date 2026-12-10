@@ -6,9 +6,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
 import videocreator.__main__ as cli_main
+from support.db import make_client, make_paths
 from videocreator.app import create_app
 
 pytestmark = pytest.mark.local
@@ -21,8 +21,8 @@ def _free_port() -> int:
 
 
 def test_ui_unavailable_diagnostic_page_renders_vietnamese_guidance(tmp_path: Path) -> None:
-    app = create_app(tmp_path / "data", start_worker=False)
-    with TestClient(app) as client:
+    _, tc = make_client(tmp_path / "data")
+    with tc as client:
         res = client.get("/ui-unavailable")
         assert res.status_code == 200
         assert "no-store" in res.headers.get("cache-control", "")
@@ -37,6 +37,7 @@ def test_desktop_launcher_uses_diagnostic_page_on_nextjs_failure_and_warns_on_cl
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    make_paths(tmp_path / "data")
     app = create_app(tmp_path / "data", start_worker=False, bind_host="127.0.0.1")
     opened_urls: list[str] = []
 

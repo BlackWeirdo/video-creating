@@ -5,19 +5,16 @@ import json
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from videocreator.app import create_app
-from videocreator.paths import get_paths
+from support.db import make_client
 from videocreator.secrets_store import SecretsStore
 
 pytestmark = pytest.mark.local
 
 
 def test_onboarding_wizard_lifecycle_and_secret_redaction(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path / "machine_a")
-    app = create_app(paths.data_dir)
-    with TestClient(app) as client:
+    _, tc = make_client(tmp_path / "machine_a", start_worker=True)
+    with tc as client:
         st0 = client.get("/api/v1/onboarding/status")
         assert st0.status_code == 200
         d0 = st0.json()
@@ -74,9 +71,9 @@ def test_onboarding_wizard_lifecycle_and_secret_redaction(tmp_path: Path) -> Non
 
 
 def test_vcx_backup_export_and_cross_machine_restore_api(tmp_path: Path) -> None:
-    paths_a = get_paths(tmp_path / "machine_a")
-    app_a = create_app(paths_a.data_dir)
-    with TestClient(app_a) as client_a:
+    app_a, tc_a = make_client(tmp_path / "machine_a", start_worker=True)
+    paths_a = app_a.state.paths
+    with tc_a as client_a:
         client_a.post(
             "/api/v1/onboarding/complete",
             json={
@@ -113,9 +110,9 @@ def test_vcx_backup_export_and_cross_machine_restore_api(tmp_path: Path) -> None
         assert len(list(paths_a.backups_dir.glob("*.vcx"))) == 1
 
     # Fresh machine B with an existing secret that must survive a wrong-password attack
-    paths_b = get_paths(tmp_path / "machine_b")
-    app_b = create_app(paths_b.data_dir)
-    with TestClient(app_b) as client_b:
+    app_b, tc_b = make_client(tmp_path / "machine_b", start_worker=True)
+    paths_b = app_b.state.paths
+    with tc_b as client_b:
         sec_b: SecretsStore = app_b.state.secrets
         sec_b.set("EXISTING_LOCAL_KEY", "untouched_value_123")
 

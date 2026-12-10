@@ -7,11 +7,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
-from videocreator.app import create_app
-from videocreator.db import get_conn, migrate, query_all, query_one
-from videocreator.paths import get_paths
+from support.db import make_client, make_paths
+from videocreator.db import get_conn, query_all, query_one
 from videocreator.timeutil import utc_now_iso
 from videocreator.trends.analyse import TrendMetadataAnalysisSchema
 from videocreator.trends.analyse_queue import enqueue_top_trends
@@ -95,8 +93,7 @@ class _DeterministicMetadataWriter:
 
 
 def test_select_suggestion_candidates_filters_unpinned_metadata_only(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
 
     unpinned_meta = _seed_trend(
         paths.db_file,
@@ -130,8 +127,7 @@ def test_select_suggestion_candidates_filters_unpinned_metadata_only(tmp_path: P
 
 
 def test_make_suggestions_skips_invalid_trend_item_id(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path)
 
     _seed_trend(
         paths.db_file,
@@ -149,8 +145,7 @@ def test_make_suggestions_skips_invalid_trend_item_id(tmp_path: Path) -> None:
 
 
 def test_enqueue_top_trends_requeues_only_legacy_metadata_only(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path)
 
     legacy_tt = _seed_trend(
         paths.db_file,
@@ -195,7 +190,7 @@ def test_enqueue_top_trends_requeues_only_legacy_metadata_only(tmp_path: Path) -
 
 
 def test_api_v1_analyse_trend_reanalyse_and_dedupe(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, tc = make_client(tmp_path)
     paths = app.state.paths
 
     meta_id = _seed_trend(
@@ -211,7 +206,7 @@ def test_api_v1_analyse_trend_reanalyse_and_dedupe(tmp_path: Path) -> None:
         analysis={"hook": "Video", "why_it_works": "W", "analysis_mode": "video"},
     )
 
-    with TestClient(app) as client:
+    with tc as client:
         r1 = client.post(f"/api/v1/trends/{meta_id}/analyse")
         assert r1.status_code == 200
         assert r1.json() == {"queued": True, "item_id": meta_id}
@@ -233,8 +228,7 @@ def test_api_v1_analyse_trend_reanalyse_and_dedupe(tmp_path: Path) -> None:
 
 
 def test_run_analyse_trend_job_reanalyses_metadata_only_and_preserves_on_rea_error(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path)
 
     meta_unsafe_id = _seed_trend(
         paths.db_file,

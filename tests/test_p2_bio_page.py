@@ -10,9 +10,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
-from videocreator.app import create_app
+from support.db import make_client, make_paths
 from videocreator.db import get_conn, query_one
 from videocreator.offers import create_offer
 from videocreator.posting.accounts import upsert_account
@@ -93,8 +92,7 @@ def test_render_bio_html_escapes_xss_drops_javascript_urls_and_excludes_clickabl
     assert 'href="https://shope.ee/son-duong?sub=vc1p2"' in html_out
 
     # Also verify `publish_bio_page` excludes clickable platforms (`facebook`, `threads`)
-    app = create_app(data_dir=tmp_path / "data_filter", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_filter")
     ws_id = create_workspace(paths.db_file, name="Kênh Lọc Nền Tảng", niche="Đồ da")
     offer = create_offer(
         paths.db_file,
@@ -155,7 +153,7 @@ def test_render_bio_html_escapes_xss_drops_javascript_urls_and_excludes_clickabl
 def test_publish_bio_page_hash_dedupe_stable_key_and_unconfigured_r2_graceful_handling(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_bio", start_worker=False)
+    app, tc = make_client(tmp_path / "data_bio")
     paths = app.state.paths
     ws_id = create_workspace(paths.db_file, name="Kênh Trà Đạo", niche="Trà")
 
@@ -166,7 +164,7 @@ def test_publish_bio_page_hash_dedupe_stable_key_and_unconfigured_r2_graceful_ha
     assert uploader.uploads == []
 
     # 2. Manual API publish (`force=True`) when R2 is NOT configured -> HTTP 400 with clear message
-    with TestClient(app) as client:
+    with tc as client:
         r2_err = client.post(f"/api/v1/workspaces/{ws_id}/bio-page/publish")
         assert r2_err.status_code == 400
         assert "Cloudflare R2" in r2_err.json()["detail"]
@@ -262,8 +260,7 @@ def test_publish_bio_page_hash_dedupe_stable_key_and_unconfigured_r2_graceful_ha
 def test_end_to_end_tiktok_publish_populates_bio_page_then_next_tiktok_post_includes_sub_id(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_e2e_bio", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_e2e_bio")
     ws_id = create_workspace(paths.db_file, name="Kênh Skincare", niche="Skincare")
     offer = create_offer(
         paths.db_file,

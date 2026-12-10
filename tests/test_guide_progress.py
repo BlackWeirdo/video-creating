@@ -4,9 +4,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from videocreator.app import create_app
+from support.db import make_client
 from videocreator.db import execute
 from videocreator.workspaces import create_workspace
 
@@ -16,10 +15,10 @@ SAME_ORIGIN_HEADERS = {"Origin": "http://testserver"}
 
 
 def test_guide_progress_strict_footage_auto_ticks_each_step(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data_strict", start_worker=False)
+    app, tc = make_client(tmp_path / "data_strict")
     db_file = app.state.paths.db_file
 
-    with TestClient(app) as client:
+    with tc as client:
         r0 = client.get("/api/v1/guide/progress?workspace_id=1")
         assert r0.status_code == 200
         body0 = r0.json()
@@ -119,7 +118,7 @@ def test_guide_progress_strict_footage_auto_ticks_each_step(tmp_path: Path) -> N
 def test_guide_progress_adapts_to_hybrid_remix_and_full_ai_workspaces(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_policies", start_worker=False)
+    app, tc = make_client(tmp_path / "data_policies")
     db_file = app.state.paths.db_file
 
     ws_hybrid = create_workspace(
@@ -135,7 +134,7 @@ def test_guide_progress_adapts_to_hybrid_remix_and_full_ai_workspaces(
         content_policy="full_ai",
     )
 
-    with TestClient(app) as client:
+    with tc as client:
         client.post(
             "/api/v1/onboarding/complete",
             headers=SAME_ORIGIN_HEADERS,

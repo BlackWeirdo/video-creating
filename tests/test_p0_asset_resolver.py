@@ -7,12 +7,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fakes.fake_muse_gateway import FakeMuseGatewayServer  # noqa: E402
+from support.db import make_client, make_paths
 
-from videocreator.app import create_app
 from videocreator.config import load_settings, save_settings
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.jobs import QuotaWaitRequested
@@ -83,7 +82,7 @@ def _make_sample_product_png(dest: Path) -> Path:
 def test_full_ai_empty_library_three_beats_generates_muse_shots_and_enqueues_plan(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data", start_worker=False)
+    app, tc = make_client(tmp_path / "data")
     paths = app.state.paths
 
     with FakeMuseGatewayServer(tmp_path) as gw:
@@ -154,7 +153,7 @@ def test_full_ai_empty_library_three_beats_generates_muse_shots_and_enqueues_pla
                 (ws_id,),
             )
 
-        with TestClient(app) as client:
+        with tc as client:
             acc = client.post(
                 "/api/v1/suggestions/501/accept",
                 json={"workspace_id": ws_id, "count": 1, "auto_render": False},
@@ -266,8 +265,7 @@ def test_full_ai_empty_library_three_beats_generates_muse_shots_and_enqueues_pla
 def test_build_beat_prompts_uses_writer_channel_label_and_caps_at_four_scenes(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data2", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data2")
 
     ws_id = create_workspace(
         paths.db_file,
@@ -328,7 +326,7 @@ def test_build_beat_prompts_uses_writer_channel_label_and_caps_at_four_scenes(
 def test_strict_footage_never_creates_requests_and_muse_disabled_falls_back_to_studio_backdrop(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data3", start_worker=False)
+    app, tc = make_client(tmp_path / "data3")
     paths = app.state.paths
 
     strict_ws_id = create_workspace(
@@ -374,7 +372,7 @@ def test_strict_footage_never_creates_requests_and_muse_disabled_falls_back_to_s
         with pytest.raises(PermissionError):
             request_assets(paths, 701)
 
-        with TestClient(app) as client:
+        with tc as client:
             strict_res = client.post(
                 "/api/v1/suggestions/701/accept",
                 json={"workspace_id": strict_ws_id},
@@ -419,7 +417,7 @@ class _QuotaWaitBeatWriter:
 def test_accept_succeeds_when_writer_out_of_quota_and_resolve_job_handles_quota_and_late_shots(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_f4", start_worker=False)
+    app, tc = make_client(tmp_path / "data_f4")
     paths = app.state.paths
 
     with FakeMuseGatewayServer(tmp_path) as gw:
@@ -457,7 +455,7 @@ def test_accept_succeeds_when_writer_out_of_quota_and_resolve_job_handles_quota_
                 (ws_id, ws_id),
             )
 
-        with TestClient(app) as client:
+        with tc as client:
             # 1. Accept succeeds without calling LLM; `run_resolve_assets_job` propagates QuotaWaitRequested cleanly
             r1 = client.post("/api/v1/suggestions/1101/accept", json={"workspace_id": ws_id})
             assert r1.status_code == 200, r1.text
@@ -526,8 +524,7 @@ def test_accept_succeeds_when_writer_out_of_quota_and_resolve_job_handles_quota_
 def test_product_selection_uses_single_product_but_avoids_guessing_when_multiple_unmentioned(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_f6", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_f6")
 
     cfg = load_settings(paths.config_file)
     cfg.ai.routes.writer = []

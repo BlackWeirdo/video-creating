@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from videocreator.db import migrate
+from support.db import make_paths
 from videocreator.jobs import JobRegistry, JobWorker, enqueue_job, get_job
 from videocreator.trends.youtube import (
     add_youtube_quota_used,
@@ -22,8 +22,7 @@ pytestmark = pytest.mark.local
 
 
 def test_reconfigure_keeps_running_job_and_never_runs_it_twice(tmp_path: Path) -> None:
-    db_file = tmp_path / "reconfigure.db"
-    migrate(db_file)
+    db_file = make_paths(tmp_path / "reconfigure").db_file
 
     release = threading.Event()
     calls: list[int] = []
@@ -93,8 +92,7 @@ def test_youtube_quota_day_follows_pacific_midnight() -> None:
 
 
 def test_youtube_quota_increment_is_atomic_across_threads(tmp_path: Path) -> None:
-    db_file = tmp_path / "quota.db"
-    migrate(db_file)
+    db_file = make_paths(tmp_path / "quota").db_file
     day = "2026-11-25"
 
     def _spend() -> None:

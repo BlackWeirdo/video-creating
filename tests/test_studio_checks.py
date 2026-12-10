@@ -8,9 +8,9 @@ from typing import Any
 
 import pytest
 
-from videocreator.db import get_conn, migrate, query_one
+from support.db import make_client, make_paths
+from videocreator.db import get_conn, query_one
 from videocreator.jobs import JobRegistry, JobWorker
-from videocreator.paths import get_paths
 from videocreator.pipeline.ffmpeg import run_ffmpeg
 from videocreator.pipeline.plan_schema import FactCheckResult
 from videocreator.pipeline.probe import probe_video
@@ -134,8 +134,7 @@ class _NoClaimsChecker:
 def test_studio_job_flow_confirmation_stop_repair_and_template_render(tmp_path: Path) -> None:
     if shutil.which("node") is None:
         pytest.skip("Node.js is required for the Studio Remotion render")
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
 
     rel_ftg = "footage/clip1_6s.mp4"
     abs_ftg = paths.media_dir / rel_ftg
@@ -268,8 +267,7 @@ def test_studio_job_flow_confirmation_stop_repair_and_template_render(tmp_path: 
 
 @pytest.mark.local
 def test_studio_session_left_running_without_a_job_is_failed_on_startup(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
     orphan = create_studio_session(paths, prompt="Phiên bị ngắt")  # 'planning', no job behind it
     assert recover_stuck_studio_sessions(paths.db_file) == 1
     assert query_one(paths.db_file, "SELECT status FROM studio_sessions WHERE id = ?", (orphan,))["status"] == "failed"
@@ -282,13 +280,9 @@ def test_studio_session_left_running_without_a_job_is_failed_on_startup(tmp_path
 
 @pytest.mark.local
 def test_studio_page_shows_script_waiting_for_confirmation_and_queues_jobs(tmp_path: Path) -> None:
-    from fastapi.testclient import TestClient
-
-    from videocreator.app import create_app
-
-    app = create_app(tmp_path, start_worker=False)
-    paths = get_paths(tmp_path)
-    with TestClient(app) as client:
+    app, tc = make_client(tmp_path)
+    paths = app.state.paths
+    with tc as client:
         resp = client.post(
             "/api/v1/studio/sessions",
             json={"prompt": "Video nhẫn bạc", "options": {"voice_lang": "vi"}},

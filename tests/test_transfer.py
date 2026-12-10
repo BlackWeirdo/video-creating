@@ -7,10 +7,9 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from support.db import make_client, make_paths
 from videocreator.app import create_app
 from videocreator.config import load_settings, save_settings
-from videocreator.db import migrate
-from videocreator.paths import get_paths
 from videocreator.products import create_product, list_products
 from videocreator.secrets_store import SecretsStore
 from videocreator.transfer import ExportPasswordError, export_config_bundle, import_config_bundle
@@ -20,10 +19,8 @@ from videocreator.transfer import ExportPasswordError, export_config_bundle, imp
 def test_export_and_import_vcx_round_trip_and_wrong_password_guard(tmp_path: Path) -> None:
     src_dir = tmp_path / "machine_a"
     dst_dir = tmp_path / "machine_b"
-    paths_a = get_paths(src_dir)
-    paths_b = get_paths(dst_dir)
-    migrate(paths_a.db_file)
-    migrate(paths_b.db_file)
+    paths_a = make_paths(src_dir)
+    paths_b = make_paths(dst_dir)
 
     # Populate machine A with config, product in DB, and secrets
     cfg_a = load_settings(paths_a.config_file)
@@ -72,7 +69,7 @@ def test_export_and_import_vcx_round_trip_and_wrong_password_guard(tmp_path: Pat
 
 @pytest.mark.local
 def test_non_localhost_basic_auth_middleware(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, tc = make_client(tmp_path)
     paths = app.state.paths
     secrets: SecretsStore = app.state.secrets
 
@@ -82,7 +79,7 @@ def test_non_localhost_basic_auth_middleware(tmp_path: Path) -> None:
     save_settings(paths.config_file, cfg)
     secrets.set("UI_PASSWORD", "MyLanPass2026")
 
-    with TestClient(app) as client:
+    with tc as client:
         # Health endpoint remains accessible
         assert client.get("/health").status_code == 200
 
@@ -105,6 +102,7 @@ def test_non_localhost_basic_auth_middleware(tmp_path: Path) -> None:
 @pytest.mark.local
 def test_bind_host_override_enforces_auth(tmp_path: Path) -> None:
     # config.toml says localhost, but the process actually binds 0.0.0.0 (--host flag).
+    make_paths(tmp_path)
     app = create_app(data_dir=tmp_path, start_worker=False, bind_host="0.0.0.0")
     with TestClient(app) as client:
         assert client.get("/health").status_code == 200

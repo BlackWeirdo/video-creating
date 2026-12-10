@@ -4,10 +4,9 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from videocreator.app import create_app
-from videocreator.db import get_conn, migrate
+from support.db import make_client, make_paths
+from videocreator.db import get_conn
 from videocreator.products import (
     create_product,
     delete_or_hide_product,
@@ -19,8 +18,7 @@ from videocreator.products import (
 
 @pytest.mark.local
 def test_product_crud_and_soft_hide_when_referenced(tmp_path: Path) -> None:
-    db_file = tmp_path / "videocreator.db"
-    migrate(db_file)
+    db_file = make_paths(tmp_path).db_file
 
     pid1 = create_product(
         db_file,
@@ -89,8 +87,8 @@ def test_product_crud_and_soft_hide_when_referenced(tmp_path: Path) -> None:
 
 @pytest.mark.local
 def test_products_web_routes(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    with TestClient(app) as client:
+    _, tc = make_client(tmp_path)
+    with tc as client:
         resp = client.get("/api/v1/products")
         assert resp.status_code == 200
         assert resp.json()["products"] == []

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from videocreator.app import create_app
+from support.db import make_paths
 from videocreator.db import get_conn, query_one
 from videocreator.offers import create_offer
 from videocreator.paths import REPO_ROOT
@@ -96,8 +96,7 @@ def _parse_bundle_sections(captions_txt: str) -> dict[str, str]:
 def test_manual_bundle_zip_adds_disclosure_labels_without_links_and_keeps_growth_footage_exact(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_bundle_disc", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_bundle_disc")
     ws_id = create_workspace(paths.db_file, name="Kênh Gói Đăng Tay", niche="Gia dụng")
 
     offer_aff = create_offer(
@@ -191,8 +190,7 @@ def test_publish_pack_zip_adds_disclosure_labels_and_keeps_plain_growth_unchange
     tmp_path: Path,
 ) -> None:
     sample_clip = REPO_ROOT / "tests" / "samples" / "clip1_6s.mp4"
-    app = create_app(data_dir=tmp_path / "data_pub_pack", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_pub_pack")
     ws_id = create_workspace(paths.db_file, name="Kênh Publish Pack", niche="Trang sức")
 
     offer_own = create_offer(

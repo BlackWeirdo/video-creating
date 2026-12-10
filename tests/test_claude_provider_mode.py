@@ -1,15 +1,16 @@
 """Real tests for Official vs Third-party Anthropic API mode isolation, settings/onboarding persistence & live probe."""
 from __future__ import annotations
 
-import json
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
+from support.db import make_client
+from support.http import LoopbackRequest, loopback_server
 from videocreator.ai.base import ProviderAuthError
 from videocreator.ai.claude import (
     CLAUDE_OFFICIAL_KEY_NAME,
@@ -17,7 +18,6 @@ from videocreator.ai.claude import (
     probe_claude_api_connection,
     resolve_claude_connection,
 )
-from videocreator.app import create_app
 from videocreator.config import load_settings, save_settings
 from videocreator.paths import AppPaths
 from videocreator.trends.readiness import check_ai_readiness
@@ -25,84 +25,58 @@ from videocreator.trends.readiness import check_ai_readiness
 pytestmark = pytest.mark.local
 
 
-class _LocalAnthropicProxy:
-    """Real localhost HTTP server verifying x-api-key headers and /v1/models + /v1/messages fallback."""
+@dataclass
+class _ProxyView:
+    base_url: str
+    seen_requests: list[tuple[str, str, str]]
 
-    def __init__(
-        self,
-        *,
-        models_status: int = 200,
-        messages_status: int = 200,
-        messages_text: str = "ok",
-    ) -> None:
-        self.models_status = models_status
-        self.messages_status = messages_status
-        self.messages_text = messages_text
-        self.seen_requests: list[tuple[str, str, str]] = []
-        parent = self
 
-        class _Handler(BaseHTTPRequestHandler):
-            def do_GET(self) -> None:
-                key = str(self.headers.get("x-api-key") or "")
-                parent.seen_requests.append(("GET", self.path, key))
-                code = parent.models_status
-                payload = {"data": [{"id": "claude-sonnet-5-5"}]} if code == 200 else {"error": {"message": "Not found or invalid"}}
-                body = json.dumps(payload).encode("utf-8")
-                self.send_response(code)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
+@contextmanager
+def _LocalAnthropicProxy(
+    *,
+    models_status: int = 200,
+    messages_status: int = 200,
+    messages_text: str = "ok",
+) -> Iterator[_ProxyView]:
+    seen_requests: list[tuple[str, str, str]] = []
 
-            def do_POST(self) -> None:
-                length = int(self.headers.get("Content-Length") or 0)
-                if length > 0:
-                    self.rfile.read(length)
-                key = str(
-                    self.headers.get("x-api-key")
-                    or str(self.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
-                )
-                parent.seen_requests.append(("POST", self.path, key))
-                code = parent.messages_status
-                payload = (
-                    {
-                        "id": "msg_1",
-                        "type": "message",
-                        "role": "assistant",
-                        "model": "claude-haiku-5-5",
-                        "stop_reason": "end_turn",
-                        "usage": {"input_tokens": 10, "output_tokens": 5},
-                        "content": [{"type": "text", "text": parent.messages_text}],
-                    }
-                    if code == 200
-                    else {"error": {"message": "Invalid API key"}}
-                )
-                body = json.dumps(payload).encode("utf-8")
-                self.send_response(code)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
+    def _on_get(req: LoopbackRequest) -> tuple[int, dict[str, Any]]:
+        key = str(req.headers.get("x-api-key") or "")
+        seen_requests.append(("GET", req.raw_path, key))
+        payload: dict[str, Any] = (
+            {"data": [{"id": "claude-sonnet-5-5"}]}
+            if models_status == 200
+            else {"error": {"message": "Not found or invalid"}}
+        )
+        return models_status, payload
 
-            def log_message(self, _fmt: str, *_args: Any) -> None:
-                return
+    def _on_post(req: LoopbackRequest) -> tuple[int, dict[str, Any]]:
+        key = str(
+            req.headers.get("x-api-key")
+            or str(req.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
+        )
+        seen_requests.append(("POST", req.raw_path, key))
+        payload: dict[str, Any] = (
+            {
+                "id": "msg_1",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-haiku-5-5",
+                "stop_reason": "end_turn",
+                "usage": {"input_tokens": 10, "output_tokens": 5},
+                "content": [{"type": "text", "text": messages_text}],
+            }
+            if messages_status == 200
+            else {"error": {"message": "Invalid API key"}}
+        )
+        return messages_status, payload
 
-        self._httpd = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-        self.base_url = f"http://127.0.0.1:{self._httpd.server_port}/v1"
-        self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
-
-    def __enter__(self) -> _LocalAnthropicProxy:
-        self._thread.start()
-        return self
-
-    def __exit__(self, *_exc: Any) -> None:
-        self._httpd.shutdown()
-        self._httpd.server_close()
-        self._thread.join(timeout=2.0)
+    with loopback_server({("GET", "/v1/*"): _on_get, ("POST", "/v1/*"): _on_post}) as (root_url, _):
+        yield _ProxyView(base_url=f"{root_url}/v1", seen_requests=seen_requests)
 
 
 def test_official_and_third_party_keys_never_cross_leak(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, _ = make_client(tmp_path)
     paths: AppPaths = app.state.paths
     sec = app.state.secrets
 
@@ -139,9 +113,9 @@ def test_official_and_third_party_keys_never_cross_leak(tmp_path: Path) -> None:
 
 
 def test_settings_and_onboarding_persist_claude_mode_and_validate_url(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    _, tc = make_client(tmp_path)
 
-    with TestClient(app) as client:
+    with tc as client:
         # Reject third_party mode with empty base URL
         bad = client.put(
             "/api/v1/settings",
@@ -182,7 +156,7 @@ def test_settings_and_onboarding_persist_claude_mode_and_validate_url(tmp_path: 
 
 
 def test_probe_claude_api_connection_models_and_messages_fallback(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, tc = make_client(tmp_path)
     paths: AppPaths = app.state.paths
     sec = app.state.secrets
     sec.set(CLAUDE_THIRD_PARTY_KEY_NAME, "sk-3p-probe-token")
@@ -197,7 +171,7 @@ def test_probe_claude_api_connection_models_and_messages_fallback(tmp_path: Path
 
     # 2. Proxy without /v1/models (404) falls back cleanly to POST /v1/messages
     with _LocalAnthropicProxy(models_status=404, messages_status=200) as srv:
-        with TestClient(app) as client:
+        with tc as client:
             resp = client.post(
                 "/api/v1/ai/check-claude-api",
                 json={"mode": "third_party", "base_url": srv.base_url},
@@ -228,7 +202,7 @@ def test_claude_api_provider_uses_sdk_compatible_timeout_and_strips_trailing_v1(
     class _SampleSchema(BaseModel):
         status: str
 
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, _ = make_client(tmp_path)
     paths: AppPaths = app.state.paths
     sec = app.state.secrets
     sec.set(CLAUDE_THIRD_PARTY_KEY_NAME, "sk-3p-sdk-test")

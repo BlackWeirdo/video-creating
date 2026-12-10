@@ -5,9 +5,8 @@ import json
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from videocreator.app import create_app
+from support.db import make_client
 from videocreator.db import get_conn, query_all
 from videocreator.paths import AppPaths
 from videocreator.products import delete_product_image
@@ -24,10 +23,10 @@ PNG_1X1 = (
 
 
 def test_upload_serve_cap_at_8_and_delete_product_images(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, tc = make_client(tmp_path)
     paths: AppPaths = app.state.paths
 
-    with TestClient(app) as client:
+    with tc as client:
         create_res = client.post(
             "/api/v1/products",
             json={
@@ -122,10 +121,10 @@ def test_upload_serve_cap_at_8_and_delete_product_images(tmp_path: Path) -> None
 def test_rejects_weird_extensions_empty_upload_and_blocks_path_escape(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, tc = make_client(tmp_path)
     paths: AppPaths = app.state.paths
 
-    with TestClient(app) as client:
+    with tc as client:
         pid = int(
             client.post(
                 "/api/v1/products",

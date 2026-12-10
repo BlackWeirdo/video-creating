@@ -6,11 +6,10 @@ from pathlib import Path
 from typing import Type, TypeVar
 
 import pytest
-from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
+from support.db import make_client
 from videocreator.ai.base import AIProvider
-from videocreator.app import create_app
 from videocreator.channels import (
     channel_brief,
     current_mix,
@@ -65,11 +64,11 @@ class RecordingSuggestWriter(AIProvider):
 
 
 def test_default_profile_and_validation_via_api(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data", start_worker=False)
+    app, tc = make_client(tmp_path / "data")
     paths = app.state.paths
     ws_id = create_workspace(paths.db_file, name="Kênh Trà Shan Tuyết", niche="Trà cổ thụ")
 
-    with TestClient(app) as client:
+    with tc as client:
         # 1. Default profile matches D4 without writing to DB
         res = client.get(f"/api/v1/workspaces/{ws_id}/channel-profile")
         assert res.status_code == 200, res.text
@@ -150,12 +149,12 @@ def test_default_profile_and_validation_via_api(tmp_path: Path) -> None:
 
 
 def test_stage_transition_suggestion_and_confirmation(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data", start_worker=False)
+    app, tc = make_client(tmp_path / "data")
     paths = app.state.paths
     ws_id = create_workspace(paths.db_file, name="Kênh Gốm Thủ Công", niche="Gốm Việt")
     other_ws_id = create_workspace(paths.db_file, name="Kênh Khác", niche="Khác")
 
-    with TestClient(app) as client:
+    with tc as client:
         r = client.put(
             f"/api/v1/workspaces/{ws_id}/channel-profile",
             json={
@@ -249,11 +248,11 @@ def test_stage_transition_suggestion_and_confirmation(tmp_path: Path) -> None:
 
 
 def test_make_suggestions_prompt_contains_persona_brief(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data", start_worker=False)
+    app, tc = make_client(tmp_path / "data")
     paths = app.state.paths
     ws_id = create_workspace(paths.db_file, name="Kênh Nến Thơm Mộc", niche="Nến thơm")
 
-    with TestClient(app) as client:
+    with tc as client:
         res = client.put(
             f"/api/v1/workspaces/{ws_id}/channel-profile",
             json={

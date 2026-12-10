@@ -10,11 +10,10 @@ from threading import Thread
 from typing import TypeVar
 
 import pytest
-from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
+from support.db import make_client, make_paths
 from videocreator.ai import AIProvider
-from videocreator.app import create_app
 from videocreator.db import get_conn, query_all
 from videocreator.offer_scout import (
     ignore_offer_candidate,
@@ -94,8 +93,7 @@ def _start_offer_page_server(html_body: str) -> tuple[ThreadingHTTPServer, list[
 
 
 def test_offer_scout_csv_import_dedupe_and_scoring_math(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data_scout_csv", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_scout_csv")
     ws_id = create_workspace(paths.db_file, name="Kênh Gia Dụng", niche="Gia dụng")
 
     raw_csv = (SAMPLES_DIR / "offer_feed_semicolon.csv").read_bytes()
@@ -172,7 +170,7 @@ def test_create_offer_from_candidate_never_hits_affiliate_url_and_handles_offlin
     server, seen_paths = _start_offer_page_server(html_sample)
     port = server.server_port
 
-    app = create_app(data_dir=tmp_path / "data_scout_create", start_worker=False)
+    app, tc = make_client(tmp_path / "data_scout_create")
     paths = app.state.paths
     app.state.writer_provider = DeterministicOfferWriter()
     app.state.allow_private_offer_hosts = True
@@ -185,7 +183,7 @@ def test_create_offer_from_candidate_never_hits_affiliate_url_and_handles_offlin
         f"Thiếu Link Affiliate;http://127.0.0.1:{port}/product-no-aff;;150.000;10;4.5;80\n"
     ).encode("utf-8")
 
-    with TestClient(app) as client:
+    with tc as client:
         imp_res = client.post(
             "/api/v1/offer-candidates/import",
             files={"file": ("feed.csv", csv_text, "text/csv")},
@@ -241,7 +239,7 @@ def test_create_offer_from_candidate_never_hits_affiliate_url_and_handles_offlin
 def test_create_offer_from_promoted_or_ignored_candidate_returns_400(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_scout_dup", start_worker=False)
+    app, tc = make_client(tmp_path / "data_scout_dup")
     paths = app.state.paths
     ws_id = create_workspace(paths.db_file, name="Kênh Chống Trùng", niche="Gia dụng")
 
@@ -251,7 +249,7 @@ def test_create_offer_from_promoted_or_ignored_candidate_returns_400(
         "SP Bỏ Qua 2;http://127.0.0.1:1/p2;http://127.0.0.1:1/aff2?sub={sub_id};200.000;12\n"
     ).encode("utf-8")
 
-    with TestClient(app) as client:
+    with tc as client:
         imp_res = client.post(
             "/api/v1/offer-candidates/import",
             files={"file": ("dup.csv", csv_bytes, "text/csv")},

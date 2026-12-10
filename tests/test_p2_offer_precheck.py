@@ -11,9 +11,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
-from videocreator.app import create_app
+from support.db import make_client, make_paths
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.offers import create_offer, get_offer
 from videocreator.posting.accounts import upsert_account
@@ -127,8 +126,7 @@ def _seed_scheduled_promo_post(
 def test_precheck_price_drift_404_auto_pause_403_unverified_and_out_of_stock(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_precheck", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_precheck")
     ws_id = create_workspace(paths.db_file, name="Kênh Gia Dụng", niche="Gia dụng")
     acc_fb = upsert_account(
         paths,
@@ -268,7 +266,7 @@ def test_precheck_price_drift_404_auto_pause_403_unverified_and_out_of_stock(
 def test_precheck_connection_refused_503_uncached_empty_source_url_and_6h_cache_invalidation(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_cache", start_worker=False)
+    app, tc = make_client(tmp_path / "data_cache")
     paths = app.state.paths
     ws_id = create_workspace(paths.db_file, name="Kênh Cache", niche="Phụ kiện")
     acc_fb = upsert_account(
@@ -457,7 +455,7 @@ def test_precheck_connection_refused_503_uncached_empty_source_url_and_6h_cache_
         assert query_one(paths.db_file, "SELECT status FROM posts WHERE id = ?", (pid_c2,))["status"] == "posted"  # type: ignore[index]
 
         # PATCH offer via API clears `checked_at` and `check_json` -> next post triggers 2nd HTTP request!
-        with TestClient(app) as client:
+        with tc as client:
             patch_res = client.patch(
                 f"/api/v1/offers/{offer_cached['id']}",
                 json={"name": "Bình Elmich Đã Sửa Tên"},
@@ -493,8 +491,7 @@ def test_precheck_connection_refused_503_uncached_empty_source_url_and_6h_cache_
 def test_precheck_skipped_when_post_already_has_remote_container_id(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_container_skip", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_container_skip")
     ws_id = create_workspace(paths.db_file, name="Kênh Container Retry", niche="Mỹ phẩm")
     acc_ig = upsert_account(
         paths,

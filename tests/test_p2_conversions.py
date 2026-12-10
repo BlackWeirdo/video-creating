@@ -5,9 +5,8 @@ import json
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from videocreator.app import create_app
+from support.db import make_client, make_paths
 from videocreator.campaigns.crud import create_campaign
 from videocreator.campaigns.results import campaign_results
 from videocreator.db import get_conn, query_all, query_one
@@ -68,7 +67,7 @@ def test_parse_number_and_parse_day_cases() -> None:
 def test_import_both_csv_formats_idempotent_upsert_unmatched_and_encoding_guards(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_conv", start_worker=False)
+    app, tc = make_client(tmp_path / "data_conv")
     paths = app.state.paths
 
     ws_id = create_workspace(paths.db_file, name="Kênh Affiliate Chính", niche="Gia dụng")
@@ -115,7 +114,7 @@ def test_import_both_csv_formats_idempotent_upsert_unmatched_and_encoding_guards
             (ws_other, offer_other["id"]),
         )
 
-    with TestClient(app) as client:
+    with tc as client:
         # 1. Preview & import `conversions_daily_comma.csv` (with UTF-8 BOM prepended to verify `utf-8-sig`)
         comma_bytes_bom = b"\xef\xbb\xbf" + DAILY_COMMA_CSV.read_bytes()
         prev_1 = client.post(
@@ -266,7 +265,7 @@ def test_import_both_csv_formats_idempotent_upsert_unmatched_and_encoding_guards
 def test_campaign_results_aggregates_latest_post_metrics_and_conversions(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_results", start_worker=False)
+    app, tc = make_client(tmp_path / "data_results")
     paths = app.state.paths
     ws_id = create_workspace(paths.db_file, name="Kênh Đo Lường", niche="Đồ bếp")
     offer = create_offer(
@@ -409,7 +408,7 @@ def test_campaign_results_aggregates_latest_post_metrics_and_conversions(
     assert r_v2["views"] == 0
     assert r_v2["commission_per_1k_views"] is None
 
-    with TestClient(app) as client:
+    with tc as client:
         api_res = client.get(f"/api/v1/campaigns/{camp['id']}/results")
         assert api_res.status_code == 200
         assert len(api_res.json()["results"]) == 2
@@ -418,7 +417,7 @@ def test_campaign_results_aggregates_latest_post_metrics_and_conversions(
 def test_overlapping_periods_rejected_unless_replace_overlapping_or_different_source(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_overlap", start_worker=False)
+    app, tc = make_client(tmp_path / "data_overlap")
     paths = app.state.paths
     ws_id = create_workspace(paths.db_file, name="Kênh Kiểm Chồng Kỳ", niche="Gia dụng")
 
@@ -499,7 +498,7 @@ def test_overlapping_periods_rejected_unless_replace_overlapping_or_different_so
 
     # 5. Daily file (dates `03`, `04`) then fixed period `01 -> 07` on same `source` -> rejected via API with 409, then accepted with `replace_overlapping=true` -> 200!
     daily_csv = b"Date,Sub ID,Orders\n2026-11-03,vc2p1,1\n2026-11-04,vc2p2,2\n"
-    with TestClient(app) as client:
+    with tc as client:
         imp_daily = client.post(
             "/api/v1/conversions/import",
             files={"file": ("daily.csv", daily_csv, "text/csv")},
@@ -545,8 +544,7 @@ def test_overlapping_periods_rejected_unless_replace_overlapping_or_different_so
 def test_import_conversions_csv_invalid_number_reports_line_and_column_without_writing(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_bad_num", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_bad_num")
     ws_id = create_workspace(paths.db_file, name="Kênh Lỗi Số CSV", niche="Phụ kiện")
 
     bad_csv = "Mã Sub,Hoa hồng thực nhận\nvc2p1,25000\nvc2p2,abc\n".encode("utf-8")

@@ -10,10 +10,11 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fakes.fake_muse_gateway import FakeMuseGatewayServer  # noqa: E402
+from support.db import make_paths
 
 from videocreator.app import create_app
 from videocreator.config import load_settings, save_settings
-from videocreator.db import get_conn, migrate, query_all, query_one
+from videocreator.db import get_conn, query_all, query_one
 from videocreator.muse_gateway.client import MuseGatewayClient
 from videocreator.muse_gateway.dispatcher import (
     is_video_region_block,
@@ -39,9 +40,7 @@ pytestmark = pytest.mark.local
 
 
 def _init_paths_for_fake(tmp_path: Path, base_url: str, *, max_attempts: int = 3) -> AppPaths:
-    paths = AppPaths(tmp_path / "app_data")
-    paths.ensure_dirs()
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / "app_data")
     cfg = load_settings(paths.config_file)
     cfg.muse_gateway.enabled = True
     cfg.muse_gateway.mode = "local_sidecar"
@@ -218,9 +217,7 @@ def test_recover_interrupted_muse_imports_reimports_succeeded_task(tmp_path: Pat
 def test_reconcile_stale_failed_task_marks_request_failed_and_enqueues_plan(
     tmp_path: Path,
 ) -> None:
-    paths = AppPaths(tmp_path / "app_data")
-    paths.ensure_dirs()
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / "app_data")
     ws_id, sid = _seed_hybrid_suggestion(paths, suggestion_id=702)
 
     task = create_muse_task(
@@ -389,9 +386,7 @@ def test_stale_list_excludes_submitted_and_ready_and_reconcile_skips_ready(
 def test_reconcile_stale_asset_requests_is_idempotent_across_repeated_calls(
     tmp_path: Path,
 ) -> None:
-    paths = AppPaths(tmp_path / "app_data")
-    paths.ensure_dirs()
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / "app_data")
     ws_id, sid = _seed_hybrid_suggestion(paths, suggestion_id=705)
 
     task = create_muse_task(
@@ -430,9 +425,7 @@ def test_reconcile_stale_asset_requests_is_idempotent_across_repeated_calls(
 
 def test_app_lifespan_recovers_importing_muse_task_on_startup(tmp_path: Path) -> None:
     data_dir = tmp_path / "lifespan_app"
-    paths = AppPaths(data_dir)
-    paths.ensure_dirs()
-    migrate(paths.db_file)
+    paths = make_paths(data_dir)
     task = create_muse_task(
         paths.db_file,
         workspace_id=1,

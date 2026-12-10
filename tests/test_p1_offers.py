@@ -5,9 +5,8 @@ import json
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from videocreator.app import create_app
+from support.db import make_client, make_paths
 from videocreator.products import get_product, list_products
 from videocreator.workspaces import create_workspace
 
@@ -15,11 +14,11 @@ pytestmark = pytest.mark.local
 
 
 def test_offer_creation_links_workspace_product_and_validates_inputs(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data", start_worker=False)
+    app, tc = make_client(tmp_path / "data")
     paths = app.state.paths
     ws_a = create_workspace(paths.db_file, name="Kênh Mỹ Phẩm A", niche="Skincare")
 
-    with TestClient(app) as client:
+    with tc as client:
         # 1. Affiliate without affiliate_url -> HTTP 400 (and no orphan product created)
         bad_aff = client.post(
             "/api/v1/offers",
@@ -131,12 +130,12 @@ def test_offer_creation_links_workspace_product_and_validates_inputs(tmp_path: P
 
 
 def test_delete_unreferenced_offer_keeps_product_and_workspace_isolation(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data", start_worker=False)
+    app, tc = make_client(tmp_path / "data")
     paths = app.state.paths
     ws_1 = create_workspace(paths.db_file, name="Kênh Đồ Gia Dụng", niche="Gia dụng")
     ws_2 = create_workspace(paths.db_file, name="Kênh Phụ Kiện Số", niche="Tech")
 
-    with TestClient(app) as client:
+    with tc as client:
         r1 = client.post(
             "/api/v1/offers",
             json={
@@ -186,11 +185,11 @@ def test_delete_unreferenced_offer_keeps_product_and_workspace_isolation(tmp_pat
 def test_patch_null_price_clears_stale_product_fact_unless_explicit_facts_given(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data", start_worker=False)
+    app, tc = make_client(tmp_path / "data")
     paths = app.state.paths
     ws_id = create_workspace(paths.db_file, name="Kênh Trà Thảo Mộc", niche="Trà")
 
-    with TestClient(app) as client:
+    with tc as client:
         created = client.post(
             "/api/v1/offers",
             json={
@@ -236,8 +235,7 @@ def test_delete_offer_referenced_by_campaign_marks_offer_expired(tmp_path: Path)
     from videocreator.campaigns.crud import create_campaign
     from videocreator.offers import create_offer, delete_offer, get_offer
 
-    app = create_app(data_dir=tmp_path / "data_camp_ref", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_camp_ref")
     ws_id = create_workspace(paths.db_file, name="Kênh Tham Chiếu Campaign", niche="Đồ uống")
 
     offer = create_offer(paths.db_file, ws_id, name="Bột Cacao Nguyên Chất", kind="own", price=120000)

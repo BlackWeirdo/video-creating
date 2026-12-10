@@ -5,13 +5,11 @@ import json
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from videocreator.app import create_app
+from support.db import make_client, make_paths
 from videocreator.approvals import approve, reject
 from videocreator.config import load_settings, save_settings
-from videocreator.db import get_conn, migrate, query_one
-from videocreator.paths import get_paths
+from videocreator.db import get_conn, query_one
 from videocreator.products import create_product
 from videocreator.state import InvalidTransitionError
 from videocreator.tg.callbacks import route_callback
@@ -20,8 +18,7 @@ from videocreator.tg.status_messages import build_status_text
 
 @pytest.mark.local
 def test_approve_reject_and_no_planned_to_approved_shortcut(tmp_path: Path) -> None:
-    db_file = tmp_path / "videocreator.db"
-    migrate(db_file)
+    db_file = make_paths(tmp_path).db_file
 
     with get_conn(db_file) as conn:
         conn.execute(
@@ -61,8 +58,7 @@ def test_approve_reject_and_no_planned_to_approved_shortcut(tmp_path: Path) -> N
 
 @pytest.mark.local
 def test_telegram_two_layer_allowlist_and_concurrent_callback(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
 
     cfg = load_settings(paths.config_file)
     cfg.telegram.allowed_chat_ids = [-100123456]
@@ -126,7 +122,7 @@ def test_telegram_two_layer_allowlist_and_concurrent_callback(tmp_path: Path) ->
 
 @pytest.mark.local
 def test_approval_web_ui_shows_warnings_ai_broll_badge_and_edits_captions(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, tc = make_client(tmp_path)
     paths = app.state.paths
 
     pid = create_product(
@@ -171,7 +167,7 @@ def test_approval_web_ui_shows_warnings_ai_broll_badge_and_edits_captions(tmp_pa
             ),
         )
 
-    with TestClient(app) as client:
+    with tc as client:
         page = client.get("/api/v1/approvals")
         assert page.status_code == 200
         item = page.json()["pending"][0]

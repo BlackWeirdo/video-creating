@@ -10,8 +10,8 @@ import pytest
 from pydantic import BaseModel
 
 from _trend_helpers import PlanBatchWriterAdapter
+from support.db import make_paths
 from videocreator.ai.base import AIProvider
-from videocreator.app import create_app
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.offers import create_offer
 from videocreator.pipeline.asset_resolver import (
@@ -233,8 +233,7 @@ class RecordingScoreVision(AIProvider):
 
 
 def test_growth_and_promo_prompts_and_planner_offer_product_linking(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data")
     ws_id = create_workspace(
         paths.db_file,
         name="Kênh Trà Cổ Thụ",
@@ -367,8 +366,7 @@ def test_growth_and_promo_prompts_and_planner_offer_product_linking(tmp_path: Pa
 
 
 def test_quality_score_growth_rubric_and_qa_gates_product_late_exemption(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data")
     ws_id = create_workspace(paths.db_file, name="Kênh Sức Khỏe", niche="Sống khỏe")
     tid_1 = _seed_trend_item(paths.db_file, ws_id, "yt_score_g")
     tid_2 = _seed_trend_item(paths.db_file, ws_id, "yt_score_p")
@@ -483,8 +481,7 @@ def test_quality_score_growth_rubric_and_qa_gates_product_late_exemption(tmp_pat
 def test_asset_resolver_uses_formula_product_id_for_promo_and_skips_product_for_growth(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data")
     ws_id = create_workspace(
         paths.db_file,
         name="Kênh Đa Sản Phẩm",

@@ -6,14 +6,13 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel
 
+from support.db import make_client, make_paths
 from videocreator.ai.base import ProviderQuotaExhausted, RouteKind, T
 from videocreator.ai.quota import clear_provider_rest, is_provider_resting, mark_provider_resting
 from videocreator.ai.router import RoutedProvider
 from videocreator.config import load_settings, save_settings
-from videocreator.db import migrate
 from videocreator.job_store import wake_expired_quota_jobs
 from videocreator.jobs import JobRegistry, JobWorker, enqueue_job, get_job
-from videocreator.paths import get_paths
 from videocreator.pipeline.plan_schema import PlannedShot, PlatformCaption, PlatformCaptions, VideoPlanItem
 from videocreator.pipeline.plan_validate import jaccard_similarity, validate_and_normalize_plan
 
@@ -60,8 +59,7 @@ class DeterministicProvider:
 
 @pytest.mark.local
 def test_router_respects_resting_state_and_dynamic_route_order(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
 
     cfg = load_settings(paths.config_file)
     cfg.ai.policy.api_fallback = "auto"
@@ -97,8 +95,7 @@ def test_router_respects_resting_state_and_dynamic_route_order(tmp_path: Path) -
 
 @pytest.mark.local
 def test_policy_never_puts_job_in_waiting_quota_until_recovery(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
 
     cfg = load_settings(paths.config_file)
     cfg.ai.policy.api_fallback = "never"
@@ -224,17 +221,14 @@ def test_planner_validation_product_rules_and_jaccard() -> None:
 
 @pytest.mark.local
 def test_describe_planner_and_video_routes_end_to_end(tmp_path: Path) -> None:
-    from fastapi.testclient import TestClient
-
     from videocreator.products import create_product
     from _trend_helpers import PlanBatchWriterAdapter
-    from videocreator.app import create_app
     from videocreator.db import get_conn
     from videocreator.pipeline.describe import ShotDescriptionItem, ShotDescriptionsResponse, run_describe_footage
     from videocreator.pipeline.plan_schema import FactCheckResult
     from videocreator.pipeline.planner import create_remix_plans
 
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, tc = make_client(tmp_path)
     paths = app.state.paths
 
     pid = create_product(
@@ -326,7 +320,7 @@ def test_describe_planner_and_video_routes_end_to_end(tmp_path: Path) -> None:
     )
     assert len(vids) == 2
 
-    with TestClient(app) as client:
+    with tc as client:
         r_list = client.get("/api/v1/videos")
         assert r_list.status_code == 200
         assert "Nhẫn Xúc Xắc Cận Cảnh" in r_list.text

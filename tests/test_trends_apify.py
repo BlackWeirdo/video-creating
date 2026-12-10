@@ -11,9 +11,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from videocreator.app import create_app
+from support.db import make_client
 from videocreator.db import query_all
 from videocreator.paths import AppPaths
 from videocreator.trends.ad_library import MetaAdLibrarySource
@@ -164,7 +163,7 @@ def test_urls_sent_to_the_actors() -> None:
 
 @pytest.mark.local
 def test_token_switches_sources_and_watchlist_accepts_tiktok(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, tc = make_client(tmp_path)
     paths: AppPaths = app.state.paths
     sec = app.state.secrets
     assert isinstance(build_trend_sources(paths, sec)["ad_library"], MetaAdLibrarySource)
@@ -178,7 +177,7 @@ def test_token_switches_sources_and_watchlist_accepts_tiktok(tmp_path: Path) -> 
     assert isinstance(srcs["ad_library"], ApifyMetaAdsSource)
     assert srcs["facebook"].status() == (True, None)
 
-    with TestClient(app) as client:
+    with tc as client:
         assert client.post("/api/v1/watchlist", json={"source": "tiktok", "kind": "hashtag", "value": "#silverjewelry"}).status_code == 201
         assert client.post("/api/v1/watchlist", json={"source": "facebook", "kind": "page", "value": "https://www.facebook.com/pandora/reels/"}).status_code == 201
         r = client.post("/api/v1/watchlist", json={"source": "tiktok", "kind": "page", "value": "x"})
@@ -202,7 +201,7 @@ def test_apify_tiktok_keyword_live(tmp_path: Path) -> None:
     real = SecretsStore(get_paths().secrets_file).get(APIFY_TOKEN_KEY)
     if not real:
         pytest.skip("APIFY_API_TOKEN not in the app's secrets store")
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, _ = make_client(tmp_path)
     app.state.secrets.set(APIFY_TOKEN_KEY, real)
     cfg_paths: AppPaths = app.state.paths
     from videocreator.config import load_settings, save_settings

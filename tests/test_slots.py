@@ -6,9 +6,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
-from fastapi.testclient import TestClient
 
-from videocreator.app import create_app
+from support.db import make_client, make_paths
 from videocreator.approvals import approve
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.posting.accounts import upsert_account
@@ -20,8 +19,7 @@ from videocreator.posting.publish import publish_due_posts
 def test_seven_consecutive_approvals_fill_five_slots_today_and_two_tomorrow(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path)
 
     acc_id = upsert_account(
         paths,
@@ -81,7 +79,7 @@ def test_seven_consecutive_approvals_fill_five_slots_today_and_two_tomorrow(
 def test_post_overdue_by_7_hours_becomes_missed_and_can_be_retried(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, tc = make_client(tmp_path)
     paths = app.state.paths
 
     acc_id = upsert_account(
@@ -146,7 +144,7 @@ def test_post_overdue_by_7_hours_becomes_missed_and_can_be_retried(
     assert v_retried is not None and v_retried["status"] == "scheduled"
 
     # List & Cancel via `/api/v1/posts`
-    with TestClient(app) as client:
+    with tc as client:
         res_page = client.get("/api/v1/posts")
         assert res_page.status_code == 200
         assert "IG Missed" in res_page.text

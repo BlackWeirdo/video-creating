@@ -15,12 +15,11 @@ from typing import Any
 
 import pytest
 
+from support.db import make_client, make_paths
 from videocreator.ai.budget import record_usage
 from videocreator.services.assets import import_audio_asset
-from videocreator.app import create_app
 from videocreator.config import load_settings, save_settings
-from videocreator.db import get_conn, migrate, query_all, query_one
-from videocreator.paths import get_paths
+from videocreator.db import get_conn, query_all, query_one
 from videocreator.pipeline.audio_beats import analyse_music_beats, snap_shots_to_beats
 from videocreator.pipeline.ffmpeg import run_ffmpeg, validate_filtergraph_allowed
 from videocreator.pipeline.footage_import import import_footage_file
@@ -68,8 +67,7 @@ CLIP_LANDSCAPE = SAMPLES_DIR / "clip_landscape_5s.mp4"
 
 @pytest.mark.local
 def test_outlier_scoring_apify_mappers_and_per_source_balanced_selection(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
 
     # 1. Apify mappers preserve saves, shares, likes, and author_followers
     tt = map_tiktok(
@@ -261,8 +259,7 @@ def _copy_sample_rea_clip1(out_dir: Path) -> dict[str, Any]:
 
 @pytest.mark.local
 def test_analyse_trend_item_blueprint_video_vs_metadata_only(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
 
     with get_conn(paths.db_file) as conn:
         conn.execute(
@@ -302,8 +299,7 @@ def test_analyse_trend_item_blueprint_video_vs_metadata_only(tmp_path: Path) -> 
 
 @pytest.mark.local
 def test_audio_beats_mood_matching_ass_presets_and_smart_focus_reframe(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
 
     # Synthesize a real 6s 120-BPM kick pulse (every 0.5s) and a calm ambient sine wave
     drum_wav = tmp_path / "upbeat_120bpm_beat.wav"
@@ -411,8 +407,7 @@ class _FastTrendWriter:
 
 @pytest.mark.local
 def test_ffmpeg_enhanced_cut_pace_guard_beat_sync_and_asmr_render(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
 
     pid = create_product(paths.db_file, name="Nhẫn Bạc Trơn", material="Bạc S925", facts={})
     fid_p = import_footage_file(paths, CLIP_PORTRAIT, product_ids=[pid], enqueue_analysis=False)
@@ -668,7 +663,7 @@ def test_end_to_end_trend_to_studio_api_router_trend_alignment_and_auto_revision
     if shutil.which("node") is None:
         pytest.skip("Node.js is required for real Remotion rendering")
 
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, _ = make_client(tmp_path)
     paths = app.state.paths
 
     # Configure API key + studio_preferred + api_fallback="auto"

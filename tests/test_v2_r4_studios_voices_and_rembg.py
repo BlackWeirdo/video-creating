@@ -8,10 +8,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 
-from videocreator.app import create_app
+from support.db import make_client, make_paths
 from videocreator.db import get_conn, migrate, query_all
 from videocreator.models_manager import get_local_model, install_local_model
 from videocreator.paths import AppPaths, get_paths
@@ -58,11 +57,11 @@ def _seed_r4_models(target_paths: AppPaths, model_ids: list[str]) -> None:
 @pytest.mark.local
 def test_r4_channel_voice_consent_api_and_character_binding(tmp_path: Path) -> None:
     """Verifies Channel Voice consent enforcement, character binding, and audit logging."""
-    paths = get_paths(tmp_path / "data")
-    app = create_app(paths.data_dir)
+    app, tc = make_client(tmp_path / "data")
+    paths = app.state.paths
     wav_bytes = _make_speech_like_wav_bytes(4.5)
 
-    with TestClient(app) as client:
+    with tc as client:
         # 1. Missing consent_confirmed is rejected with 403
         r_denied = client.post(
             "/api/v1/channel-voices",
@@ -104,7 +103,7 @@ def test_r4_real_rembg_u2net_cutout_and_vieneu_channel_voice(tmp_path: Path) -> 
     """Runs real `rembg_u2net` background removal + real `VieNeu-TTS` consented Channel Voice synthesis."""
     import io
 
-    paths = get_paths(tmp_path / "data")
+    paths = make_paths(tmp_path / "data")
     _seed_r4_models(paths, ["rembg_u2net", "vieneu_tts_vi"])
 
     with get_conn(paths.db_file) as conn:

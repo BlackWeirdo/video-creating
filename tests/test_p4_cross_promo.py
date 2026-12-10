@@ -6,9 +6,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from videocreator.app import create_app
+from support.db import make_client, make_paths
 from videocreator.campaigns.conductor import run_conductor_tick
 from videocreator.campaigns.crud import create_campaign
 from videocreator.db import get_conn, query_all, query_one
@@ -69,7 +68,7 @@ def _seed_analysed_trend(db_file: Path, ws_id: int, ext_id: str) -> int:
 
 
 def test_cross_promo_api_validation_profile_url_and_weekly_cadence(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data_cp_api", start_worker=False)
+    app, tc = make_client(tmp_path / "data_cp_api")
     paths = app.state.paths
 
     ws_src = create_workspace(
@@ -93,7 +92,7 @@ def test_cross_promo_api_validation_profile_url_and_weekly_cadence(tmp_path: Pat
         workspace_id=ws_tgt,
     )
 
-    with TestClient(app) as client:
+    with tc as client:
         # Same source and target -> 400
         r_same = client.post(
             "/api/v1/cross-promotions",
@@ -176,8 +175,7 @@ def test_cross_promo_api_validation_profile_url_and_weekly_cadence(tmp_path: Pat
 
 
 def test_cross_promo_caption_lines_per_platform_and_trimming(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data_cp_cap", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_cp_cap")
 
     ws_src = create_workspace(paths.db_file, name="Kênh Nguồn C", niche="Ẩm thực")
     ws_tgt = create_workspace(paths.db_file, name="Bếp Nhà Xinh", niche="Nấu ăn")

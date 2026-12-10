@@ -14,18 +14,18 @@ from typing import Any
 
 import pytest
 import uvicorn
-from fastapi.testclient import TestClient
 
+from support.db import make_client, make_paths
 from videocreator.__main__ import start_nextjs_standalone, stop_nextjs_standalone, wait_for_health
 from videocreator.app import create_app
 from videocreator.config import load_settings, save_settings
-from videocreator.db import get_conn, migrate, query_one
+from videocreator.db import query_one
 from videocreator.job_store import (
     claim_next_queued_job,
     recover_interrupted_jobs,
 )
 from videocreator.jobs import enqueue_job
-from videocreator.paths import REPO_ROOT, find_node_runtime, get_paths
+from videocreator.paths import REPO_ROOT, find_node_runtime
 from videocreator.secrets_store import SecretsStore
 from videocreator.transfer import export_config_bundle, import_config_bundle
 
@@ -60,7 +60,7 @@ def test_bug_1_1_and_1_2_nextjs_proxy_csrf_and_lan_basic_auth_headers(tmp_path: 
     """1.1: Cross-origin mutations through Next.js proxy must return 403 (not strip Origin/Sec-Fetch-Site).
     1.2: Non-localhost Basic Auth `WWW-Authenticate` header must pass through Next.js proxy on 401.
     """
-    paths = get_paths(tmp_path / "data")
+    paths = make_paths(tmp_path / "data")
     api_port = _free_port()
     ui_port = _free_port()
     while ui_port == api_port:
@@ -171,7 +171,7 @@ def test_bug_1_3_job_crash_loop_capped_by_max_attempts_and_manual_retry(tmp_path
     """1.3: Jobs crashing the process repeatedly must transition to `failed` after MAX_JOB_ATTEMPTS (3),
     and manual `POST /api/v1/jobs/{id}/retry` resets `attempts = 0`.
     """
-    app = create_app(tmp_path / "data", start_worker=False)
+    app, tc = make_client(tmp_path / "data")
     db_file = app.state.paths.db_file
 
     jid = enqueue_job(db_file, "render", ref_id=999, lane="compute")
@@ -197,7 +197,7 @@ def test_bug_1_3_job_crash_loop_capped_by_max_attempts_and_manual_retry(tmp_path
     assert "gián đoạn" in str(crashed_row["error"] or "").lower()
 
     # Manual retry via API resets attempts = 0 and status = 'queued'
-    with TestClient(app) as client:
+    with tc as client:
         res = client.post(f"/api/v1/jobs/{jid}/retry")
         assert res.status_code == 200
         retried = res.json()["job"]
@@ -257,10 +257,8 @@ def test_bug_1_5_vcx_restore_rejects_newer_schema_and_recovers_running_jobs(tmp_
     """1.5: Restoring `.vcx` must reject newer `PRAGMA user_version` without corrupting target DB,
     and must recover any job that was `running` when the backup snapshot was taken.
     """
-    src_paths = get_paths(tmp_path / "src_machine")
-    dst_paths = get_paths(tmp_path / "dst_machine")
-    migrate(src_paths.db_file)
-    migrate(dst_paths.db_file)
+    src_paths = make_paths(tmp_path / "src_machine")
+    dst_paths = make_paths(tmp_path / "dst_machine")
 
     # 1. Put a `running` job into src_machine before exporting `.vcx`
     jid = enqueue_job(src_paths.db_file, "render", ref_id=1, lane="compute")
@@ -277,8 +275,7 @@ def test_bug_1_5_vcx_restore_rejects_newer_schema_and_recovers_running_jobs(tmp_
     assert row_after["status"] == "queued", "Stuck `running` job from backup must be recovered to `queued`"
 
     # 2. Export a bundle whose SQLite `user_version` is from a future app release (e.g. 999)
-    future_paths = get_paths(tmp_path / "future_machine")
-    migrate(future_paths.db_file)
+    future_paths = make_paths(tmp_path / "future_machine")
     conn = sqlite3.connect(str(future_paths.db_file))
     try:
         conn.execute("PRAGMA user_version = 999;")

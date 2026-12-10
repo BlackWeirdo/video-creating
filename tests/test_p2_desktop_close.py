@@ -13,11 +13,10 @@ from pathlib import Path
 import pytest
 import uvicorn
 from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
+from support.db import make_client, make_paths
 from videocreator.__main__ import _stop_backend, wait_for_health
-from videocreator.app import create_app
-from videocreator.db import migrate, query_one
+from videocreator.db import query_one
 from videocreator.jobs import JobRegistry, JobWorker, enqueue_job
 from videocreator.paths import REPO_ROOT, pick_available_port
 
@@ -25,9 +24,9 @@ pytestmark = pytest.mark.local
 
 
 def test_create_app_sets_shutdown_complete_on_lifespan_exit(tmp_path: Path) -> None:
-    app = create_app(tmp_path / "data", start_worker=False)
+    app, tc = make_client(tmp_path / "data")
     assert app.state.shutdown_complete.is_set() is False
-    with TestClient(app) as client:
+    with tc as client:
         resp = client.get("/health")
         assert resp.status_code == 200
         assert app.state.shutdown_complete.is_set() is False
@@ -35,8 +34,7 @@ def test_create_app_sets_shutdown_complete_on_lifespan_exit(tmp_path: Path) -> N
 
 
 def test_stop_backend_waits_for_lifespan_to_requeue_running_job(tmp_path: Path) -> None:
-    db_file = tmp_path / "data" / "app.db"
-    migrate(db_file)
+    db_file = make_paths(tmp_path / "data").db_file
 
     registry = JobRegistry()
 

@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from _trend_helpers import PlanBatchWriterAdapter
-from videocreator.app import create_app
+from support.db import make_paths
 from videocreator.db import get_conn, query_one
 from videocreator.pipeline.plan_prompts import build_script_prompt, build_shot_mapping_prompt
 from videocreator.pipeline.plan_schema import ScriptDraft
@@ -65,8 +65,7 @@ def test_select_library_shots_focuses_on_the_suggested_product() -> None:
 
 @pytest.mark.local
 def test_library_mode_only_offers_described_shots(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path)
     with get_conn(paths.db_file) as conn:
         conn.execute(
             "INSERT INTO footage (id, path, sha256, duration_s, width, height, orientation, product_ids_json, status) "
@@ -90,8 +89,7 @@ def test_library_mode_only_offers_described_shots(tmp_path: Path) -> None:
 
 @pytest.mark.local
 def test_suggestion_formula_carries_the_reference_analysis(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path)
     long_hook = dict(ANALYSIS, hook="x" * 1000)
     with get_conn(paths.db_file) as conn:
         conn.execute(
@@ -180,8 +178,7 @@ def _make_recording_writer() -> PlanBatchWriterAdapter:
 def test_suggestion_and_redo_prompts_include_the_analysis(tmp_path: Path) -> None:
     from videocreator.pipeline.replan import replan_video
 
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path)
     p1 = create_product(paths.db_file, name="Nhẫn Xúc Xắc", material="Bạc S925", facts={})
     p2 = create_product(paths.db_file, name="Khuyên tai", material="Bạc S925", facts={})
     with get_conn(paths.db_file) as conn:

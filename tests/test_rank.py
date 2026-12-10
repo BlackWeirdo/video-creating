@@ -6,9 +6,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from videocreator.app import create_app
+from support.db import make_client, make_paths
 from videocreator.db import get_conn, query_all
 from videocreator.trends.base import TrendItem
 from videocreator.trends.ig_hashtag import check_and_record_hashtag_quota
@@ -20,8 +19,7 @@ SAMPLES_FILE = Path(__file__).parent / "samples" / "trend_items.json"
 
 @pytest.mark.local
 def test_score_trend_items_and_upsert_without_duplicates(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path)
 
     raw_items = json.loads(SAMPLES_FILE.read_text(encoding="utf-8"))
     now_utc = datetime(2026, 11, 14, 10, 0, 0, tzinfo=timezone.utc)
@@ -74,10 +72,10 @@ def test_score_trend_items_and_upsert_without_duplicates(tmp_path: Path) -> None
 
 @pytest.mark.local
 def test_watchlist_ui_and_disabled_source_does_not_break_scan(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, tc = make_client(tmp_path)
     paths = app.state.paths
 
-    with TestClient(app) as client:
+    with tc as client:
         wl = client.get("/api/v1/watchlist")
         assert wl.status_code == 200
         assert "Thiếu khóa YOUTUBE_API_KEY" in wl.text

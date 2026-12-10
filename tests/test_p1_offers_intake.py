@@ -11,8 +11,8 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
+from support.db import make_client
 from videocreator.ai.base import AIProvider
-from videocreator.app import create_app
 from videocreator.db import query_one
 from videocreator.jobs import QuotaWaitRequested
 from videocreator.net_safety import is_public_http_url
@@ -168,7 +168,7 @@ def test_import_offer_from_local_jsonld_page_downloads_images_and_fences_prompt(
 
     server, port = _start_local_server(OfferSampleHandler)
     try:
-        app = create_app(data_dir=tmp_path / "data", start_worker=False)
+        app, _ = make_client(tmp_path / "data")
         paths = app.state.paths
         ws_id = create_workspace(paths.db_file, name="Kênh Gia Dụng Tiện Ích", niche="Gia dụng")
         page_url = f"http://127.0.0.1:{port}/product/elmich-500ml"
@@ -313,7 +313,7 @@ def test_sync_writer_routes_return_503_on_quota_wait_without_writing_db(
 
     server, port = _start_local_server(PageHandler)
     try:
-        app = create_app(data_dir=tmp_path / "data", start_worker=False)
+        app, _ = make_client(tmp_path / "data")
         paths = app.state.paths
         ws_id = create_workspace(paths.db_file, name="Kênh Kiểm Quota", niche="general")
         app.state.writer_provider = QuotaExhaustedWriter()

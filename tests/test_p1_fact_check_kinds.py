@@ -9,7 +9,7 @@ import pytest
 from pydantic import BaseModel
 
 from _trend_helpers import PlanBatchWriterAdapter
-from videocreator.app import create_app
+from support.db import make_paths
 from videocreator.db import get_conn
 from videocreator.offers import create_offer
 from videocreator.pipeline.plan_prompts import check_plan_facts
@@ -47,8 +47,7 @@ def _sample_plan_dict() -> dict[str, Any]:
 
 
 def test_check_plan_facts_growth_vs_promo_and_default_prompts(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data_fc", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_fc")
     plan_dict = _sample_plan_dict()
 
     chk_growth = _RecordingFactChecker()
@@ -92,8 +91,7 @@ def test_check_plan_facts_growth_vs_promo_and_default_prompts(tmp_path: Path) ->
 
 
 def test_create_remix_plans_passes_content_kind_to_fact_checker(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data_planner_fc", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_planner_fc")
     ws_id = int(create_workspace(paths.db_file, name="Kênh Mẹo Vặt", niche="Trang sức"))
     offer = create_offer(
         paths.db_file,

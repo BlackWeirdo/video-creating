@@ -5,9 +5,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from videocreator.app import create_app
+from support.db import make_client
 from videocreator.db import get_conn, query_all
 from videocreator.paths import AppPaths
 from videocreator.secrets_store import SecretsStore
@@ -68,12 +67,12 @@ def _configure_ready_youtube_and_ai(paths: AppPaths, *, watch_values: list[str] 
 
 def test_auto_hunter_workspace_config_api_and_watchlist_toggle(tmp_path: Path) -> None:
     clear_apify_usage_cache()
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, tc = make_client(tmp_path)
     paths: AppPaths = app.state.paths
     _configure_ready_youtube_and_ai(paths, watch_values=["dây chuyền bạc", "lắc tay bạc"], ws_id=1)
     ws2 = int(create_workspace(paths.db_file, name="Kênh Thời Trang", niche="fashion"))
 
-    with TestClient(app) as client:
+    with tc as client:
         # Initial watchlist bundle includes auto_hunter status
         w1 = client.get("/api/v1/watchlist?workspace_id=1")
         assert w1.status_code == 200
@@ -135,7 +134,7 @@ def test_auto_hunter_workspace_config_api_and_watchlist_toggle(tmp_path: Path) -
 
 def test_startup_catchup_interval_cooldown_hot_filter_and_nav_badge(tmp_path: Path) -> None:
     clear_apify_usage_cache()
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, tc = make_client(tmp_path)
     paths: AppPaths = app.state.paths
     _configure_ready_youtube_and_ai(paths, watch_values=["nhẫn bạc"], ws_id=1)
 
@@ -206,7 +205,7 @@ def test_startup_catchup_interval_cooldown_hot_filter_and_nav_badge(tmp_path: Pa
     assert trend_rows["cold_1"] not in queued_tids
 
     # Check SSE nav_counts hot badge, TrendItemsGrid is_hot flag, and Ack button
-    with TestClient(app) as client:
+    with tc as client:
         sse_raw = client.get("/api/v1/events", params={"once": "true", "workspace_id": "1"}).text
         assert '"hot_trends_unseen": 2' in sse_raw
 
@@ -228,7 +227,7 @@ def test_startup_catchup_interval_cooldown_hot_filter_and_nav_badge(tmp_path: Pa
 
 def test_quiet_day_skips_ai_and_quota_guard_plus_daily_cap_protect_budget(tmp_path: Path) -> None:
     clear_apify_usage_cache()
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, tc = make_client(tmp_path)
     paths: AppPaths = app.state.paths
     _configure_ready_youtube_and_ai(paths, watch_values=["k1", "k2", "k3"], ws_id=1)
     update_auto_hunter_config(
@@ -284,7 +283,7 @@ def test_quiet_day_skips_ai_and_quota_guard_plus_daily_cap_protect_budget(tmp_pa
     assert t3[0]["status"] == "quota_guarded"
 
     # Manual scan via /api/v1/trends/scan STILL works on the reserved 20% quota!
-    with TestClient(app) as client:
+    with tc as client:
         manual_res = client.post("/api/v1/trends/scan", json={"workspace_id": 1})
         assert manual_res.status_code == 200
         assert manual_res.json()["queued"] is True

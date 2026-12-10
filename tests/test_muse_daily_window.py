@@ -5,14 +5,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
 from fakes.fake_muse_gateway import FakeMuseGatewayServer
+from support.db import make_client, make_paths
 from videocreator.ai.budget import app_timezone
-from videocreator.app import create_app
 from videocreator.config import Settings, load_settings, save_settings
 from videocreator.config_ai import MuseGatewayConfig
-from videocreator.db import migrate
 from videocreator.muse_gateway.capacity import (
     is_daily_account_cap_reached,
     local_day_window_utc,
@@ -25,9 +23,7 @@ pytestmark = pytest.mark.local
 
 
 def test_daily_cap_counts_by_local_day_not_utc_date(tmp_path: Path) -> None:
-    paths = AppPaths(tmp_path / "app_data")
-    paths.ensure_dirs()
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path / "app_data")
     settings = Settings()
     settings.schedule.timezone = "Asia/Ho_Chi_Minh"
     save_settings(paths.config_file, settings)
@@ -150,7 +146,7 @@ def test_daily_cap_counts_by_local_day_not_utc_date(tmp_path: Path) -> None:
 
 def test_muse_status_today_counts_local_day(tmp_path: Path) -> None:
     with FakeMuseGatewayServer(tmp_path) as gw:
-        app = create_app(data_dir=tmp_path / "status_app", start_worker=False)
+        app, tc = make_client(tmp_path / "status_app")
         paths: AppPaths = app.state.paths
         cfg = load_settings(paths.config_file)
         cfg.schedule.timezone = "Asia/Ho_Chi_Minh"
@@ -192,7 +188,7 @@ def test_muse_status_today_counts_local_day(tmp_path: Path) -> None:
             created_at=(day_start_dt - timedelta(minutes=1)).strftime(UTC_ISO_FORMAT),
         )
 
-        with TestClient(app) as client:
+        with tc as client:
             resp = client.get("/api/v1/muse/status")
 
         assert resp.status_code == 200

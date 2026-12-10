@@ -6,9 +6,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from videocreator.app import create_app
+from support.db import make_client, make_paths
 from videocreator.approvals import approval_notify_hold_reason, try_autopilot_approve
 from videocreator.campaigns.conductor import run_conductor_tick
 from videocreator.campaigns.crud import create_campaign, update_campaign
@@ -118,7 +117,7 @@ def _seed_variant_video(
 
 
 def test_hook_variants_validation_and_conductor_accept_count_guards(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data_hv_accept", start_worker=False)
+    app, tc = make_client(tmp_path / "data_hv_accept")
     paths = app.state.paths
     ws_id = create_workspace(
         paths.db_file,
@@ -146,7 +145,7 @@ def test_hook_variants_validation_and_conductor_accept_count_guards(tmp_path: Pa
     with get_conn(paths.db_file) as conn:
         conn.execute("UPDATE campaigns SET autonomy_level = 2 WHERE id = ?", (camp_l2["id"],))
 
-    with TestClient(app) as client:
+    with tc as client:
         for bad in (0, 4, True):
             r_bad = client.patch(
                 f"/api/v1/campaigns/{camp_l2['id']}",
@@ -233,8 +232,7 @@ def test_hook_variants_validation_and_conductor_accept_count_guards(tmp_path: Pa
 
 
 def test_variant_group_hold_and_winner_selection_with_autopilot(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data_hv_win", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_hv_win")
     ws_id = create_workspace(
         paths.db_file,
         name="Kênh Chọn Biến Thể",
@@ -311,8 +309,7 @@ def test_variant_group_hold_and_winner_selection_with_autopilot(tmp_path: Path) 
 
 
 def test_variant_gate_fallback_and_failed_sibling_rules(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data_hv_edge", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_hv_edge")
     ws_id = create_workspace(
         paths.db_file,
         name="Kênh Biên Biến Thể",
@@ -433,8 +430,7 @@ def test_variant_gate_fallback_and_failed_sibling_rules(tmp_path: Path) -> None:
 def test_redo_chosen_video_follows_successor_and_midflight_hook_variants_hold(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_hv_a2", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_hv_a2")
     ws_id = create_workspace(
         paths.db_file,
         name="Kênh Làm Lại Biến Thể",
@@ -524,8 +520,7 @@ def test_redo_chosen_video_follows_successor_and_midflight_hook_variants_hold(
 
 
 def test_follow_chosen_video_walks_backward_on_dead_end(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data_follow_back", start_worker=False)
-    db_file = app.state.paths.db_file
+    db_file = make_paths(tmp_path / "data_follow_back").db_file
     ws_id = create_workspace(db_file, name="Kênh Follow Chosen", niche="Gia dụng")
 
     with get_conn(db_file) as conn:

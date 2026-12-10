@@ -4,17 +4,15 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
+from support.db import make_client, make_paths
 from videocreator.ai.base import ProviderQuotaExhausted, RouteKind, T
 from videocreator.ai.quota import clear_provider_rest, is_provider_resting, mark_provider_resting
 from videocreator.ai.router import RoutedProvider
-from videocreator.app import create_app
 from videocreator.config import load_settings, save_settings
 from videocreator.config_ai import AIRoutesConfig
-from videocreator.db import migrate, query_all
-from videocreator.paths import get_paths
+from videocreator.db import query_all
 
 pytestmark = pytest.mark.local
 
@@ -73,8 +71,7 @@ def test_default_writer_route_prioritizes_claude_cli_and_preserves_vision(
 def test_writer_router_uses_default_claude_cli_then_falls_back_to_claude_api_on_quota(
     tmp_path: Path,
 ) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
 
     # Load fresh default config (relying on default `writer = ["claude_cli", "claude_api", "gemini_api"]`)
     cfg = load_settings(paths.config_file)
@@ -132,7 +129,7 @@ def test_writer_router_uses_default_claude_cli_then_falls_back_to_claude_api_on_
 def test_put_settings_applies_claude_subscription_writer_route_to_existing_config(
     tmp_path: Path,
 ) -> None:
-    paths = get_paths(tmp_path)
+    paths = make_paths(tmp_path)
     # Simulate existing user config.toml that still had legacy writer = ["claude_api"]
     legacy = load_settings(paths.config_file)
     legacy.ai.routes.writer = ["claude_api"]
@@ -140,8 +137,8 @@ def test_put_settings_applies_claude_subscription_writer_route_to_existing_confi
     legacy.budget.daily_usd = 8.5
     save_settings(paths.config_file, legacy)
 
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    with TestClient(app) as client:
+    _, tc = make_client(tmp_path)
+    with tc as client:
         before = client.get("/api/v1/settings")
         assert before.status_code == 200
         assert before.json()["settings"]["ai"]["routes"]["writer"] == ["claude_api"]

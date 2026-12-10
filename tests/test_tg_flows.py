@@ -7,9 +7,10 @@ from pathlib import Path
 
 import pytest
 
+from support.db import make_client, make_paths
 from videocreator.config import load_settings, save_settings
-from videocreator.db import get_conn, migrate, query_all, query_one
-from videocreator.paths import AppPaths, get_paths
+from videocreator.db import get_conn, query_all, query_one
+from videocreator.paths import AppPaths
 from videocreator.pipeline.quality_score import score_rendered_video
 from videocreator.posting.publish import publish_due_posts
 from videocreator.presets import create_preset, export_presets_json, import_presets_json, list_presets
@@ -19,8 +20,7 @@ from videocreator.tg.pending_input import handle_pending_reply_input
 
 
 def _make_tg_paths(tmp_path: Path) -> AppPaths:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
     cfg = load_settings(paths.config_file)
     cfg.telegram.allowed_chat_ids = [-100999888]
     cfg.telegram.approver_user_ids = [101, 102]
@@ -88,15 +88,11 @@ def test_strict_footage_empty_library_shows_guidance_on_telegram(tmp_path: Path)
 
 @pytest.mark.local
 def test_legacy_accept_route_returns_400_with_guidance_when_strict_library_empty(tmp_path: Path) -> None:
-    from fastapi.testclient import TestClient
-
-    from videocreator.app import create_app
-
-    app = create_app(data_dir=tmp_path, start_worker=False)
+    app, tc = make_client(tmp_path)
     paths: AppPaths = app.state.paths
     sid = _insert_sent_suggestion(paths)
 
-    with TestClient(app) as client:
+    with tc as client:
         res = client.post(f"/api/v1/suggestions/{sid}/accept", json={"count": 1})
     assert res.status_code == 400
     assert "Strict Footage" in res.json()["detail"]
