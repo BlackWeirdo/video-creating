@@ -19,7 +19,7 @@ WizardStyle=modern
 
 [Tasks]
 Name: "desktopicon"; Description: "Tạo biểu tượng Video Creator V2 ngoài màn hình Desktop"; GroupDescription: "Biểu tượng:"
-Name: "startupicon"; Description: "Tự động chạy cùng Windows (dành cho Kênh Autopilot 24/7)"; GroupDescription: "Khởi động:"; Flags: unchecked
+Name: "startupicon"; Description: "Tự động chạy cùng Windows"; GroupDescription: "Khởi động:"; Flags: unchecked
 
 [InstallDelete]
 ; Purge previous Next.js standalone route-cache & stale hashed chunks on in-place upgrades
