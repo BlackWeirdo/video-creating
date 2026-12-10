@@ -47,7 +47,7 @@ Phân vai: Claude lập plan, viết handoff từng phase và review; Gemini cod
 | Phase | Tên | Phụ thuộc | Ước lượng | Trạng thái |
 |---|---|---|---|---|
 | **R0** | [Chốt nền và đo baseline](phase-r0-baseline.md) | U1–U4 được review | 0,5 ngày | Hoàn thành |
-| **R1** | [Xóa phần thừa](phase-r1-remove-unused.md) | R0 | 3–4 ngày | Chưa làm |
+| **R1** | [Xóa phần thừa](phase-r1-remove-unused.md) | R0 | 3–4 ngày | Hoàn thành |
 | **R2** | [Gọn phụ thuộc, model và bộ cài](phase-r2-slim-deps.md) | R1 | 1–2 ngày | Chưa làm |
 | **R3** | [Hạ tầng test dùng chung, chạy nhanh hơn](phase-r3-test-infra.md) | R1 | 2–3 ngày | Chưa làm |
 | **R4** | [Lõi dùng chung](phase-r4-shared-core.md) | R3 | 2–3 ngày | Chưa làm |
@@ -98,15 +98,15 @@ R2 và R3 độc lập với nhau. R3 làm sớm để mọi vòng review sau ch
 
 | Chỉ số | Baseline (R0) | Sau R1 | Sau R2 | Sau R3 | Sau R4 | Sau R5 | Sau R6 |
 |---|---|---|---|---|---|---|---|
-| Dòng Python `src/` | 77.222 (376 file) | | | | | | |
-| Dòng TS `web-next/src` | 35.849 (149 file) | | | | | | |
-| Số file test / số test | 158 file `test_*.py` (162 `.py`) / 638 mặc định (681 tổng) | | | | | | |
-| Full suite (phút, giờ local) | 20,71 phút (1.242,36 s; 16:17:12 → 16:38:03) | | | | | | |
-| `.venv` (MB) | 1.205,0 | | | | | | |
-| Bộ cài staging (MB) | chưa có `installer/staging` (`installer/dist`: 587,7; `runtime`: 648,3) | | | | | | |
-| RAM khi app nghỉ 5 phút (MB, tổng theo tiến trình) | App: 792,4 (`python` 542,0 + `pythonw` 33,6 + `node` 125,6 + `webview2` 91,3) / Toàn máy: 901,2 | | | | | | |
-| Số tiến trình khi app nghỉ | App: 14 (`python` 2, `pythonw` 2, `node` 4, `webview2` 6) / Toàn máy: 27 | | | | | | |
-| Cửa sổ lặp 8 dòng (`src` / `tests` / `web-next/src`) | 655 / 815 / 206 | | | | | | |
+| Dòng Python `src/` | 77.222 (376 file) | 64.795 (308 file; −12.427) | | | | | |
+| Dòng TS `web-next/src` | 35.849 (149 file) | 30.920 (130 file; −4.929) | | | | | |
+| Số file test / số test | 158 file `test_*.py` (162 `.py`) / 638 mặc định (681 tổng) | 148 file `test_*.py` (152 `.py`) / 619 mặc định (654 tổng) | | | | | |
+| Full suite (phút, giờ local) | 20,71 phút (1.242,36 s; 16:17:12 → 16:38:03) | 16,72 phút (1.002,94 s; 17:14:58 → 17:31:43) | | | | | |
+| `.venv` (MB) | 1.205,0 | 1.205,0 (dọn ở R2) | | | | | |
+| Bộ cài staging (MB) | chưa có `installer/staging` (`installer/dist`: 587,7; `runtime`: 648,3) | `web-next/.next/standalone`: 63,4 (−2,1 MB); staging đo ở R2 | | | | | |
+| RAM khi app nghỉ 5 phút (MB, tổng theo tiến trình) | App: 792,4 (`python` 542,0 + `pythonw` 33,6 + `node` 125,6 + `webview2` 91,3) / Toàn máy: 901,2 | đo lại ở R6 | | | | | |
+| Số tiến trình khi app nghỉ | App: 14 (`python` 2, `pythonw` 2, `node` 4, `webview2` 6) / Toàn máy: 27 | đo lại ở R6 | | | | | |
+| Cửa sổ lặp 8 dòng (`src` / `tests` / `web-next/src`) | 655 / 815 / 206 | 440 / 758 / 94 | | | | | |
 
 ## 7. Quyết định đã chốt
 
