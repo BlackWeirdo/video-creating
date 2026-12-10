@@ -10,7 +10,7 @@ from typing import Any
 from videocreator.db import get_conn, query_all, query_one, record_audit
 from videocreator.jsonutil import loads_or
 from videocreator.offers import get_offer
-from videocreator.pipeline.assembly import count_workspace_shots
+from videocreator.pipeline.shot_library import count_workspace_shots
 from videocreator.pipeline.asset_resolver import (
     MAX_GENERATED_SCENES_PER_SUGGESTION,
     summarize_asset_requests_by_suggestion,

@@ -91,22 +91,6 @@ def save_render_cache(
     }
 
 
-def count_workspace_shots(db_file: Path, workspace_id: int) -> int:
-    """Count available footage/asset shots belonging to `workspace_id`."""
-    row = query_one(
-        db_file,
-        """
-        SELECT COUNT(*) AS c
-        FROM shots s
-        LEFT JOIN footage f ON s.footage_id = f.id
-        LEFT JOIN assets a ON s.asset_id = a.id
-        WHERE COALESCE(f.workspace_id, a.workspace_id, 1) = ?
-        """,
-        (int(workspace_id),),
-    )
-    return int(row["c"]) if row else 0
-
-
 def ensure_full_ai_canvas_shot(paths: AppPaths, workspace_id: int, aspect_ratio: str) -> int:
     """Ensure a clean dark-studio animated backdrop shot exists for `full_ai`/`hybrid_remix` studios."""
     existing = query_one(
