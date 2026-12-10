@@ -84,15 +84,22 @@ def upload_chunks(client: httpx.Client, upload_url: str, video_source: bytes | P
 def check_tiktok_response(resp: httpx.Response) -> None:
     if resp.status_code >= 500 or resp.status_code == 429:
         raise TransientPostError(f"TikTok API transient HTTP {resp.status_code}")
+    try:
+        payload = resp.json()
+        err = (payload.get("error") if isinstance(payload, dict) else None) or {}
+    except Exception:
+        err = {}
+    code = str(err.get("code") or "ok")
+    if "unaudited" in code.lower():
+        raise PermanentPostError(
+            "App TikTok dùng để đăng chưa được TikTok duyệt (audit) nên chỉ đăng được lên tài khoản riêng tư. "
+            "Chưa đăng video này. Dùng chế độ gửi nháp (inbox) hoặc gói đăng tay cho tới khi app được duyệt. "
+            f"(mã: {code})"
+        )
     if resp.status_code >= 400:
         raise PermanentPostError(
             f"TikTok API error HTTP {resp.status_code}: {resp.text[:300]}"
         )
-    try:
-        err = (resp.json() or {}).get("error") or {}
-    except Exception:
-        err = {}
-    code = str(err.get("code") or "ok")
     if code and code != "ok":
         msg = str(err.get("message") or code)
         if "rate_limit" in code.lower() or "internal" in code.lower():

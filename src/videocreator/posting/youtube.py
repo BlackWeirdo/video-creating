@@ -175,6 +175,14 @@ class YouTubePoster:
             yt_id = str(data.get("id") or "").strip()
             if not yt_id:
                 raise TransientPostError(f"YouTube không trả về video id: {resp.text[:250]}")
+            privacy = str((data.get("status") or {}).get("privacyStatus") or "").strip().lower()
+            if privacy and privacy != "public":
+                raise PermanentPostError(
+                    f"YouTube đã nhận video {yt_id} nhưng để ở chế độ '{privacy}', người xem không thấy. "
+                    "Thường do project Google Cloud dùng để đăng chưa được Google xác minh: video đăng qua API "
+                    "của project chưa xác minh bị khóa ở chế độ riêng tư. "
+                    f"Kiểm tra trong YouTube Studio: https://studio.youtube.com/video/{yt_id}/edit"
+                )
             permalink = (
                 f"https://www.youtube.com/shorts/{yt_id}"
                 if is_short

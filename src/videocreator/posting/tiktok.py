@@ -193,11 +193,14 @@ class TikTokPoster:
             check_tiktok_response(r_info)
             info_data = (r_info.json() or {}).get("data") or {}
             privacy_options = info_data.get("privacy_level_options") or ["SELF_ONLY"]
-            privacy_level = (
-                "PUBLIC_TO_EVERYONE"
-                if "PUBLIC_TO_EVERYONE" in privacy_options
-                else privacy_options[0]
-            )
+            if "PUBLIC_TO_EVERYONE" not in privacy_options:
+                raise PermanentPostError(
+                    f"TikTok không cho đăng công khai lên tài khoản @{account_name} "
+                    f"(chỉ cho phép: {', '.join(str(o) for o in privacy_options)}). "
+                    "Tài khoản có thể đang để riêng tư, hoặc app TikTok dùng để đăng chưa được TikTok duyệt (audit). "
+                    "Chưa đăng video này. Dùng chế độ gửi nháp (inbox) hoặc gói đăng tay."
+                )
+            privacy_level = "PUBLIC_TO_EVERYONE"
 
             r_init = _post_tiktok(
                 client,
