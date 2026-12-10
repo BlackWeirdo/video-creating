@@ -303,6 +303,8 @@ def test_youtube_non_public_upload_is_not_reported_as_posted(tmp_path: Path) -> 
             poster.publish(acc, "", master_abs, "Caption YouTube U3", post1)
         assert "yt_priv_1" in str(exc1.value)
         assert "private" in str(exc1.value)
+        assert "studio.youtube.com/video/yt_priv_1" in str(exc1.value)
+        assert "chưa được Google xác minh" not in str(exc1.value)
 
         post2 = query_one(paths.db_file, "SELECT * FROM posts WHERE id = 1")
         assert post2 is not None
@@ -380,6 +382,43 @@ def test_youtube_public_or_missing_status_still_posts(tmp_path: Path) -> None:
         res_nostat = poster.publish(acc, "", master_abs, "Caption no status", post_nostat)
         assert res_nostat.status == "posted"
         assert res_nostat.external_post_id == "yt_nostat_1"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_tiktok_non_object_error_body_is_permanent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, fmt: str, *args: Any) -> None:  # noqa: ARG002
+            return
+
+        def do_POST(self) -> None:  # noqa: N802
+            length = int(self.headers.get("Content-Length") or 0)
+            _ = self.rfile.read(length)
+            url = urlparse(self.path)
+            if url.path == "/tiktok/post/publish/creator_info/query/":
+                body = json.dumps({"error": "invalid_token"}).encode("utf-8")
+                self.send_response(401)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self.send_error(404)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        base_url = f"http://127.0.0.1:{server.server_address[1]}"
+        paths, secrets, video_file, acc, post = _setup_tiktok_direct(
+            tmp_path, monkeypatch, f"{base_url}/tiktok"
+        )
+        poster = tiktok.TikTokPoster(paths, secrets)
+        with pytest.raises(PermanentPostError) as exc_info:
+            poster.publish(acc, None, video_file, "Caption thử nghiệm", post)
+        assert "401" in str(exc_info.value)
     finally:
         server.shutdown()
         server.server_close()

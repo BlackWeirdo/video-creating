@@ -89,6 +89,8 @@ def check_tiktok_response(resp: httpx.Response) -> None:
         err = (payload.get("error") if isinstance(payload, dict) else None) or {}
     except Exception:
         err = {}
+    if not isinstance(err, dict):
+        err = {}
     code = str(err.get("code") or "ok")
     if "unaudited" in code.lower():
         raise PermanentPostError(

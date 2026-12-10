@@ -179,9 +179,8 @@ class YouTubePoster:
             if privacy and privacy != "public":
                 raise PermanentPostError(
                     f"YouTube đã nhận video {yt_id} nhưng để ở chế độ '{privacy}', người xem không thấy. "
-                    "Thường do project Google Cloud dùng để đăng chưa được Google xác minh: video đăng qua API "
-                    "của project chưa xác minh bị khóa ở chế độ riêng tư. "
-                    f"Kiểm tra trong YouTube Studio: https://studio.youtube.com/video/{yt_id}/edit"
+                    "Thường do cài đặt quyền riêng tư mặc định hoặc giới hạn của kênh YouTube. "
+                    f"Kiểm tra và đổi sang Công khai trong YouTube Studio: https://studio.youtube.com/video/{yt_id}/edit"
                 )
             permalink = (
                 f"https://www.youtube.com/shorts/{yt_id}"
