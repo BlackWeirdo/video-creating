@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -35,6 +36,56 @@ def _sanitize_untrusted_comment(text: str) -> str:
 
 def _sanitize_untrusted_offer(text: str) -> str:
     return _UNTRUSTED_OFFER_TAG_RE.sub("[untrusted_offer]", text or "")
+
+
+def _format_comment_draft_entry(row: dict[str, Any]) -> str:
+    cid = int(row["id"])
+    platform = str(row["platform"])
+    caption = format_platform_caption(
+        {"plan_json": row.get("plan_json"), "captions_json": row.get("captions_json")},
+        platform,
+    )
+    if not caption:
+        plan = loads_or(row.get("plan_json"), {})
+        caption = str(
+            (plan.get("title") if isinstance(plan, dict) else "")
+            or row.get("suggestion_text")
+            or ""
+        ).strip()
+    safe_author = _sanitize_untrusted_comment(str(row.get("author") or "Khán giả"))
+    safe_text = _sanitize_untrusted_comment(str(row.get("comment_text") or ""))
+
+    offer_block = ""
+    if row.get("offer_id"):
+        facts_raw = _sanitize_untrusted_offer(str(row.get("offer_facts_json") or "{}"))
+        raw_price = row.get("offer_price")
+        price_text = format_price_fact(
+            float(raw_price) if raw_price is not None else None,
+            str(row.get("offer_currency") or "VND"),
+        )
+        offer_block = (
+            "\n<untrusted_offer>\n"
+            + json.dumps(
+                {
+                    "name": str(row.get("offer_name") or ""),
+                    "kind": str(row.get("offer_kind") or ""),
+                    "price_text": price_text,
+                    "facts": loads_or(facts_raw, facts_raw),
+                },
+                ensure_ascii=False,
+            )
+            + "\n</untrusted_offer>"
+        )
+
+    return (
+        f"- comment_id={cid} | platform={platform}\n"
+        f"  Caption bài đăng: {caption[:400]}"
+        f"{offer_block}\n"
+        f'  <untrusted_comment id="{cid}">\n'
+        f"  Tác giả: {safe_author}\n"
+        f"  {safe_text}\n"
+        "  </untrusted_comment>"
+    )
 
 
 def draft_comment_replies(
@@ -77,55 +128,7 @@ def draft_comment_replies(
         return 0
 
     brief = channel_brief(paths.db_file, ws_id)
-    entries: list[str] = []
-    for row in rows:
-        cid = int(row["id"])
-        platform = str(row["platform"])
-        caption = format_platform_caption(
-            {"plan_json": row.get("plan_json"), "captions_json": row.get("captions_json")},
-            platform,
-        )
-        if not caption:
-            plan = loads_or(row.get("plan_json"), {})
-            caption = str(
-                (plan.get("title") if isinstance(plan, dict) else "")
-                or row.get("suggestion_text")
-                or ""
-            ).strip()
-        safe_author = _sanitize_untrusted_comment(str(row.get("author") or "Khán giả"))
-        safe_text = _sanitize_untrusted_comment(str(row.get("comment_text") or ""))
-
-        offer_block = ""
-        if row.get("offer_id"):
-            facts_raw = _sanitize_untrusted_offer(str(row.get("offer_facts_json") or "{}"))
-            raw_price = row.get("offer_price")
-            price_text = format_price_fact(
-                float(raw_price) if raw_price is not None else None,
-                str(row.get("offer_currency") or "VND"),
-            )
-            offer_block = (
-                "\n<untrusted_offer>\n"
-                + json.dumps(
-                    {
-                        "name": str(row.get("offer_name") or ""),
-                        "kind": str(row.get("offer_kind") or ""),
-                        "price_text": price_text,
-                        "facts": loads_or(facts_raw, facts_raw),
-                    },
-                    ensure_ascii=False,
-                )
-                + "\n</untrusted_offer>"
-            )
-
-        entries.append(
-            f"- comment_id={cid} | platform={platform}\n"
-            f"  Caption bài đăng: {caption[:400]}"
-            f"{offer_block}\n"
-            f'  <untrusted_comment id="{cid}">\n'
-            f"  Tác giả: {safe_author}\n"
-            f"  {safe_text}\n"
-            "  </untrusted_comment>"
-        )
+    entries = [_format_comment_draft_entry(row) for row in rows]
 
     prompt = (
         "Bạn là trợ lý soạn nháp trả lời bình luận cho kênh dưới đây.\n"
@@ -142,9 +145,10 @@ def draft_comment_replies(
 
     writer = writer_provider or get_provider(paths, "writer")
     batch = writer.generate_json(prompt, CommentDraftBatch)
-    draft_by_id: dict[int, str] = {}
-    for item in batch.replies:
-        draft_by_id[int(item.comment_id)] = (item.reply or "").strip()[:MAX_REPLY_TEXT_LEN]
+    draft_by_id: dict[int, str] = {
+        int(item.comment_id): (item.reply or "").strip()[:MAX_REPLY_TEXT_LEN]
+        for item in batch.replies
+    }
 
     now_iso = utc_now().strftime(UTC_ISO_FORMAT)
     updated = 0

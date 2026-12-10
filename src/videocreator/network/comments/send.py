@@ -111,6 +111,97 @@ def _default_send_comment_reply(
     return str((pub_resp.json() or {}).get("id") or container_id).strip()
 
 
+def _load_validated_comment_for_reply(
+    db_file: Path, comment_id: int, text: str
+) -> tuple[dict[str, Any], dict[str, Any], str, str]:
+    row = query_one(
+        db_file,
+        """
+        SELECT
+            cr.*,
+            a.platform AS acc_platform, a.external_id AS acc_external_id,
+            a.name AS acc_name, a.secret_key AS acc_secret_key,
+            a.token_expires_at AS acc_token_expires_at
+        FROM comment_replies cr
+        JOIN accounts a ON a.id = cr.account_id
+        WHERE cr.id = ?
+        """,
+        (int(comment_id),),
+    )
+    if row is None:
+        raise LookupError(f"Không tìm thấy bình luận #{comment_id}.")
+
+    if str(row["status"]) not in ("drafted", "failed"):
+        raise ValueError(
+            "Chỉ gửi được trả lời cho bình luận đang chờ duyệt ('drafted') hoặc gửi lỗi ('failed')."
+        )
+
+    clean_text = (text or "").strip()
+    if not (1 <= len(clean_text) <= MAX_REPLY_TEXT_LEN):
+        raise ValueError(
+            f"Nội dung trả lời phải từ 1 đến {MAX_REPLY_TEXT_LEN} ký tự."
+        )
+
+    platform = str(row["platform"] or row["acc_platform"] or "").strip().lower()
+    if platform not in COMMENT_SUPPORTED_PLATFORMS:
+        raise ValueError(
+            f"Nền tảng '{platform}' chưa hỗ trợ gửi trả lời bình luận qua API."
+        )
+
+    account_row = {
+        "id": int(row["account_id"]),
+        "platform": platform,
+        "external_id": row["acc_external_id"],
+        "name": row["acc_name"],
+        "secret_key": row["acc_secret_key"],
+        "token_expires_at": row["acc_token_expires_at"],
+        "workspace_id": int(row["workspace_id"]),
+    }
+    comment_row = {
+        "id": int(row["id"]),
+        "workspace_id": int(row["workspace_id"]),
+        "account_id": int(row["account_id"]),
+        "post_id": int(row["post_id"]),
+        "platform": platform,
+        "external_comment_id": row["external_comment_id"],
+        "author": row["author"],
+        "comment_text": row["comment_text"],
+    }
+    return comment_row, account_row, clean_text, platform
+
+
+def _record_reply_failure(
+    db_file: Path,
+    *,
+    comment_id: int,
+    clean_text: str,
+    exc: BaseException,
+    now_iso: str,
+    actor: str,
+) -> str:
+    err_msg = redact_text(str(exc)).strip() or "Lỗi khi gửi trả lời bình luận."
+    if not err_msg.startswith(("YouTube", "Facebook", "Instagram", "Threads", "Thiếu", "Không")):
+        err_msg = f"Không gửi được trả lời: {err_msg}"
+    with get_write_conn(db_file) as conn:
+        conn.execute(
+            """
+            UPDATE comment_replies
+            SET status = 'failed', draft_text = ?, error = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (clean_text, err_msg[:500], now_iso, int(comment_id)),
+        )
+        record_audit(
+            conn,
+            actor=actor,
+            action="comment.reply_failed",
+            object_type="comment_reply",
+            object_id=int(comment_id),
+            detail=err_msg[:200],
+        )
+    return err_msg
+
+
 def send_comment_reply(
     paths: AppPaths,
     comment_id: int,
@@ -123,59 +214,9 @@ def send_comment_reply(
 ) -> dict[str, Any]:
     """Sends a human-reviewed comment reply (only from `drafted` or `failed`). Never called in scheduler."""
     with _SEND_LOCK:
-        row = query_one(
-            paths.db_file,
-            """
-            SELECT
-                cr.*,
-                a.platform AS acc_platform, a.external_id AS acc_external_id,
-                a.name AS acc_name, a.secret_key AS acc_secret_key,
-                a.token_expires_at AS acc_token_expires_at
-            FROM comment_replies cr
-            JOIN accounts a ON a.id = cr.account_id
-            WHERE cr.id = ?
-            """,
-            (int(comment_id),),
+        comment_row, account_row, clean_text, platform = _load_validated_comment_for_reply(
+            paths.db_file, comment_id, text
         )
-        if row is None:
-            raise LookupError(f"Không tìm thấy bình luận #{comment_id}.")
-
-        if str(row["status"]) not in ("drafted", "failed"):
-            raise ValueError(
-                "Chỉ gửi được trả lời cho bình luận đang chờ duyệt ('drafted') hoặc gửi lỗi ('failed')."
-            )
-
-        clean_text = (text or "").strip()
-        if not (1 <= len(clean_text) <= MAX_REPLY_TEXT_LEN):
-            raise ValueError(
-                f"Nội dung trả lời phải từ 1 đến {MAX_REPLY_TEXT_LEN} ký tự."
-            )
-
-        platform = str(row["platform"] or row["acc_platform"] or "").strip().lower()
-        if platform not in COMMENT_SUPPORTED_PLATFORMS:
-            raise ValueError(
-                f"Nền tảng '{platform}' chưa hỗ trợ gửi trả lời bình luận qua API."
-            )
-
-        account_row = {
-            "id": int(row["account_id"]),
-            "platform": platform,
-            "external_id": row["acc_external_id"],
-            "name": row["acc_name"],
-            "secret_key": row["acc_secret_key"],
-            "token_expires_at": row["acc_token_expires_at"],
-            "workspace_id": int(row["workspace_id"]),
-        }
-        comment_row = {
-            "id": int(row["id"]),
-            "workspace_id": int(row["workspace_id"]),
-            "account_id": int(row["account_id"]),
-            "post_id": int(row["post_id"]),
-            "platform": platform,
-            "external_comment_id": row["external_comment_id"],
-            "author": row["author"],
-            "comment_text": row["comment_text"],
-        }
 
         sec = secrets or SecretsStore(paths.secrets_file)
         own_client = http_client is None and sender is None
@@ -191,26 +232,14 @@ def send_comment_reply(
                     paths, comment_row, account_row, clean_text, secrets=sec, client=client
                 )
         except Exception as exc:
-            err_msg = redact_text(str(exc)).strip() or "Lỗi khi gửi trả lời bình luận."
-            if not err_msg.startswith(("YouTube", "Facebook", "Instagram", "Threads", "Thiếu", "Không")):
-                err_msg = f"Không gửi được trả lời: {err_msg}"
-            with get_write_conn(paths.db_file) as conn:
-                conn.execute(
-                    """
-                    UPDATE comment_replies
-                    SET status = 'failed', draft_text = ?, error = ?, updated_at = ?
-                    WHERE id = ?
-                    """,
-                    (clean_text, err_msg[:500], now_iso, int(comment_id)),
-                )
-                record_audit(
-                    conn,
-                    actor=actor,
-                    action="comment.reply_failed",
-                    object_type="comment_reply",
-                    object_id=int(comment_id),
-                    detail=err_msg[:200],
-                )
+            err_msg = _record_reply_failure(
+                paths.db_file,
+                comment_id=int(comment_id),
+                clean_text=clean_text,
+                exc=exc,
+                now_iso=now_iso,
+                actor=actor,
+            )
             raise CommentSendError(err_msg) from exc
         finally:
             if own_client and client is not None:
