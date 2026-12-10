@@ -150,12 +150,29 @@ def enqueue_top_trends(
     now_dt: datetime | None = None,
 ) -> list[int]:
     """Queues the best-scored unanalysed items of every source (including failed items whose
-    `analysis_retry_at` backoff has elapsed, and optionally filtering by Hotness thresholds)."""
+    `analysis_retry_at` backoff has elapsed, and optionally filtering by Hotness thresholds).
+    Stops once active `analyse_trend` jobs reach `trends.download_top_n`."""
     from videocreator.trends.auto_hunter import is_trend_item_hot
 
-    limit = top_n if top_n is not None else load_settings(paths.config_file).trends.auto_analyse_top_n
+    settings = load_settings(paths.config_file)
+    limit = top_n if top_n is not None else settings.trends.auto_analyse_top_n
     if limit <= 0:
         return []
+    room: int | None = None
+    download_cap = int(settings.trends.download_top_n)
+    if download_cap > 0:
+        active_row = query_one(
+            paths.db_file,
+            """
+            SELECT COUNT(*) AS n FROM jobs
+            WHERE kind = ? AND status IN ('queued', 'running', 'waiting_quota')
+            """,
+            (ANALYSE_TREND_JOB_KIND,),
+        )
+        active = int((active_row or {}).get("n") or 0)
+        room = download_cap - active
+        if room <= 0:
+            return []
     now_iso = utc_now_iso(now_dt)
     use_hot_filter = int(min_views) > 0 or float(min_outlier_mult) > 1.0
     fetch_limit = max(limit * 10, 50) if use_hot_filter else limit
@@ -227,6 +244,8 @@ def enqueue_top_trends(
             taken_for_source += 1
             if enqueue_trend_analysis(paths, int(c["id"]), allow_reanalyse=True):
                 queued.append(int(c["id"]))
+                if room is not None and len(queued) >= room:
+                    return queued
     return queued
 
 
