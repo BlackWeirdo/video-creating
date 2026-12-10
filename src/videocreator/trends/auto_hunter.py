@@ -8,7 +8,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from videocreator.ai.base import AIError
-from videocreator.localday import app_timezone
+from videocreator.localday import app_timezone, local_day_window_utc
 from videocreator.db import get_conn, query_all, query_one, record_audit
 from videocreator.job_store import report_active_job_progress
 from videocreator.jobs import enqueue_job
@@ -16,7 +16,7 @@ from videocreator.jsonutil import loads_or
 from videocreator.paths import AppPaths
 from videocreator.secrets_store import SecretsStore
 from videocreator.tg.sender import send_text
-from videocreator.timeutil import UTC_ISO_FORMAT, local_day_start_utc_iso, utc_now
+from videocreator.timeutil import UTC_ISO_FORMAT, utc_now
 from videocreator.trends.apify import APIFY_SOURCE_CLASSES, APIFY_TOKEN_KEY
 from videocreator.trends.download import cleanup_expired_reference_videos
 from videocreator.trends.youtube import (
@@ -379,7 +379,7 @@ def is_source_auto_quota_guarded(
 def count_auto_scans_today(
     db_file: Path, workspace_id: int, *, now_dt: datetime | None = None
 ) -> int:
-    day_start = local_day_start_utc_iso(app_timezone(db_file), now_dt)
+    day_start, _ = local_day_window_utc(db_file, now_dt)
     row = query_one(
         db_file,
         """

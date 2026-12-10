@@ -10,7 +10,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from videocreator.ai import AIProvider, get_provider
-from videocreator.localday import app_timezone
+from videocreator.localday import local_day_window_utc
 from videocreator.channels import channel_brief
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.offers import get_offer
@@ -21,7 +21,6 @@ from videocreator.papercraft.planning import (
     papercraft_prompt_block,
 )
 from videocreator.paths import AppPaths
-from videocreator.timeutil import local_day_start_utc_iso
 
 logger = logging.getLogger("videocreator.trends.suggest")
 
@@ -377,7 +376,7 @@ def make_suggestions(
         raise ValueError("Offer không thuộc Workspace của xu hướng.")
 
     if enforce_daily_cap:
-        day_start = local_day_start_utc_iso(app_timezone(paths.db_file))
+        day_start, _ = local_day_window_utc(paths.db_file)
         made_today = (
             query_one(
                 paths.db_file,

@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from videocreator.ai import AIProvider
-from videocreator.localday import app_timezone
+from videocreator.localday import local_day_window_utc
 from videocreator.campaigns.cross_promo import due_cross_promotions
 from videocreator.campaigns.crud import TERMINAL_CONTENT_STAGES, campaign_hold_reason
 from videocreator.campaigns.router import choose_promo_offer, eligible_promotion_offers
@@ -33,7 +33,7 @@ from videocreator.pipeline.asset_resolver import (
 )
 from videocreator.posting.slots import assign_auto_slots_for_video
 from videocreator.state import transition
-from videocreator.timeutil import local_day_start_utc_iso, parse_iso_utc, utc_now, utc_now_iso
+from videocreator.timeutil import parse_iso_utc, utc_now, utc_now_iso
 from videocreator.trends.suggest import make_suggestions
 from videocreator.trends.suggestion_actions import accept_suggestion
 
@@ -184,7 +184,7 @@ def _run_conductor_tick_locked(
     eff_rng = rng if rng is not None else random.Random()
     now_utc = utc_now(now_dt)
     now_iso = utc_now_iso(now_utc)
-    day_start = local_day_start_utc_iso(app_timezone(paths.db_file), now_dt=now_utc)
+    day_start, _ = local_day_window_utc(paths.db_file, now_utc)
     schedule_auto = load_settings(paths.config_file).schedule.auto
 
     stats = {

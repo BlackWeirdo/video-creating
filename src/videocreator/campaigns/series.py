@@ -2,14 +2,13 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from videocreator.localday import app_timezone
 from videocreator.db import get_conn, query_all, query_one, record_audit
+from videocreator.localday import app_timezone, local_day_window_utc
 from videocreator.timeutil import (
-    local_day_start_utc_iso,
     parse_iso_utc,
     utc_now,
     zone_or_default,
@@ -280,10 +279,7 @@ def due_series(
     local_now = now_utc.astimezone(tz)
     local_wd = local_now.weekday()  # Mon=0 .. Sun=6
 
-    day_start = local_day_start_utc_iso(tz_name, now_dt=now_utc)
-    next_day_start = local_day_start_utc_iso(
-        tz_name, now_dt=now_utc + timedelta(days=1)
-    )
+    day_start, next_day_start = local_day_window_utc(db_file, now_utc)
 
     rows = query_all(
         db_file,

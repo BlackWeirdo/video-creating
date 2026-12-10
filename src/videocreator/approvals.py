@@ -490,23 +490,9 @@ def count_campaign_autopilot_today(
     now_dt: datetime | None = None,
 ) -> int:
     """Counts workspace videos approved with `approved_by = 'campaign_autopilot'` during the current local day (`app_timezone`, D22)."""
-    from datetime import time, timedelta, timezone
+    from videocreator.localday import local_day_window_utc
 
-    from videocreator.localday import app_timezone
-    from videocreator.timeutil import UTC_ISO_FORMAT, utc_now, zone_or_default
-
-    tz = zone_or_default(app_timezone(db_file))
-    local_d = utc_now(now_dt).astimezone(tz).date()
-    day_start = (
-        datetime.combine(local_d, time(0, 0), tzinfo=tz)
-        .astimezone(timezone.utc)
-        .strftime(UTC_ISO_FORMAT)
-    )
-    next_day_start = (
-        datetime.combine(local_d + timedelta(days=1), time(0, 0), tzinfo=tz)
-        .astimezone(timezone.utc)
-        .strftime(UTC_ISO_FORMAT)
-    )
+    day_start, next_day_start = local_day_window_utc(db_file, now_dt)
     row = query_one(
         db_file,
         """

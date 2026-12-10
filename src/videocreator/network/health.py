@@ -8,7 +8,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from videocreator.localday import app_timezone
+from videocreator.localday import app_timezone, budget_day
 from videocreator.channels import current_mix, get_channel_profile
 from videocreator.db import get_setting, get_write_conn, query_all, query_one, set_setting
 from videocreator.network.followers import fetch_follower_count
@@ -16,7 +16,6 @@ from videocreator.paths import AppPaths
 from videocreator.tg.sender import send_text
 from videocreator.timeutil import (
     UTC_ISO_FORMAT,
-    local_day,
     parse_iso_utc,
     utc_now,
     utc_now_iso,
@@ -64,9 +63,8 @@ def collect_channel_stats(
     follower_reader: Callable[[dict[str, Any]], int | None] | None = None,
 ) -> int:
     """Collects daily `posts`, 72h median views, and `followers` for enabled accounts of active workspaces (D3, D5)."""
-    tz_name = app_timezone(paths.db_file)
-    tz = zone_or_default(tz_name)
-    day_str = day.strip() if day and day.strip() else local_day(tz_name, now_dt=now_dt)
+    tz = zone_or_default(app_timezone(paths.db_file))
+    day_str = day.strip() if day and day.strip() else budget_day(paths.db_file, now_dt)
     d = date.fromisoformat(day_str)
 
     day_start_utc = datetime.combine(d, time(0, 0), tzinfo=tz).astimezone(timezone.utc)
@@ -238,7 +236,7 @@ def _resolve_follower_alert_day(
     *,
     now_dt: datetime | None = None,
 ) -> str:
-    today_str = local_day(app_timezone(db_file), now_dt=now_dt)
+    today_str = budget_day(db_file, now_dt)
     yesterday_str = (date.fromisoformat(today_str) - timedelta(days=1)).isoformat()
     has_today = query_one(
         db_file,
@@ -360,8 +358,7 @@ def network_overview(
 ) -> list[dict[str, Any]]:
     """Returns per-workspace network health cards for all non-archived workspaces (WP-3.1)."""
     ref_utc = utc_now(now_dt)
-    tz_name = app_timezone(db_file)
-    today_str = local_day(tz_name, now_dt=ref_utc)
+    today_str = budget_day(db_file, ref_utc)
     start_28d = (date.fromisoformat(today_str) - timedelta(days=27)).isoformat()
     end_3d = ref_utc - timedelta(days=3)
 

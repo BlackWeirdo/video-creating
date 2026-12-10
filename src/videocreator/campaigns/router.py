@@ -12,7 +12,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from videocreator.ai import AIError, AIProvider, BudgetExceeded, get_provider
-from videocreator.localday import app_timezone
+from videocreator.localday import budget_day
 from videocreator.channels import channel_brief
 from videocreator.db import get_conn, query_all, query_one, record_audit
 from videocreator.jobs import QuotaWaitRequested
@@ -20,7 +20,7 @@ from videocreator.offers import create_offer, get_offer
 from videocreator.paths import AppPaths
 from videocreator.products import add_product_image
 from videocreator.safe_paths import resolve_within
-from videocreator.timeutil import local_day, utc_now, utc_now_iso
+from videocreator.timeutil import utc_now, utc_now_iso
 from videocreator.workspaces import require_workspace
 
 logger = logging.getLogger("videocreator.campaigns.router")
@@ -585,7 +585,7 @@ def eligible_promotion_offers(
     if int(campaign_row.get("accept_promotions") or 0) != 1:
         return []
     ws_id = int(campaign_row["workspace_id"])
-    today_str = local_day(app_timezone(db_file), now_dt=utc_now(now_dt))
+    today_str = budget_day(db_file, now_dt)
 
     rows = query_all(
         db_file,

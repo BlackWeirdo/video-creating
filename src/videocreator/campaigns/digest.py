@@ -2,18 +2,17 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import datetime, time, timedelta, timezone
+from datetime import datetime
 
-from videocreator.localday import app_timezone
 from videocreator.approvals import count_campaign_autopilot_today
 from videocreator.channels import get_channel_profile
 from videocreator.db import query_all, query_one
 from videocreator.jsonutil import loads_or
+from videocreator.localday import local_day_window_utc
 from videocreator.paths import AppPaths
 from videocreator.pipeline.qa_gates import evaluate_hard_gates
 from videocreator.tg.messages import KeyboardRows
 from videocreator.tg.sender import send_text
-from videocreator.timeutil import UTC_ISO_FORMAT, local_day_start_utc_iso, utc_now, zone_or_default
 from videocreator.workspaces import channel_label
 
 STAGE_LABELS_VI: dict[str, str] = {
@@ -50,7 +49,7 @@ def build_workspace_campaign_digest(
 
     camp_ids = [int(c["id"]) for c in active_camps]
     placeholders = ",".join("?" for _ in camp_ids)
-    day_start = local_day_start_utc_iso(app_timezone(paths.db_file), now_dt=now_dt)
+    day_start, next_day_start = local_day_window_utc(paths.db_file, now_dt)
 
     stage_rows = query_all(
         paths.db_file,
@@ -93,13 +92,6 @@ def build_workspace_campaign_digest(
         int(c["id"]) for c in active_camps if int(c.get("autonomy_level") or 1) == 3
     ]
     if level3_camp_ids:
-        tz = zone_or_default(app_timezone(paths.db_file))
-        local_d = utc_now(now_dt).astimezone(tz).date()
-        next_day_start = (
-            datetime.combine(local_d + timedelta(days=1), time(0, 0), tzinfo=tz)
-            .astimezone(timezone.utc)
-            .strftime(UTC_ISO_FORMAT)
-        )
         l3_placeholders = ",".join("?" for _ in level3_camp_ids)
         posted_row = query_one(
             paths.db_file,

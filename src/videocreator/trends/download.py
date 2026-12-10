@@ -11,10 +11,11 @@ from urllib.parse import urlsplit
 
 from videocreator.config import load_settings
 from videocreator.db import get_conn, query_all, query_one
+from videocreator.localday import local_day_window_utc
 from videocreator.logging_setup import redact_text
 from videocreator.paths import AppPaths, REPO_ROOT, find_ffmpeg_binary, find_yt_dlp_command
 from videocreator.pipeline.probe import ProbeError, probe_video
-from videocreator.timeutil import UTC_ISO_FORMAT, local_day_start_utc_iso, utc_now
+from videocreator.timeutil import UTC_ISO_FORMAT, utc_now
 
 logger = logging.getLogger("videocreator.trends.download")
 
@@ -137,9 +138,7 @@ def update_bundled_yt_dlp() -> str:
 def count_today_reference_downloads(
     db_file: Path, now_dt: datetime | None = None
 ) -> int:
-    from videocreator.localday import app_timezone
-
-    day_start = local_day_start_utc_iso(app_timezone(db_file), now_dt)
+    day_start, _ = local_day_window_utc(db_file, now_dt)
     row = query_one(
         db_file,
         "SELECT COUNT(*) AS c FROM reference_videos WHERE downloaded_at >= ?",

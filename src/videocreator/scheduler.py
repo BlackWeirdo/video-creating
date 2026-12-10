@@ -200,12 +200,10 @@ class AppScheduler:
         try:
             from datetime import datetime, timedelta
 
-            from videocreator.localday import app_timezone
+            from videocreator.localday import budget_day
             from videocreator.network.health import collect_channel_stats
-            from videocreator.timeutil import local_day
 
-            tz_name = app_timezone(self.paths.db_file)
-            today_str = local_day(tz_name)
+            today_str = budget_day(self.paths.db_file)
             yesterday_str = (
                 datetime.strptime(today_str, "%Y-%m-%d").date() - timedelta(days=1)
             ).isoformat()
