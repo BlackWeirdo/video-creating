@@ -83,13 +83,12 @@ def test_two_workspaces_can_watch_same_item_independently(tmp_path: Path) -> Non
             {"id": int(item_b["id"]), "workspace_id": ws_b, "enabled": 0},
         ]
 
-        # Legacy `/watchlist/add` inserts cleanly into workspace 1 without stealing ws_a / ws_b rows
+        # Omitting `workspace_id` on `/api/v1/watchlist` inserts cleanly into active workspace 1 without stealing ws_a / ws_b rows
         leg = client.post(
-            "/watchlist/add",
-            data={"source": "youtube", "kind": "keyword", "value": "tra o long cao son"},
-            follow_redirects=False,
+            "/api/v1/watchlist",
+            json={"source": "youtube", "kind": "keyword", "value": "tra o long cao son"},
         )
-        assert leg.status_code == 303
+        assert leg.status_code == 201
         rows_three = query_all(
             paths.db_file,
             "SELECT workspace_id FROM watch_items WHERE value = 'tra o long cao son' ORDER BY workspace_id ASC",

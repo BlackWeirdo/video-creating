@@ -85,44 +85,56 @@ def test_app_dashboard_and_persistence_across_restarts(tmp_path: Path) -> None:
         assert health.status_code == 200
         assert health.json()["status"] == "ok"
 
-        home = client.get("/")
+        home = client.get("/api/v1/dashboard")
         assert home.status_code == 200
-        assert "Trang chủ" in home.text
 
-        resp = client.post(
-            "/settings/config",
-            data={
+        resp = client.put(
+            "/api/v1/settings",
+            json={
                 "role": "server",
                 "host": "127.0.0.1",
-                "port": "8765",
-                "daily_usd": "6.25",
-                "generative_daily_usd": "15.0",
-                "studio_daily_usd": "10.0",
-                "api_fallback": "never",
-                "offpeak_hours": "23:00-06:00",
-                "vision_routes": "claude_cli, gemini_api",
-                "writer_routes": "claude_cli, claude_api",
-                "checker_routes": "claude_cli, claude_api",
-                "studio_routes": "claude_cli, claude_api",
-                "timezone_name": "Asia/Ho_Chi_Minh",
-                "schedule_auto": "true",
-                "schedule_slots": "09:00, 18:00",
-                "allowed_chat_ids": "-100123456",
-                "approver_user_ids": "111, 222",
-                "quiet_hours": "22:00-07:00",
-                "r2_bucket": "jewelry-videos",
-                "r2_public_base": "https://cdn.example.com",
+                "port": 8765,
+                "budget": {
+                    "daily_usd": 6.25,
+                    "generative_daily_usd": 15.0,
+                    "studio_daily_usd": 10.0,
+                },
+                "ai": {
+                    "policy": {
+                        "api_fallback": "never",
+                        "offpeak_hours": "23:00-06:00",
+                    },
+                    "routes": {
+                        "vision": ["claude_cli", "gemini_api"],
+                        "writer": ["claude_cli", "claude_api"],
+                        "checker": ["claude_cli", "claude_api"],
+                        "studio": ["claude_cli", "claude_api"],
+                    },
+                },
+                "schedule": {
+                    "timezone": "Asia/Ho_Chi_Minh",
+                    "auto": True,
+                    "slots": ["09:00", "18:00"],
+                },
+                "telegram": {
+                    "allowed_chat_ids": [-100123456],
+                    "approver_user_ids": [111, 222],
+                    "quiet_hours": "22:00-07:00",
+                },
+                "r2": {
+                    "bucket": "jewelry-videos",
+                    "public_base": "https://cdn.example.com",
+                },
             },
-            follow_redirects=False,
         )
-        assert resp.status_code == 303
+        assert resp.status_code == 200
 
     # Simulate app close and reopen on the same data directory
     app2 = create_app(tmp_path, start_worker=False)
     with TestClient(app2) as client2:
-        settings_page = client2.get("/settings")
+        settings_page = client2.get("/api/v1/settings")
         assert settings_page.status_code == 200
-        assert "jewelry-videos" in settings_page.text
+        assert settings_page.json()["settings"]["r2"]["bucket"] == "jewelry-videos"
 
     cfg = load_settings(paths.config_file)
     assert cfg.budget.daily_usd == 6.25

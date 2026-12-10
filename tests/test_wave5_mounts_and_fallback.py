@@ -9,13 +9,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 import videocreator.__main__ as cli_main
-from videocreator.api import (
-    mounts,
-    routes_config_bundle,
-    routes_freecut_bridge,
-    routes_media,
-    routes_oauth,
-)
 from videocreator.app import create_app
 
 pytestmark = pytest.mark.local
@@ -25,13 +18,6 @@ def _free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind(("127.0.0.1", 0))
         return int(sock.getsockname()[1])
-
-
-def test_mounts_package_matches_backward_compatible_facades() -> None:
-    assert mounts.media_router is routes_media.router
-    assert mounts.freecut_router is routes_freecut_bridge.router
-    assert mounts.oauth_router is routes_oauth.router
-    assert mounts.config_bundle_router is routes_config_bundle.router
 
 
 def test_ui_unavailable_diagnostic_page_renders_vietnamese_guidance(tmp_path: Path) -> None:

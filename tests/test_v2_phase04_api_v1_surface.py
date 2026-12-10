@@ -338,7 +338,3 @@ def test_v1_settings_secrets_masking_validation_and_v1_html_compatibility(tmp_pa
         assert client.get("/api/v1/studio/sessions").status_code == 200
         assert client.get("/api/v1/performance").status_code == 200
         assert client.get("/api/v1/ai/usage").status_code == 200
-
-        # V1 HTMX/Jinja2 HTML routes continue working
-        assert client.get("/products").status_code == 200
-        assert client.get("/approval").status_code == 200

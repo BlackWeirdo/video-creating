@@ -170,8 +170,8 @@ def test_settings_form_rejects_an_unknown_timezone(tmp_path: Path) -> None:
 
     app = create_app(data_dir=tmp_path, start_worker=False)
     with TestClient(app) as client:
-        bad = client.post("/settings/config", data={"timezone_name": "Asia/Saigon-typo"}, follow_redirects=False)
-        assert bad.headers["location"] == "/settings?saved=bad_timezone"
-        ok = client.post("/settings/config", data={"timezone_name": "Asia/Bangkok"}, follow_redirects=False)
-        assert ok.headers["location"] == "/settings?saved=config"
+        bad = client.put("/api/v1/settings", json={"schedule": {"timezone": "Asia/Saigon-typo"}})
+        assert bad.status_code == 400
+        ok = client.put("/api/v1/settings", json={"schedule": {"timezone": "Asia/Bangkok"}})
+        assert ok.status_code == 200
     assert load_settings(app.state.paths.config_file).schedule.timezone == "Asia/Bangkok"

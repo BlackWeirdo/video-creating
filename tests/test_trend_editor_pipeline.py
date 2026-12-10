@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 
 from videocreator.ai.budget import record_usage
-from videocreator.api.routes_assets import import_audio_asset
+from videocreator.services.assets import import_audio_asset
 from videocreator.app import create_app
 from videocreator.config import load_settings, save_settings
 from videocreator.db import get_conn, migrate, query_all, query_one

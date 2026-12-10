@@ -86,20 +86,20 @@ def test_non_localhost_basic_auth_middleware(tmp_path: Path) -> None:
         # Health endpoint remains accessible
         assert client.get("/health").status_code == 200
 
-        # Unauthenticated request to UI -> 401
-        r_unauth = client.get("/")
+        # Unauthenticated request to API -> 401
+        r_unauth = client.get("/api/v1/workspaces")
         assert r_unauth.status_code == 401
         assert "Basic" in r_unauth.headers.get("www-authenticate", "")
 
         # Wrong password -> 401
         bad_token = base64.b64encode(b"admin:wrong").decode("ascii")
-        assert client.get("/", headers={"Authorization": f"Basic {bad_token}"}).status_code == 401
+        assert client.get("/api/v1/workspaces", headers={"Authorization": f"Basic {bad_token}"}).status_code == 401
 
         # Correct password -> 200
         ok_token = base64.b64encode(b"admin:MyLanPass2026").decode("ascii")
-        r_ok = client.get("/", headers={"Authorization": f"Basic {ok_token}"})
+        r_ok = client.get("/api/v1/workspaces", headers={"Authorization": f"Basic {ok_token}"})
         assert r_ok.status_code == 200
-        assert "Video Creator" in r_ok.text
+        assert "workspaces" in r_ok.json()
 
 
 @pytest.mark.local
@@ -108,4 +108,4 @@ def test_bind_host_override_enforces_auth(tmp_path: Path) -> None:
     app = create_app(data_dir=tmp_path, start_worker=False, bind_host="0.0.0.0")
     with TestClient(app) as client:
         assert client.get("/health").status_code == 200
-        assert client.get("/").status_code == 401
+        assert client.get("/api/v1/workspaces").status_code == 401

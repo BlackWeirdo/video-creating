@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from videocreator.app import create_app
-from videocreator.db import query_all
+from videocreator.db import get_conn, query_all
 from videocreator.trends.base import TrendItem
 from videocreator.trends.ig_hashtag import check_and_record_hashtag_quota
 from videocreator.trends.rank import score_trend_item
@@ -78,21 +78,24 @@ def test_watchlist_ui_and_disabled_source_does_not_break_scan(tmp_path: Path) ->
     paths = app.state.paths
 
     with TestClient(app) as client:
-        r1 = client.post(
-            "/watchlist/add",
-            data={"source": "youtube", "kind": "keyword", "value": "handcrafted silver ring"},
-            follow_redirects=True,
-        )
-        assert r1.status_code == 200
-        assert "handcrafted silver ring" in r1.text
-        assert "chưa bật: Thiếu khóa YOUTUBE_API_KEY" in r1.text
+        wl = client.get("/api/v1/watchlist")
+        assert wl.status_code == 200
+        assert "Thiếu khóa YOUTUBE_API_KEY" in wl.text
 
-        r2 = client.post(
-            "/watchlist/add",
-            data={"source": "ad_library", "kind": "keyword", "value": "sterling silver"},
-            follow_redirects=True,
+        r1 = client.post(
+            "/api/v1/watchlist",
+            json={"source": "youtube", "kind": "keyword", "value": "handcrafted silver ring"},
         )
-        assert r2.status_code == 200
+        assert r1.status_code == 400
+        assert "Thiếu khóa YOUTUBE_API_KEY" in r1.text
+
+    with get_conn(paths.db_file) as conn:
+        conn.execute(
+            "INSERT INTO watch_items (source, kind, value, enabled, workspace_id) VALUES ('youtube', 'keyword', 'handcrafted silver ring', 1, 1)"
+        )
+        conn.execute(
+            "INSERT INTO watch_items (source, kind, value, enabled, workspace_id) VALUES ('ad_library', 'keyword', 'sterling silver', 1, 1)"
+        )
 
     # Running scan_all when ad_library is missing token does not crash and records reason cleanly
     scan_res = scan_all(paths)

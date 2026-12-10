@@ -154,17 +154,6 @@ def test_footage_shots_and_media_traversal_routes(tmp_path: Path) -> None:
     )
 
     with TestClient(app) as client:
-        # Update landscape crop mode
-        resp = client.post(
-            f"/footage/{fid}/crop",
-            data={"mode": "crop", "x_offset_ratio": "0.35"},
-            follow_redirects=False,
-        )
-        assert resp.status_code == 303
-        row = query_one(paths.db_file, "SELECT crop_json FROM footage WHERE id = ?", (fid,))
-        assert row is not None
-        assert json.loads(row["crop_json"]) == {"mode": "crop", "x_offset_ratio": 0.35}
-
         # Valid media request succeeds
         media_ok = client.get(f"/media/footage/{fid}.mp4")
         assert media_ok.status_code == 200

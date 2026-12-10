@@ -346,12 +346,12 @@ def test_v1_api_workspaces_jobs_logs_sse_and_cors_csrf(tmp_path: Path) -> None:
         )
         assert cross_site_resp.status_code == 403
 
-        legacy_form_csrf = client.post(
-            "/products",
+        non_v1_mount_csrf = client.post(
+            "/settings/export",
             headers={"Origin": "http://localhost:3000"},
-            data={"name": "Blocked Form"},
+            data={"password": "testpassword123"},
         )
-        assert legacy_form_csrf.status_code == 403
+        assert non_v1_mount_csrf.status_code == 403
 
         # 5. Update + activate + archive workspace via /api/v1
         patch_resp = client.patch(

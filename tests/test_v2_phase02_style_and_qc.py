@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from videocreator.api.routes_assets import import_audio_asset
+from videocreator.services.assets import import_audio_asset
 from videocreator.config import load_settings, save_settings
 from videocreator.db import get_conn, migrate, query_one
 from videocreator.paths import get_paths

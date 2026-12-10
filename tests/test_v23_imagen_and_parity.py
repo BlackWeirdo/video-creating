@@ -257,29 +257,3 @@ def test_v1_to_v2_full_api_parity_endpoints(tmp_path: Path) -> None:
         del_br = client.delete(f"/api/v1/broll/{shot_id}")
         assert del_br.status_code == 200
         assert del_br.json()["deleted"] is True
-
-
-def test_disable_legacy_v1_flag_mounts_zero_jinja_routes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Proves `VIDEOCREATOR_DISABLE_LEGACY_V1=1` runs 100% template-free while keeping V2 API + essential mounts."""
-    from fastapi.testclient import TestClient
-    from starlette.routing import Route
-
-    monkeypatch.setenv("VIDEOCREATOR_DISABLE_LEGACY_V1", "1")
-    data_dir = tmp_path / "data_v2_only"
-    app = create_app(data_dir=data_dir, start_worker=False)
-    legacy_modules = [
-        getattr(r.endpoint, "__module__", "")
-        for r in app.routes
-        if isinstance(r, Route)
-        and str(getattr(r.endpoint, "__module__", "")).startswith("videocreator.api.routes_")
-    ]
-    assert legacy_modules == [], f"Legacy V1 routers still mounted: {legacy_modules}"
-
-    with TestClient(app) as client:
-        assert client.get("/health").status_code == 200
-        assert client.get("/api/v1/health").status_code == 200
-        assert client.get("/ui-unavailable").status_code == 200
-        assert client.get("/broll").status_code == 404
-        assert client.get("/").status_code == 404

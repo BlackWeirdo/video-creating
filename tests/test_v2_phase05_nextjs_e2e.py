@@ -177,11 +177,6 @@ def test_nextjs_standalone_routes_static_and_runtime_proxy_e2e(tmp_path: Path) -
         f_status, f_raw = _http_request(f"{ui_base}/files/probe.txt")
         assert f_status == 200
         assert f_raw.decode("utf-8") == "hello-v2-files-proxy"
-
-        # V1 classic HTMX route still works side-by-side
-        v1_status, v1_raw = _http_request(f"{api_base}/products")
-        assert v1_status == 200
-        assert len(v1_raw) > 200
     finally:
         stop_nextjs_standalone(ui_proc)
         server.should_exit = True

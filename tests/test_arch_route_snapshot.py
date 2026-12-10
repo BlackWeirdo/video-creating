@@ -1,7 +1,6 @@
 """Architecture route-table order snapshot & API v1 dependency direction guards."""
 from __future__ import annotations
 
-import ast
 import json
 from pathlib import Path
 from typing import Any
@@ -10,14 +9,10 @@ import pytest
 from starlette.routing import Mount, Route
 
 from videocreator.app import create_app
-from videocreator.paths import REPO_ROOT
 
 pytestmark = pytest.mark.local
 
 SNAPSHOT_FILE = Path(__file__).resolve().parent / "snapshots" / "routes.json"
-
-# Zero reverse imports from `api/v1` to legacy `api/routes_*` allowed!
-TEMPORARY_V1_IMPORTS_ALLOWLIST: frozenset[tuple[str, str]] = frozenset()
 
 
 def _walk_routes(routes: list[Any], prefix: str = "") -> list[dict[str, Any]]:
@@ -77,23 +72,3 @@ def test_fastapi_route_order_matches_snapshot(tmp_path: Path) -> None:
         f"Added: {[x for x in act_sig if x not in exp_sig]}\n"
         f"Removed: {[x for x in exp_sig if x not in act_sig]}"
     )
-
-
-def test_api_v1_does_not_import_legacy_v1_routes() -> None:
-    """`src/videocreator/api/v1/*` must not depend on legacy `videocreator.api.routes_*` HTML routers."""
-    v1_dir = REPO_ROOT / "src" / "videocreator" / "api" / "v1"
-    violations: list[str] = []
-    for py_file in sorted(v1_dir.rglob("*.py")):
-        rel = py_file.relative_to(REPO_ROOT).as_posix()
-        tree = ast.parse(py_file.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and node.module:
-                if node.module.startswith("videocreator.api.routes_"):
-                    if (rel, node.module) not in TEMPORARY_V1_IMPORTS_ALLOWLIST:
-                        violations.append(f"{rel}:{node.lineno} -> {node.module}")
-            elif isinstance(node, ast.Import):
-                for alias in node.names:
-                    if alias.name.startswith("videocreator.api.routes_"):
-                        if (rel, alias.name) not in TEMPORARY_V1_IMPORTS_ALLOWLIST:
-                            violations.append(f"{rel}:{node.lineno} -> {alias.name}")
-    assert violations == [], "Forbidden api/v1 -> legacy V1 route imports:\n" + "\n".join(violations)

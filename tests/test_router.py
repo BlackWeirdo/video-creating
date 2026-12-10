@@ -327,31 +327,39 @@ def test_describe_planner_and_video_routes_end_to_end(tmp_path: Path) -> None:
     assert len(vids) == 2
 
     with TestClient(app) as client:
-        r_list = client.get("/videos")
+        r_list = client.get("/api/v1/videos")
         assert r_list.status_code == 200
         assert "Nhẫn Xúc Xắc Cận Cảnh" in r_list.text
-        assert "1 câu cần rà soát" in r_list.text
+        assert len(r_list.json()["videos"][0]["unsupported_claims"]) == 1
 
-        r_detail = client.get(f"/videos/{vids[0]}")
+        r_detail = client.get(f"/api/v1/videos/{vids[0]}")
         assert r_detail.status_code == 200
         assert "Đính kim cương tự nhiên 1 carat" in r_detail.text
 
-        r_update = client.post(
-            f"/videos/{vids[0]}/update-plan",
-            data={
+        r_update = client.patch(
+            f"/api/v1/videos/{vids[0]}",
+            json={
                 "title": "Nhẫn Xúc Xắc Đã Duyệt Lời",
-                "shot_text_0": "Cận cảnh mặt nhẫn bạc S925",
-                "shot_text_1": "Hoàn thiện thủ công tại xưởng",
-                "caption_facebook_text": "Nhẫn bạc S925 chạm khắc thủ công",
-                "caption_facebook_hashtags": "#bac925 #thucong",
-                "clear_unverified": "true",
+                "shots": [
+                    {"shot_id": 1, "start_s": 0.0, "duration_s": 4.0, "text": "Cận cảnh mặt nhẫn bạc S925"},
+                    {"shot_id": 2, "start_s": 0.0, "duration_s": 4.0, "text": "Hoàn thiện thủ công tại xưởng"},
+                ],
+                "captions": {
+                    "facebook": {
+                        "text": "Nhẫn bạc S925 chạm khắc thủ công",
+                        "hashtags": ["#bac925", "#thucong"],
+                    }
+                },
+                "clear_unverified": True,
             },
-            follow_redirects=True,
         )
         assert r_update.status_code == 200
         assert "Nhẫn Xúc Xắc Đã Duyệt Lời" in r_update.text
-        assert "Khớp facts_json" in r_update.text
+        assert r_update.json()["video"]["unsupported_claims"] == []
 
-        r_ai = client.get("/ai-routes")
+        r_ai = client.get("/api/v1/ai/routes")
         assert r_ai.status_code == 200
-        assert "claude_cli" in r_ai.text
+        assert "provider_states" in r_ai.json()
+        r_cfg = client.get("/api/v1/settings")
+        assert r_cfg.status_code == 200
+        assert "claude_cli" in r_cfg.text

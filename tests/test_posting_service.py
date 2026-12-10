@@ -265,7 +265,7 @@ def test_transient_retry_backoff_and_manual_bundle_zip(tmp_path: Path) -> None:
         assert "Hello" in zf.read("captions.txt").decode("utf-8")
 
     with TestClient(app) as client:
-        dl = client.get("/videos/5/manual-bundle")
+        dl = client.get("/api/v1/videos/5/manual-bundle")
         assert dl.status_code == 200
         assert dl.headers["content-type"] == "application/zip"
 

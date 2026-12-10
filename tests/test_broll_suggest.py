@@ -255,12 +255,14 @@ def test_page_queues_one_job_and_renders_both_languages_safely(tmp_path: Path) -
     paths: AppPaths = app.state.paths
     client = TestClient(app)
 
-    assert client.post("/broll/suggest", follow_redirects=False).status_code == 303
-    assert client.post("/broll/suggest", follow_redirects=False).status_code == 303
+    r1 = client.post("/api/v1/broll/suggest")
+    assert r1.status_code == 201 and r1.json()["queued"] is True
+    r2 = client.post("/api/v1/broll/suggest")
+    assert r2.status_code == 200 and r2.json()["queued"] is False
     jobs = query_all(paths.db_file, "SELECT status FROM jobs WHERE kind = ?", (BROLL_SUGGEST_JOB_KIND,))
     assert [j["status"] for j in jobs] == ["queued"]
-    html = client.get("/broll").text
-    assert "Đang xếp hàng" in html and "Huỷ đề xuất" in html
+    body0 = client.get("/api/v1/broll").json()
+    assert body0["suggest_active"] is True and body0["suggest_cancellable"] is True
 
     ideas = _normalize(RAW_BATCH.ideas)
     ideas[0]["prompt"] = 'Tia lửa "bắn" <b>mạnh</b>, ' + BROLL_PROMPT_GUARD
@@ -268,16 +270,11 @@ def test_page_queues_one_job_and_renders_both_languages_safely(tmp_path: Path) -
     with get_conn(paths.db_file) as conn:
         conn.execute("UPDATE jobs SET status = 'done' WHERE kind = ?", (BROLL_SUGGEST_JOB_KIND,))
 
-    html = client.get("/broll").text
-    for idea in ideas:
-        assert idea["label"] in html
-    assert RAW_BATCH.look_vi.rstrip(" .,;") in html  # shared look shown at the top
-    assert 'data-prompt="Tia lửa &#34;bắn&#34; &lt;b&gt;mạnh&lt;/b&gt;' in html
-    assert "<b>mạnh</b>" not in html
-    assert html.count(">Dùng bản Việt</button>") == len(ideas)
-    assert html.count(">Dùng bản Anh</button>") == len(ideas)
-    assert html.count('onclick="fillBrollForm(this)"') == 2 * len(ideas) + 3  # + 3 presets
-    assert "Huỷ đề xuất" not in html  # nothing cancellable once done
+    body1 = client.get("/api/v1/broll").json()
+    assert body1["suggest_active"] is False and body1["suggest_cancellable"] is False
+    assert body1["ideas_batch"]["look_vi"] == RAW_BATCH.look_vi
+    assert [i["label"] for i in body1["ideas_batch"]["ideas"]] == [i["label"] for i in ideas]
+    assert body1["ideas_batch"]["ideas"][0]["prompt"] == ideas[0]["prompt"]
 
 
 @pytest.mark.local
@@ -286,53 +283,38 @@ def test_cancel_waiting_job_and_keep_running_job(tmp_path: Path) -> None:
     paths: AppPaths = app.state.paths
     client = TestClient(app)
 
-    client.post("/broll/suggest", follow_redirects=False)
+    client.post("/api/v1/broll/suggest")
     with get_conn(paths.db_file) as conn:
         conn.execute("UPDATE jobs SET status = 'waiting_quota' WHERE kind = ?", (BROLL_SUGGEST_JOB_KIND,))
-    client.post("/broll/suggest", follow_redirects=False)  # refused: one job already waiting
+    dup = client.post("/api/v1/broll/suggest")  # refused: one job already waiting
+    assert dup.json()["queued"] is False
     assert len(query_all(paths.db_file, "SELECT id FROM jobs WHERE kind = ?", (BROLL_SUGGEST_JOB_KIND,))) == 1
-    assert "Đang chờ hạn mức AI" in client.get("/broll").text
+    b_wait = client.get("/api/v1/broll").json()
+    assert b_wait["suggest_job"]["status"] == "waiting_quota"
+    assert b_wait["suggest_cancellable"] is True
 
-    r = client.post("/broll/suggest/cancel", follow_redirects=False)
-    assert r.headers["location"] == "/broll?msg=suggest_cancelled"
+    r = client.post("/api/v1/broll/suggest/cancel")
+    assert r.status_code == 200 and r.json()["cancelled"] == 1
     row = query_all(paths.db_file, "SELECT status, finished_at FROM jobs WHERE kind = ?", (BROLL_SUGGEST_JOB_KIND,))[0]
     assert row["status"] == "failed" and row["finished_at"] is not None
-    html = client.get("/broll").text
-    assert "Đã huỷ lần đề xuất gần nhất" in html and "bị lỗi" not in html
+    b_cancelled = client.get("/api/v1/broll").json()
+    assert "Đã huỷ" in str(b_cancelled["suggest_job"]["error"])
+    assert b_cancelled["suggest_cancellable"] is False
 
     # A new run can start after cancelling; once running it cannot be cancelled.
-    client.post("/broll/suggest", follow_redirects=False)
+    client.post("/api/v1/broll/suggest")
     with get_conn(paths.db_file) as conn:
         conn.execute(
             "UPDATE jobs SET status = 'running' WHERE kind = ? AND status = 'queued'", (BROLL_SUGGEST_JOB_KIND,)
         )
-    r = client.post("/broll/suggest/cancel", follow_redirects=False)
-    assert r.headers["location"] == "/broll?msg=suggest_not_cancellable"
+    r = client.post("/api/v1/broll/suggest/cancel")
+    assert r.status_code == 200 and r.json()["cancelled"] == 0
     statuses = [
         j["status"]
         for j in query_all(paths.db_file, "SELECT status FROM jobs WHERE kind = ? ORDER BY id", (BROLL_SUGGEST_JOB_KIND,))
     ]
     assert statuses == ["failed", "running"]
-    assert "Huỷ đề xuất" not in client.get("/broll").text
-
-
-@pytest.mark.local
-def test_failed_error_hidden_once_a_newer_batch_exists(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path, start_worker=False)
-    paths: AppPaths = app.state.paths
-    client = TestClient(app)
-    client.post("/broll/suggest", follow_redirects=False)
-    with get_conn(paths.db_file) as conn:
-        conn.execute(
-            "UPDATE jobs SET status = 'failed', error = 'claude_cli timed out after 300s', "
-            "created_at = '2026-11-14T08:00:00Z' WHERE kind = ?",
-            (BROLL_SUGGEST_JOB_KIND,),
-        )
-    assert "claude_cli timed out" in client.get("/broll").text
-
-    batch = _stored_batch(_normalize(RAW_BATCH.ideas), created_at="2026-11-14T09:00:00Z")
-    set_setting(paths.db_file, BROLL_IDEAS_SETTING_KEY, json.dumps(batch, ensure_ascii=False))
-    assert "claude_cli timed out" not in client.get("/broll").text
+    assert client.get("/api/v1/broll").json()["suggest_cancellable"] is False
 
 
 @pytest.mark.live

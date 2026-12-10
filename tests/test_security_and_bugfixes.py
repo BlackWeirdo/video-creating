@@ -49,51 +49,45 @@ def test_localhost_passwordless_csrf_protection_and_settings_validation(tmp_path
     app = create_app(data_dir=tmp_path, start_worker=False)
     with TestClient(app, base_url="http://127.0.0.1:8765") as client:
         # Passwordless GET and same-origin POST on localhost succeed
-        assert client.get("/settings").status_code == 200
+        assert client.get("/api/v1/settings").status_code == 200
         same_origin = client.post(
-            "/trends/scan",
+            "/api/v1/queue/pause",
             headers={"Origin": "http://127.0.0.1:8765", "Sec-Fetch-Site": "same-origin"},
-            follow_redirects=False,
         )
-        assert same_origin.status_code == 303
+        assert same_origin.status_code == 200
 
         # Cross-site browser requests are rejected with 403
         cross_fetch = client.post(
-            "/trends/scan",
+            "/api/v1/queue/pause",
             headers={"Sec-Fetch-Site": "cross-site"},
-            follow_redirects=False,
         )
         assert cross_fetch.status_code == 403
 
         cross_origin = client.post(
-            "/trends/scan",
+            "/api/v1/queue/pause",
             headers={"Origin": "https://evil.example"},
-            follow_redirects=False,
         )
         assert cross_origin.status_code == 403
 
         null_origin = client.post(
-            "/trends/scan",
+            "/api/v1/queue/pause",
             headers={"Origin": "null"},
-            follow_redirects=False,
         )
         assert null_origin.status_code == 403
 
         bad_referer = client.post(
-            "/trends/scan",
+            "/api/v1/queue/pause",
             headers={"Referer": "https://evil.example/attack.html"},
-            follow_redirects=False,
         )
         assert bad_referer.status_code == 403
 
-        # Non-integer Telegram IDs return 400 instead of crashing with 500
-        bad_cfg = client.post(
-            "/settings/config",
-            data={"allowed_chat_ids": "not_an_int"},
+        # Non-integer Telegram IDs return 422 instead of crashing with 500
+        bad_cfg = client.put(
+            "/api/v1/settings",
+            json={"telegram": {"allowed_chat_ids": ["not_an_int"]}},
             headers={"Origin": "http://127.0.0.1:8765"},
-            follow_redirects=False,
         )
-        assert bad_cfg.status_code == 400
+        assert bad_cfg.status_code == 422
 
 
 class _IdenticalPlanWriter:
@@ -547,32 +541,33 @@ def test_caption_sync_account_slots_roundtrip_weekly_report_and_tg_empty_approve
     assert "IG gốc" in format_platform_caption(v_row, "instagram")
     assert "TT gốc" in format_platform_caption(v_row, "tiktok")
 
-    # 3. Account slots UI value round-trips cleanly across multiple saves
+    # 3. Account slots API value round-trips cleanly across multiple saves
     with TestClient(app, base_url="http://127.0.0.1:8765") as client:
-        r1 = client.post(
-            "/accounts/1/slots",
-            data={"slots": "09:00, 18:30"},
+        r1 = client.patch(
+            "/api/v1/accounts/1",
+            json={"slots": ["09:00", "18:30"]},
             headers={"Origin": "http://127.0.0.1:8765"},
-            follow_redirects=False,
         )
-        assert r1.status_code == 303
-        page = client.get("/accounts")
-        assert 'value="09:00, 18:30"' in page.text
+        assert r1.status_code == 200
+        page = client.get("/api/v1/accounts")
+        assert page.status_code == 200
+        acc_item = next(a for a in page.json()["accounts"] if int(a["id"]) == 1)
+        assert acc_item["slots"] == ["09:00", "18:30"]
 
-        # Second save submitting the rendered input value keeps the exact same JSON array
-        r2 = client.post(
-            "/accounts/1/slots",
-            data={"slots": "09:00, 18:30"},
+        # Second save submitting the returned slots array keeps the exact same JSON array
+        r2 = client.patch(
+            "/api/v1/accounts/1",
+            json={"slots": acc_item["slots"]},
             headers={"Origin": "http://127.0.0.1:8765"},
-            follow_redirects=False,
         )
-        assert r2.status_code == 303
+        assert r2.status_code == 200
         acc_row = query_one(paths.db_file, "SELECT slots_json FROM accounts WHERE id = 1")
         assert acc_row is not None
         assert json.loads(str(acc_row["slots_json"])) == ["09:00", "18:30"]
 
-        # Detail page /videos/1 reflects the Telegram Threads caption edit AND keeps FB caption
-        vid_page = client.get("/videos/1")
+        # Detail endpoint /api/v1/videos/1 reflects the Telegram Threads caption edit AND keeps FB caption
+        vid_page = client.get("/api/v1/videos/1")
+        assert vid_page.status_code == 200
         assert "TH mới từ Telegram" in vid_page.text
         assert "FB gốc" in vid_page.text
 

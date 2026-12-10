@@ -172,26 +172,31 @@ def test_approval_web_ui_shows_warnings_ai_broll_badge_and_edits_captions(tmp_pa
         )
 
     with TestClient(app) as client:
-        page = client.get("/approval")
+        page = client.get("/api/v1/approvals")
         assert page.status_code == 200
-        assert "Nhẫn Bạc Xúc Xắc" in page.text
-        assert "Có cảnh AI B-roll" in page.text
-        assert "Có hiệu ứng chuyển động trên footage (Studio)" in page.text
-        assert "8.9/10" in page.text
-        assert "Ánh sáng tốt" in page.text
-        assert "Bạc S999 đính kim cương" in page.text
-        assert "Không đăng được tiktok" in page.text
+        item = page.json()["pending"][0]
+        assert "Nhẫn Bạc Xúc Xắc" in item["product_names"]
+        assert item["engine"] == "studio"
+        assert item["quality_score"] == 8.9
+        assert item["quality_notes"] == "Ánh sáng tốt"
+        assert "Bạc S999 đính kim cương" in item["unsupported_claims"]
+        assert "Không đăng được tiktok" in item["preflight"]["tiktok"][0]
 
-        resp = client.post(
-            "/videos/1/approve",
-            data={
-                "caption_facebook_text": "FB đã chỉnh sửa lúc duyệt",
-                "caption_facebook_hashtags": "#bac925 #thucong",
+        patch_resp = client.patch(
+            "/api/v1/videos/1",
+            json={
+                "captions": {
+                    "facebook": {
+                        "text": "FB đã chỉnh sửa lúc duyệt",
+                        "hashtags": ["#bac925", "#thucong"],
+                    }
+                }
             },
-            follow_redirects=True,
         )
+        assert patch_resp.status_code == 200
+        resp = client.post("/api/v1/approvals/1/approve", json={})
         assert resp.status_code == 200
-        assert "Đã duyệt video" in resp.text
+        assert resp.json()["won"] is True
 
     v_after = query_one(paths.db_file, "SELECT status, captions_json FROM videos WHERE id = 1")
     assert v_after is not None

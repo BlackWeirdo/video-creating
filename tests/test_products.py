@@ -91,23 +91,23 @@ def test_product_crud_and_soft_hide_when_referenced(tmp_path: Path) -> None:
 def test_products_web_routes(tmp_path: Path) -> None:
     app = create_app(data_dir=tmp_path, start_worker=False)
     with TestClient(app) as client:
-        resp = client.get("/products")
+        resp = client.get("/api/v1/products")
         assert resp.status_code == 200
-        assert "Quản lý sản phẩm" in resp.text
+        assert resp.json()["products"] == []
 
         post_resp = client.post(
-            "/products",
-            data={
+            "/api/v1/products",
+            json={
                 "name": "Mặt Dây Chuyền Bạc Thủ Công",
                 "material": "Bạc S925",
-                "stone": "Đá Mặt Trăng",
-                "size": "3cm x 2cm",
-                "craftsmanship": "Đánh bóng gương",
-                "price": "",
-                "notes": "Chế tác đơn chiếc",
+                "facts": {
+                    "stone": "Đá Mặt Trăng",
+                    "size": "3cm x 2cm",
+                    "craftsmanship": "Đánh bóng gương",
+                    "notes": "Chế tác đơn chiếc",
+                },
             },
-            follow_redirects=True,
         )
-        assert post_resp.status_code == 200
+        assert post_resp.status_code == 201
         assert "Mặt Dây Chuyền Bạc Thủ Công" in post_resp.text
         assert "Đá Mặt Trăng" in post_resp.text

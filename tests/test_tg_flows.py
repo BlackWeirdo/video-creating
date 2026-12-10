@@ -97,7 +97,7 @@ def test_legacy_accept_route_returns_400_with_guidance_when_strict_library_empty
     sid = _insert_sent_suggestion(paths)
 
     with TestClient(app) as client:
-        res = client.post(f"/suggestions/{sid}/accept", data={"count": "1"}, follow_redirects=False)
+        res = client.post(f"/api/v1/suggestions/{sid}/accept", json={"count": 1})
     assert res.status_code == 400
     assert "Strict Footage" in res.json()["detail"]
 

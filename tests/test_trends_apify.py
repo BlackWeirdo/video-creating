@@ -179,9 +179,10 @@ def test_token_switches_sources_and_watchlist_accepts_tiktok(tmp_path: Path) -> 
     assert srcs["facebook"].status() == (True, None)
 
     with TestClient(app) as client:
-        client.post("/watchlist/add", data={"source": "tiktok", "kind": "hashtag", "value": "#silverjewelry"})
-        client.post("/watchlist/add", data={"source": "facebook", "kind": "page", "value": "https://www.facebook.com/pandora/reels/"})
-        r = client.post("/watchlist/add", data={"source": "tiktok", "kind": "page", "value": "x"}, follow_redirects=True)
+        assert client.post("/api/v1/watchlist", json={"source": "tiktok", "kind": "hashtag", "value": "#silverjewelry"}).status_code == 201
+        assert client.post("/api/v1/watchlist", json={"source": "facebook", "kind": "page", "value": "https://www.facebook.com/pandora/reels/"}).status_code == 201
+        r = client.post("/api/v1/watchlist", json={"source": "tiktok", "kind": "page", "value": "x"})
+        assert r.status_code == 400
         assert "chỉ nhận loại" in r.text
     rows = query_all(paths.db_file, "SELECT source, kind, value FROM watch_items ORDER BY id")
     assert rows == [

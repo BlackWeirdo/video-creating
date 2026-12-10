@@ -242,25 +242,46 @@ def test_watchlist_validates_source_kind_and_facebook_links(tmp_path: Path) -> N
     app = create_app(data_dir=tmp_path, start_worker=False)
     paths: AppPaths = app.state.paths
     with TestClient(app) as client:
-        r = client.post(
-            "/watchlist/add",
-            data={"source": "facebook", "kind": "page", "value": "https://m.facebook.com/TiffanyAndCo/reels/"},
-            follow_redirects=True,
+        # Locked source without Apify key is blocked on `/api/v1/watchlist`
+        r_locked = client.post(
+            "/api/v1/watchlist",
+            json={"source": "tiktok", "kind": "account", "value": "@a"},
         )
-        assert r.status_code == 200
-        assert "https://www.facebook.com/TiffanyAndCo" in r.text and "Mở trang" in r.text
-        assert "Page Public Content Access" in r.text  # source status explains why it is manual
+        assert r_locked.status_code == 400
+        assert "đang bị khóa" in r_locked.text
+
+        r_unknown = client.post(
+            "/api/v1/watchlist",
+            json={"source": "unknown_src", "kind": "account", "value": "@a"},
+        )
+        assert r_unknown.status_code == 400
+        assert "không tồn tại" in r_unknown.text
+
+        # Unlock Facebook & YouTube (`POST /api/v1/watchlist` checks `check_apify_live=False`)
+        app.state.secrets.set("APIFY_API_TOKEN", "apify_api_test_local_123456")
+        app.state.secrets.set("YOUTUBE_API_KEY", "AIzaSyTestLocalKeyForValidation123456789")
+        r = client.post(
+            "/api/v1/watchlist",
+            json={"source": "facebook", "kind": "page", "value": "https://m.facebook.com/TiffanyAndCo/reels/"},
+        )
+        assert r.status_code == 201
 
         r = client.post(
-            "/watchlist/add",
-            data={"source": "facebook", "kind": "page", "value": "https://www.facebook.com/reel/1195289147628387"},
-            follow_redirects=True,
+            "/api/v1/watchlist",
+            json={"source": "facebook", "kind": "page", "value": "https://www.facebook.com/reel/1195289147628387"},
         )
+        assert r.status_code == 400
         assert "Thêm video theo link" in r.text
-        r = client.post("/watchlist/add", data={"source": "youtube", "kind": "hashtag", "value": "x"}, follow_redirects=True)
+        r = client.post("/api/v1/watchlist", json={"source": "youtube", "kind": "hashtag", "value": "x"})
+        assert r.status_code == 400
         assert "chỉ nhận loại" in r.text
-        r = client.post("/watchlist/add", data={"source": "tiktok", "kind": "account", "value": "@a"}, follow_redirects=True)
-        assert "không tồn tại" in r.text
+
+        # Remove tokens before `GET /api/v1/watchlist` & `scan_all` so zero external Apify call occurs
+        app.state.secrets.delete("APIFY_API_TOKEN")
+        app.state.secrets.delete("YOUTUBE_API_KEY")
+        wl = client.get("/api/v1/watchlist")
+        assert wl.status_code == 200
+        assert "https://www.facebook.com/TiffanyAndCo" in wl.text
 
     rows = query_all(paths.db_file, "SELECT source, kind, value FROM watch_items")
     assert rows == [{"source": "facebook", "kind": "page", "value": "https://www.facebook.com/TiffanyAndCo"}]
@@ -275,9 +296,9 @@ def test_add_link_route_rejects_without_network_and_daily_cap(tmp_path: Path) ->
     app = create_app(data_dir=tmp_path, start_worker=False)
     paths: AppPaths = app.state.paths
     with TestClient(app) as client:
-        r = client.post("/trends/add-link", data={"url": "https://www.facebook.com/TiffanyAndCo"}, follow_redirects=True)
+        r = client.post("/api/v1/trends/link", json={"url": "https://www.facebook.com/TiffanyAndCo"})
+        assert r.status_code == 400
         assert "Link Fanpage hoặc Profile hãy thêm ở trang Watchlist" in r.text
-        assert "Thêm video theo link" in r.text
 
     day = NOW.strftime("%Y-%m-%d")
     assert get_setting(paths.db_file, f"pasted_links:{day}") is None  # a refused link uses no slot
@@ -318,8 +339,10 @@ def test_pinned_items_lead_suggestion_candidates_and_show_badge(tmp_path: Path) 
     assert [r["id"] for r in select_suggestion_candidates(paths.db_file)] == [reel_id, page_id]  # ...pinned still first
 
     with TestClient(app) as client:
-        html = client.get("/trends?source=facebook").text
-    assert "tự chọn" in html
+        trends_resp = client.get("/api/v1/trends?source=facebook")
+    assert trends_resp.status_code == 200
+    trends_by_id = {int(t["id"]): t for t in trends_resp.json()["trends"]}
+    assert trends_by_id[reel_id]["metrics"].get("pinned") is True
 
 
 @pytest.mark.local

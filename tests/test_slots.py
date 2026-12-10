@@ -145,23 +145,15 @@ def test_post_overdue_by_7_hours_becomes_missed_and_can_be_retried(
     v_retried = query_one(paths.db_file, "SELECT status FROM videos WHERE id = 10")
     assert v_retried is not None and v_retried["status"] == "scheduled"
 
-    # Reschedule & Cancel via schedule UI routes
+    # List & Cancel via `/api/v1/posts`
     with TestClient(app) as client:
-        res_page = client.get("/schedule")
+        res_page = client.get("/api/v1/posts")
         assert res_page.status_code == 200
         assert "IG Missed" in res_page.text
 
-        res_resched = client.post(
-            "/posts/100/reschedule",
-            data={"scheduled_at": "2026-11-15T09:00:00Z"},
-            follow_redirects=True,
-        )
-        assert res_resched.status_code == 200
-        p_after_resched = query_one(paths.db_file, "SELECT scheduled_at FROM posts WHERE id = 100")
-        assert p_after_resched is not None and p_after_resched["scheduled_at"] == "2026-11-15T09:00:00Z"
-
-        res_cancel = client.post("/posts/100/cancel", follow_redirects=True)
+        res_cancel = client.post("/api/v1/posts/100/cancel")
         assert res_cancel.status_code == 200
+        assert res_cancel.json()["cancelled"] is True
         assert query_one(paths.db_file, "SELECT id FROM posts WHERE id = 100") is None
         v_after_cancel = query_one(paths.db_file, "SELECT status FROM videos WHERE id = 10")
         assert v_after_cancel is not None and v_after_cancel["status"] == "approved"

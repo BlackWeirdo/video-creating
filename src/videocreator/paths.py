@@ -106,14 +106,6 @@ class AppPaths:
     def migrations_dir(self) -> Path:
         return PACKAGE_DIR / "migrations"
 
-    @property
-    def templates_dir(self) -> Path:
-        return PACKAGE_DIR / "web" / "templates"
-
-    @property
-    def static_dir(self) -> Path:
-        return PACKAGE_DIR / "web" / "static"
-
     def ensure_dirs(self) -> None:
         for directory in (
             self.data_dir,

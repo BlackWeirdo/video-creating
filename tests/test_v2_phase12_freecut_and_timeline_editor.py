@@ -49,11 +49,11 @@ def test_freecut_bridge_and_multitrack_timeline_composer(tmp_path: Path) -> None
     paths = get_paths(tmp_path / "data")
     app = create_app(paths.data_dir)
     with TestClient(app) as client:
-        # 1. FreeCut endpoint & V1 /assets route coexistence
+        # 1. FreeCut endpoint & `/api/v1/assets` route coexistence
         fc = client.get("/freecut")
         assert fc.status_code == 200
         assert len(fc.text) > 100
-        assert client.get("/assets").status_code == 200
+        assert client.get("/api/v1/assets").status_code == 200
 
         # Prepare a rendered video in SQLite + disk
         clip_a = _make_sample_clip(paths.output_dir / "v100.mp4", duration_s=2.6, freq=440)

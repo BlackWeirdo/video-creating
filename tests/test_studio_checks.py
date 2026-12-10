@@ -289,22 +289,27 @@ def test_studio_page_shows_script_waiting_for_confirmation_and_queues_jobs(tmp_p
     app = create_app(tmp_path, start_worker=False)
     paths = get_paths(tmp_path)
     with TestClient(app) as client:
-        resp = client.post("/studio/create", data={"prompt": "Video nhẫn bạc", "voice_lang": "vi"}, follow_redirects=False)
-        assert resp.status_code == 303
+        resp = client.post(
+            "/api/v1/studio/sessions",
+            json={"prompt": "Video nhẫn bạc", "options": {"voice_lang": "vi"}},
+        )
+        assert resp.status_code == 201
         sess = query_one(paths.db_file, "SELECT * FROM studio_sessions ORDER BY id DESC LIMIT 1")
         assert json.loads(sess["options_json"])["voice_lang"] == "vi"
         job = query_one(paths.db_file, "SELECT * FROM jobs WHERE kind = ? AND ref_id = ?", (STUDIO_JOB_KIND, sess["id"]))
         assert job is not None and job["status"] == "queued"
 
-        # As if the planning stage had finished: the page shows the script table and the confirm button.
+        # As if the planning stage had finished: the API exposes awaiting_confirm and accepts confirm.
         plan = {"shots": [{"shot_id": 1, "start_s": 0.0, "duration_s": 2.0, "text": "Làm bằng tay"}]}
         with get_conn(paths.db_file) as conn:
             conn.execute("UPDATE studio_sessions SET status = 'awaiting_confirm' WHERE id = ?", (sess["id"],))
             conn.execute("UPDATE videos SET plan_json = ? WHERE id = ?", (json.dumps(plan, ensure_ascii=False), sess["video_id"]))
-        page = client.get("/studio")
+        page = client.get("/api/v1/studio/sessions")
         assert page.status_code == 200
-        assert "Làm bằng tay" in page.text
-        assert f"/studio/{sess['id']}/confirm" in page.text
+        assert page.json()["sessions"][0]["status"] == "awaiting_confirm"
+        vid_resp = client.get(f"/api/v1/videos/{sess['video_id']}")
+        assert vid_resp.status_code == 200
+        assert "Làm bằng tay" in vid_resp.text
 
-        assert client.post(f"/studio/{sess['id']}/confirm", follow_redirects=False).status_code == 303
+        assert client.post(f"/api/v1/studio/sessions/{sess['id']}/confirm").status_code == 200
         assert query_one(paths.db_file, "SELECT status FROM studio_sessions WHERE id = ?", (sess["id"],))["status"] == "rendering"

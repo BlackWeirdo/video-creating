@@ -56,15 +56,14 @@ def test_logging_redacts_secrets_and_ui_never_exposes_values(tmp_path: Path) -> 
 
     app = create_app(tmp_path, start_worker=False)
     with TestClient(app) as client:
-        resp = client.post(
-            "/settings/secrets",
-            data={
-                "name": "GEMINI_API_KEY",
-                "value": "AIzaSySecretKeyForTestingRedaction999",
-                "action": "set",
-            },
-            follow_redirects=True,
+        resp = client.put(
+            "/api/v1/secrets",
+            json={"secrets": {"GEMINI_API_KEY": "AIzaSySecretKeyForTestingRedaction999"}},
         )
         assert resp.status_code == 200
         assert "AIzaSySecretKeyForTestingRedaction999" not in resp.text
-        assert "Đã đặt" in resp.text
+        list_resp = client.get("/api/v1/secrets")
+        assert list_resp.status_code == 200
+        assert "AIzaSySecretKeyForTestingRedaction999" not in list_resp.text
+        gem_item = next(s for s in list_resp.json()["secrets"] if s["name"] == "GEMINI_API_KEY")
+        assert gem_item["configured"] is True
