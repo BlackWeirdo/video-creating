@@ -4,21 +4,19 @@ from __future__ import annotations
 import json
 import shutil
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any
 
 import pytest
-from pydantic import BaseModel
 
-from videocreator.app import create_app
-from videocreator.db import get_conn, migrate, query_one
-from videocreator.paths import get_paths
+from support.ai import RecordingTwoStepWriter as _RecordingTwoStepWriter
+from support.db import make_paths
+from support.media import sample_clip
+from videocreator.db import get_conn, query_one
 from videocreator.pipeline.plan_prompts import build_shot_mapping_prompt
 from videocreator.pipeline.plan_schema import (
-    FactCheckResult,
     PlannedShot,
     PlatformCaption,
     PlatformCaptions,
-    ScriptBatch,
     ScriptDraft,
     ShotMapping,
     VideoPlanItem,
@@ -31,10 +29,8 @@ from videocreator.workspaces import create_workspace
 
 pytestmark = pytest.mark.local
 
-SAMPLE_CLIP_1 = Path(__file__).parent / "samples" / "clip1_6s.mp4"
-SAMPLE_CLIP_2 = Path(__file__).parent / "samples" / "clip2_6s.mp4"
-
-T = TypeVar("T", bound=BaseModel)
+SAMPLE_CLIP_1 = sample_clip("clip1")
+SAMPLE_CLIP_2 = sample_clip("clip2")
 
 
 def _dummy_captions() -> PlatformCaptions:
@@ -45,8 +41,7 @@ def _dummy_captions() -> PlatformCaptions:
 def _seed_shots_for_repeat_tests(
     tmp_path: Path,
 ) -> tuple[Any, int, dict[int, dict[str, Any]], dict[int, dict[str, Any]]]:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
 
     rel_ftg = "footage/real_clip.mp4"
     abs_ftg = paths.media_dir / rel_ftg
@@ -103,41 +98,6 @@ def _seed_shots_for_repeat_tests(
 
     product_map = {pid: {"id": pid, "name": "Nhẫn bạc S925", "material": "Bạc 925", "facts": {}}}
     return paths, pid, shot_map, product_map
-
-
-class _RecordingTwoStepWriter:
-    name = "recording_two_step_writer"
-    route_kind = "local"
-
-    def __init__(
-        self,
-        scripts: list[dict[str, Any]],
-        mappings_by_title: dict[str, list[dict[str, Any]]],
-    ) -> None:
-        self._scripts = scripts
-        self._mappings_by_title = mappings_by_title
-        self.calls: list[tuple[type, str]] = []
-
-    def generate_json(self, prompt: str, schema: type[T]) -> T:
-        self.calls.append((schema, prompt))
-        if schema is FactCheckResult:
-            return schema.model_validate({"unverified_claims": []})
-        if schema is ScriptBatch:
-            return schema.model_validate({"scripts": self._scripts})
-        if schema is ShotMapping:
-            cap = {"text": "Nhẫn bạc S925 sáng đẹp", "hashtags": ["bac925", "trangsuc"]}
-            chosen_title = ""
-            for line in prompt.splitlines():
-                if line.startswith("TIÊU ĐỀ KỊCH BẢN:"):
-                    chosen_title = line.split(":", 1)[1].strip()
-                    break
-            return schema.model_validate(
-                {
-                    "shots": self._mappings_by_title[chosen_title],
-                    "captions": {p: cap for p in ("facebook", "instagram", "threads", "tiktok")},
-                }
-            )
-        raise AssertionError(f"Unexpected schema {schema}")
 
 
 def test_adjacent_same_shot_same_window_rejected(tmp_path: Path) -> None:
@@ -275,8 +235,7 @@ def test_build_shot_mapping_prompt_mentions_fr_pln_02_rule(tmp_path: Path) -> No
 
 
 def test_create_remix_plans_skips_script_with_adjacent_repeat(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "planner_repeat", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "planner_repeat")
     ws_id = int(create_workspace(paths.db_file, name="Kênh Trang Sức", niche="Trang sức"))
     pid = create_product(paths.db_file, name="Nhẫn Bạc S925", material="Bạc 925", facts={})
     with get_conn(paths.db_file) as conn:

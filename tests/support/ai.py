@@ -133,9 +133,16 @@ class CleanFactChecker:
 
 
 class IdenticalPlanWriter:
-    """Writer stand-in proposing the exact same shot twice to exercise replan duplicate rejection."""
+    """Writer stand-in proposing an identical shot plan to exercise replan duplicate rejection."""
 
-    def __init__(self, shot_id: int) -> None:
+    def __init__(
+        self,
+        shot_id: int = 1,
+        *,
+        second_shot_id: int | None = None,
+        duration_s: float = 1.5,
+    ) -> None:
+        s2 = shot_id if second_shot_id is None else second_shot_id
         cap = PlatformCaption(text="Bình giữ nhiệt", hashtags=["#giadung"])
         self._adapter = PlanBatchWriterAdapter(
             [
@@ -143,8 +150,8 @@ class IdenticalPlanWriter:
                     formula="hook-demo",
                     title="Kịch bản trùng lặp",
                     shots=[
-                        PlannedShot(shot_id=shot_id, start_s=0.0, duration_s=1.5, text="Mở đầu"),
-                        PlannedShot(shot_id=shot_id, start_s=1.5, duration_s=1.5, text="Cận cảnh"),
+                        PlannedShot(shot_id=shot_id, start_s=0.0, duration_s=duration_s, text="Mở đầu"),
+                        PlannedShot(shot_id=s2, start_s=duration_s, duration_s=duration_s, text="Cận cảnh"),
                     ],
                     captions=PlatformCaptions(facebook=cap, instagram=cap, threads=cap, tiktok=cap),
                 )

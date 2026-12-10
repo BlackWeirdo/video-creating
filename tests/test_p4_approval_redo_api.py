@@ -1,76 +1,90 @@
 """Real SQLite + FastAPI TestClient tests for v2 `/api/v1/approvals/{id}/redo` (no mocks)."""
 from __future__ import annotations
 
-import json
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from _trend_helpers import PlanBatchWriterAdapter
-from videocreator.app import create_app
+from support import seed
+from support.ai import CleanFactChecker, IdenticalPlanWriter
+from support.db import make_client
 from videocreator.campaigns.conductor import run_conductor_tick
-from videocreator.campaigns.crud import create_campaign
 from videocreator.db import get_conn, query_all, query_one
 from videocreator.offers import create_offer
-from videocreator.pipeline.plan_schema import (
-    FactCheckResult,
-    PlannedShot,
-    PlatformCaption,
-    PlatformCaptions,
-    VideoPlanItem,
-)
+from videocreator.paths import AppPaths
 from videocreator.pipeline.replan import replan_video
-from videocreator.workspaces import create_workspace
 
 pytestmark = pytest.mark.local
 
 
-def _insert_video(
-    db_file: Path,
+def _seed_variant_redo_scenario(
+    data_dir: Path,
     *,
-    workspace_id: int,
-    status: str = "pending_approval",
-    engine: str = "ffmpeg",
-    suggestion_id: int | None = None,
-    quality_score: float | None = None,
-    qc_passed: bool = True,
-) -> int:
-    plan = {"title": "Video test làm lại", "shots": []}
-    with get_conn(db_file) as conn:
-        return int(
-            conn.execute(
-                """
-                INSERT INTO videos (
-                    workspace_id, suggestion_id, engine, status, plan_json,
-                    qc_json, preflight_json, captions_json, quality_score
-                )
-                VALUES (?, ?, ?, ?, ?, ?, '{}', '{}', ?)
-                """,
-                (
-                    workspace_id,
-                    suggestion_id,
-                    engine,
-                    status,
-                    json.dumps(plan, ensure_ascii=False),
-                    json.dumps({"passed": qc_passed}),
-                    quality_score,
-                ),
-            ).lastrowid
-            or 0
+    ws_name: str,
+    camp_name: str,
+) -> tuple[FastAPI, TestClient, AppPaths, dict[str, Any], int, int, tuple[int, int, int]]:
+    app, client = make_client(data_dir)
+    paths = app.state.paths
+    ws_id = seed.workspace(
+        paths.db_file,
+        name=ws_name,
+        niche="Gia dụng",
+        content_policy="hybrid_remix",
+    )
+    shot_id = seed.footage_shot(paths, ws_id, has_product=0, duration_s=4.0)
+    offer = create_offer(paths.db_file, ws_id, name="Bình giữ nhiệt", kind="own")
+    camp = seed.campaign(
+        paths.db_file,
+        ws_id,
+        name=camp_name,
+        offer_id=offer["id"],
+        daily_target=1,
+        autonomy_level=2,
+        hook_variants=3,
+    )
+    sid = seed.suggestion(
+        paths.db_file,
+        ws_id,
+        text="Ý tưởng promo",
+        content_kind="promo",
+        offer_id=offer["id"],
+        formula={"formula": "hook-demo", "angle": "review", "offer_id": offer["id"]},
+    )
+    iid = seed.content_item(
+        paths.db_file,
+        campaign_id=camp["id"],
+        workspace_id=ws_id,
+        kind="promo",
+        stage="qa",
+        suggestion_id=sid,
+    )
+    variants: list[int] = []
+    for idx, score in enumerate((7.5, 9.1, 8.0), start=1):
+        vid = seed.video(
+            paths.db_file,
+            workspace_id=ws_id,
+            suggestion_id=sid,
+            quality_score=score,
+            qc_passed=False,
+            plan={"title": f"Biến thể {idx}", "shots": [{"shot_id": shot_id, "start_s": 0.0, "end_s": 3.0}]},
         )
+        variants.append(vid)
+    return app, client, paths, camp, shot_id, iid, (variants[0], variants[1], variants[2])
 
 
 def test_api_v1_approval_redo_succeeds_and_enforces_limit(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data_redo_ok", start_worker=False)
+    app, client = make_client(tmp_path / "data_redo_ok")
     paths = app.state.paths
-    ws_id = int(create_workspace(paths.db_file, name="Kênh Làm Lại V2", niche="Trang sức"))
+    ws_id = seed.workspace(paths.db_file, name="Kênh Làm Lại V2", niche="Trang sức")
     assert ws_id != 1
 
-    vid1 = _insert_video(paths.db_file, workspace_id=ws_id, status="pending_approval", engine="ffmpeg")
+    vid1 = seed.video(paths.db_file, workspace_id=ws_id, status="pending_approval", engine="ffmpeg")
 
-    with TestClient(app) as client:
+    with client:
         # 1. Redo #1 on pending_approval ffmpeg video -> 200
         r1 = client.post(f"/api/v1/approvals/{vid1}/redo", json={})
         assert r1.status_code == 200, r1.text
@@ -118,14 +132,14 @@ def test_api_v1_approval_redo_succeeds_and_enforces_limit(tmp_path: Path) -> Non
 
 
 def test_api_v1_approval_redo_rejects_studio_approved_and_missing(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data_redo_err", start_worker=False)
+    app, client = make_client(tmp_path / "data_redo_err")
     paths = app.state.paths
-    ws_id = int(create_workspace(paths.db_file, name="Kênh Lỗi Redo", niche="Gốm"))
+    ws_id = seed.workspace(paths.db_file, name="Kênh Lỗi Redo", niche="Gốm")
 
-    vid_studio = _insert_video(paths.db_file, workspace_id=ws_id, status="pending_approval", engine="studio")
-    vid_approved = _insert_video(paths.db_file, workspace_id=ws_id, status="approved", engine="ffmpeg")
+    vid_studio = seed.video(paths.db_file, workspace_id=ws_id, status="pending_approval", engine="studio")
+    vid_approved = seed.video(paths.db_file, workspace_id=ws_id, status="approved", engine="ffmpeg")
 
-    with TestClient(app) as client:
+    with client:
         # 3. Studio video -> 409, status untouched
         rs = client.post(f"/api/v1/approvals/{vid_studio}/redo", json={})
         assert rs.status_code == 409
@@ -148,68 +162,11 @@ def test_api_v1_approval_redo_rejects_studio_approved_and_missing(tmp_path: Path
 def test_api_v1_approval_redo_chosen_variant_follows_successor_on_conductor(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_redo_variant", start_worker=False)
-    paths = app.state.paths
-    ws_id = int(
-        create_workspace(
-            paths.db_file,
-            name="Kênh Redo Biến Thể API",
-            niche="Gia dụng",
-            content_policy="hybrid_remix",
-        )
+    _app, client, paths, camp, _shot_id, iid, (vr1, vr2, vr3) = _seed_variant_redo_scenario(
+        tmp_path / "data_redo_variant",
+        ws_name="Kênh Redo Biến Thể API",
+        camp_name="Camp API Redo",
     )
-
-    rel_path = "footage/hv_api.mp4"
-    full_path = paths.media_dir / rel_path
-    full_path.parent.mkdir(parents=True, exist_ok=True)
-    full_path.write_bytes(b"fake-mp4-header")
-    with get_conn(paths.db_file) as conn:
-        fid = int(
-            conn.execute(
-                "INSERT INTO footage (workspace_id, sha256, path, duration_s, width, height, status) VALUES (?, 'sha_hv_api', ?, 4.0, 360, 640, 'ready')",
-                (ws_id, rel_path),
-            ).lastrowid
-            or 0
-        )
-        shot_id = int(
-            conn.execute(
-                "INSERT INTO shots (footage_id, idx, start_s, end_s, description, has_product, quality) VALUES (?, 0, 0.0, 3.0, 'Cảnh quay thật', 0, 9)",
-                (fid,),
-            ).lastrowid
-            or 0
-        )
-
-    offer = create_offer(paths.db_file, ws_id, name="Bình giữ nhiệt", kind="own")
-    camp = create_campaign(paths.db_file, ws_id, name="Camp API Redo", offer_id=offer["id"], daily_target=1)
-    with get_conn(paths.db_file) as conn:
-        conn.execute(
-            "UPDATE campaigns SET autonomy_level = 2, hook_variants = 3 WHERE id = ?",
-            (camp["id"],),
-        )
-        sid = int(
-            conn.execute(
-                "INSERT INTO suggestions (workspace_id, text, formula_json, status, content_kind, offer_id) VALUES (?, 'Ý tưởng promo', ?, 'accepted', 'promo', ?)",
-                (ws_id, json.dumps({"formula": "hook-demo", "angle": "review", "offer_id": offer["id"]}), offer["id"]),
-            ).lastrowid
-            or 0
-        )
-        iid = int(
-            conn.execute(
-                "INSERT INTO content_items (campaign_id, workspace_id, kind, stage, suggestion_id) VALUES (?, ?, 'promo', 'qa', ?)",
-                (camp["id"], ws_id, sid),
-            ).lastrowid
-            or 0
-        )
-
-    vr1 = _insert_video(paths.db_file, workspace_id=ws_id, suggestion_id=sid, quality_score=7.5, qc_passed=False)
-    vr2 = _insert_video(paths.db_file, workspace_id=ws_id, suggestion_id=sid, quality_score=9.1, qc_passed=False)
-    vr3 = _insert_video(paths.db_file, workspace_id=ws_id, suggestion_id=sid, quality_score=8.0, qc_passed=False)
-    for vid in (vr1, vr2, vr3):
-        with get_conn(paths.db_file) as conn:
-            conn.execute(
-                "UPDATE videos SET plan_json = ? WHERE id = ?",
-                (json.dumps({"title": f"Biến thể {vid}", "shots": [{"shot_id": shot_id, "start_s": 0.0, "end_s": 3.0}]}), vid),
-            )
 
     t_now = datetime(2026, 11, 28, 7, 0, tzinfo=timezone.utc)
     tick1 = run_conductor_tick(paths, campaign_id=camp["id"], now_dt=t_now)
@@ -219,7 +176,7 @@ def test_api_v1_approval_redo_chosen_variant_follows_successor_on_conductor(
         "stage": "ready",
     }
 
-    with TestClient(app) as client:
+    with client:
         resp = client.post(f"/api/v1/approvals/{vr2}/redo", json={})
         assert resp.status_code == 200, resp.text
         new_vid = int(resp.json()["new_video_id"])
@@ -245,100 +202,14 @@ def test_api_v1_approval_redo_chosen_variant_follows_successor_on_conductor(
     assert query_one(paths.db_file, "SELECT status FROM videos WHERE id = ?", (vr3,)) == {"status": "superseded"}
 
 
-class _IdenticalPlanWriter:
-    """Writer stand-in that always proposes the exact same shot as the parent video."""
-
-    def __init__(self, shot_id: int) -> None:
-        self._shot_id = shot_id
-        cap = PlatformCaption(text="Bình giữ nhiệt", hashtags=["#giadung"])
-        self._adapter = PlanBatchWriterAdapter(
-            [
-                VideoPlanItem(
-                    formula="hook-demo",
-                    title="Kịch bản trùng lặp",
-                    shots=[
-                        PlannedShot(shot_id=self._shot_id, start_s=0.0, duration_s=1.5, text="Mở đầu"),
-                        PlannedShot(shot_id=self._shot_id, start_s=1.5, duration_s=1.5, text="Cận cảnh"),
-                    ],
-                    captions=PlatformCaptions(facebook=cap, instagram=cap, threads=cap, tiktok=cap),
-                )
-            ]
-        )
-
-    def generate_json(self, prompt: str, schema: type) -> object:
-        return self._adapter.generate_json(prompt, schema)
-
-
-class _CleanChecker:
-    def generate_json(self, prompt: str, schema: type[FactCheckResult]) -> FactCheckResult:
-        return FactCheckResult(unverified_claims=[])
-
-
 def test_api_v1_approval_redo_replan_failure_restores_chosen_variant_on_conductor(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_redo_replan_fail", start_worker=False)
-    paths = app.state.paths
-    ws_id = int(
-        create_workspace(
-            paths.db_file,
-            name="Kênh Redo Thất Bại",
-            niche="Gia dụng",
-            content_policy="hybrid_remix",
-        )
+    _app, client, paths, camp, shot_id, iid, (_vr1, vr2, _vr3) = _seed_variant_redo_scenario(
+        tmp_path / "data_redo_replan_fail",
+        ws_name="Kênh Redo Thất Bại",
+        camp_name="Camp Replan Fail",
     )
-
-    rel_path = "footage/hv_replan_fail.mp4"
-    full_path = paths.media_dir / rel_path
-    full_path.parent.mkdir(parents=True, exist_ok=True)
-    full_path.write_bytes(b"fake-mp4-header")
-    with get_conn(paths.db_file) as conn:
-        fid = int(
-            conn.execute(
-                "INSERT INTO footage (workspace_id, sha256, path, duration_s, width, height, status) VALUES (?, 'sha_hv_fail', ?, 4.0, 360, 640, 'ready')",
-                (ws_id, rel_path),
-            ).lastrowid
-            or 0
-        )
-        shot_id = int(
-            conn.execute(
-                "INSERT INTO shots (footage_id, idx, start_s, end_s, description, has_product, quality) VALUES (?, 0, 0.0, 3.0, 'Cảnh quay thật', 0, 9)",
-                (fid,),
-            ).lastrowid
-            or 0
-        )
-
-    offer = create_offer(paths.db_file, ws_id, name="Bình giữ nhiệt", kind="own")
-    camp = create_campaign(paths.db_file, ws_id, name="Camp Replan Fail", offer_id=offer["id"], daily_target=1)
-    with get_conn(paths.db_file) as conn:
-        conn.execute(
-            "UPDATE campaigns SET autonomy_level = 2, hook_variants = 3 WHERE id = ?",
-            (camp["id"],),
-        )
-        sid = int(
-            conn.execute(
-                "INSERT INTO suggestions (workspace_id, text, formula_json, status, content_kind, offer_id) VALUES (?, 'Ý tưởng promo', ?, 'accepted', 'promo', ?)",
-                (ws_id, json.dumps({"formula": "hook-demo", "angle": "review", "offer_id": offer["id"]}), offer["id"]),
-            ).lastrowid
-            or 0
-        )
-        iid = int(
-            conn.execute(
-                "INSERT INTO content_items (campaign_id, workspace_id, kind, stage, suggestion_id) VALUES (?, ?, 'promo', 'qa', ?)",
-                (camp["id"], ws_id, sid),
-            ).lastrowid
-            or 0
-        )
-
-    vr1 = _insert_video(paths.db_file, workspace_id=ws_id, suggestion_id=sid, quality_score=7.5, qc_passed=False)
-    vr2 = _insert_video(paths.db_file, workspace_id=ws_id, suggestion_id=sid, quality_score=9.1, qc_passed=False)
-    vr3 = _insert_video(paths.db_file, workspace_id=ws_id, suggestion_id=sid, quality_score=8.0, qc_passed=False)
-    for vid in (vr1, vr2, vr3):
-        with get_conn(paths.db_file) as conn:
-            conn.execute(
-                "UPDATE videos SET plan_json = ? WHERE id = ?",
-                (json.dumps({"title": f"Biến thể {vid}", "shots": [{"shot_id": shot_id, "start_s": 0.0, "end_s": 3.0}]}), vid),
-            )
 
     t_now = datetime(2026, 11, 28, 7, 0, tzinfo=timezone.utc)
     tick1 = run_conductor_tick(paths, campaign_id=camp["id"], now_dt=t_now)
@@ -348,7 +219,7 @@ def test_api_v1_approval_redo_replan_failure_restores_chosen_variant_on_conducto
         "stage": "ready",
     }
 
-    with TestClient(app) as client:
+    with client:
         resp = client.post(f"/api/v1/approvals/{vr2}/redo", json={})
         assert resp.status_code == 200, resp.text
         new_id = int(resp.json()["new_video_id"])
@@ -365,8 +236,8 @@ def test_api_v1_approval_redo_replan_failure_restores_chosen_variant_on_conducto
     msg = replan_video(
         paths,
         new_id,
-        writer_provider=_IdenticalPlanWriter(shot_id),
-        checker_provider=_CleanChecker(),
+        writer_provider=IdenticalPlanWriter(shot_id),
+        checker_provider=CleanFactChecker(),
     )
     assert "Không thể làm lại" in msg
 

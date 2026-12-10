@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any
 
 import pytest
-from pydantic import BaseModel
 
-from videocreator.app import create_app
+from support import seed
+from support.ai import RecordingTwoStepWriter as _RecordingTwoStepWriter
+from support.db import make_paths
 from videocreator.db import get_conn, query_one
 from videocreator.pipeline.plan_prompts import (
     MAX_LINE_SPEECH_S,
@@ -21,11 +22,8 @@ from videocreator.pipeline.planner import (
     split_long_lines,
     suggested_line_count,
 )
-from videocreator.workspaces import create_workspace
 
 pytestmark = pytest.mark.local
-
-T = TypeVar("T", bound=BaseModel)
 
 VIDEO_63_LINE_1 = (
     "Bí mật nằm ở ba dấu hiệu. "
@@ -35,56 +33,9 @@ VIDEO_63_LINE_1 = (
 )
 
 
-class _RecordingTwoStepWriter:
-    """In-process AIProvider recording `(schema, prompt)` and returning caller-defined step-1/step-2 responses."""
-
-    name = "recording_two_step_writer"
-    route_kind = "local"
-
-    def __init__(
-        self,
-        scripts: list[dict[str, Any]],
-        mappings_by_title: dict[str, list[dict[str, Any]]],
-    ) -> None:
-        self._scripts = scripts
-        self._mappings_by_title = mappings_by_title
-        self.calls: list[tuple[type, str]] = []
-
-    def generate_json(self, prompt: str, schema: type[T]) -> T:
-        self.calls.append((schema, prompt))
-        if schema is FactCheckResult:
-            return schema.model_validate({"unverified_claims": []})
-        if schema is ScriptBatch:
-            return schema.model_validate({"scripts": self._scripts})
-        if schema is ShotMapping:
-            cap = {
-                "text": "Mẹo nhận biết bạc 925 thật tại nhà",
-                "hashtags": ["bac925", "trangsuc", "meohay"],
-            }
-            chosen_title = ""
-            for line in prompt.splitlines():
-                if line.startswith("TIÊU ĐỀ KỊCH BẢN:"):
-                    chosen_title = line.split(":", 1)[1].strip()
-                    break
-            shots = self._mappings_by_title[chosen_title]
-            return schema.model_validate(
-                {
-                    "shots": shots,
-                    "captions": {
-                        "facebook": cap,
-                        "instagram": cap,
-                        "threads": {"text": "Mẹo nhận biết bạc 925 thật", "hashtags": ["bac925"]},
-                        "tiktok": cap,
-                    },
-                }
-            )
-        raise AssertionError(f"Unexpected schema {schema}")
-
-
 def _seed_workspace_with_six_shots(tmp_path: Path, name: str) -> tuple[Any, int, list[int]]:
-    app = create_app(data_dir=tmp_path / name, start_worker=False)
-    paths = app.state.paths
-    ws_id = int(create_workspace(paths.db_file, name="Kênh Trang Sức Bạc", niche="Trang sức bạc"))
+    paths = make_paths(tmp_path / name)
+    ws_id = seed.workspace(paths.db_file, name="Kênh Trang Sức Bạc", niche="Trang sức bạc")
     shot_ids: list[int] = []
     with get_conn(paths.db_file) as conn:
         ftg_id = int(

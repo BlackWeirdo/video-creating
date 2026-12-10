@@ -4,72 +4,22 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from videocreator.app import create_app
-from videocreator.db import get_conn, migrate
+from support.db import make_client, make_paths
+from support.http import LoopbackRequest, loopback_server
+from support.media import minimal_identity_onnx
+from videocreator.db import get_conn
 from videocreator.models_manager import get_local_model, install_local_model, list_local_models
-from videocreator.paths import get_paths
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
-def _make_minimal_identity_onnx(
-    input_name: str = "input",
-    output_name: str = "output",
-    dims: tuple[int, ...] = (1, 4, 16, 16),
-) -> bytes:
-    def _varint(v: int) -> bytes:
-        out = bytearray()
-        while True:
-            b = v & 0x7F
-            v >>= 7
-            if v:
-                out.append(b | 0x80)
-            else:
-                out.append(b)
-                break
-        return bytes(out)
-
-    def _f_varint(fnum: int, val: int) -> bytes:
-        return _varint((fnum << 3) | 0) + _varint(val)
-
-    def _f_bytes(fnum: int, data: bytes) -> bytes:
-        return _varint((fnum << 3) | 2) + _varint(len(data)) + data
-
-    def _f_str(fnum: int, s: str) -> bytes:
-        return _f_bytes(fnum, s.encode("utf-8"))
-
-    shape_bytes = b"".join(_f_bytes(1, _f_varint(1, d)) for d in dims)
-    tensor_type = _f_varint(1, 1) + _f_bytes(2, shape_bytes)
-    type_proto = _f_bytes(1, tensor_type)
-    vi_in = _f_str(1, input_name) + _f_bytes(2, type_proto)
-    vi_out = _f_str(1, output_name) + _f_bytes(2, type_proto)
-    node = (
-        _f_str(1, input_name)
-        + _f_str(2, output_name)
-        + _f_str(3, "id0")
-        + _f_str(4, "Identity")
-    )
-    graph = (
-        _f_bytes(1, node)
-        + _f_str(2, "g")
-        + _f_bytes(11, vi_in)
-        + _f_bytes(12, vi_out)
-    )
-    opset = _f_str(1, "") + _f_varint(2, 13)
-    return _f_varint(1, 7) + _f_bytes(7, graph) + _f_bytes(8, opset)
-
-
 @pytest.mark.local
 def test_r2_catalog_entries_have_verified_hashes_licenses_and_installed_pkgs(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path / "data")
-    migrate(paths.db_file, paths.migrations_dir)
+    paths = make_paths(tmp_path / "data")
     models = list_local_models(paths)
     by_id = {m["model_id"]: m for m in models}
 
@@ -103,66 +53,46 @@ def test_r2_catalog_entries_have_verified_hashes_licenses_and_installed_pkgs(tmp
 
 @pytest.mark.local
 def test_r2_downloader_rejects_html_bad_onnx_and_supports_http_range_and_mirror(tmp_path: Path) -> None:
-    onnx_blob = _make_minimal_identity_onnx("x", "y", (1, 64, 80))
+    onnx_blob = minimal_identity_onnx("x", "y", (1, 64, 80))
     onnx_sha = hashlib.sha256(onnx_blob).hexdigest()
     corrupt_blob = b"NOT_AN_ONNX_BINARY_PAYLOAD" * 8
     corrupt_sha = hashlib.sha256(corrupt_blob).hexdigest()
     range_requests: list[str] = []
 
-    class _MockModelHandler(BaseHTTPRequestHandler):
-        def log_message(self, fmt: str, *args: object) -> None:  # noqa: ARG002
-            return
+    def _serve_mirror(req: LoopbackRequest) -> tuple[int, bytes, dict[str, str]]:
+        rng = req.headers.get("Range")
+        if rng and rng.startswith("bytes="):
+            range_requests.append(rng)
+            start = int(rng.split("=", 1)[1].split("-", 1)[0])
+            chunk = onnx_blob[start:]
+            return (
+                206,
+                chunk,
+                {
+                    "Content-Type": "application/octet-stream",
+                    "Content-Range": f"bytes {start}-{len(onnx_blob)-1}/{len(onnx_blob)}",
+                },
+            )
+        return (200, onnx_blob, {"Content-Type": "application/octet-stream"})
 
-        def do_GET(self) -> None:  # noqa: N802
-            if self.path.startswith("/html/"):
-                body = b"<!DOCTYPE html><html><body>Login required</body></html>"
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-                return
+    routes = {
+        ("GET", "/html/*"): lambda _req: (
+            200,
+            b"<!DOCTYPE html><html><body>Login required</body></html>",
+            {"Content-Type": "text/html; charset=utf-8"},
+        ),
+        ("GET", "/corrupt/*"): lambda _req: (
+            200,
+            corrupt_blob,
+            {"Content-Type": "application/octet-stream"},
+        ),
+        ("GET", "/mirror/speaker_embedding_onnx/*"): _serve_mirror,
+    }
 
-            if self.path.startswith("/corrupt/"):
-                self.send_response(200)
-                self.send_header("Content-Type", "application/octet-stream")
-                self.send_header("Content-Length", str(len(corrupt_blob)))
-                self.end_headers()
-                self.wfile.write(corrupt_blob)
-                return
-
-            if self.path.startswith("/mirror/speaker_embedding_onnx/"):
-                rng = self.headers.get("Range")
-                if rng and rng.startswith("bytes="):
-                    range_requests.append(rng)
-                    start = int(rng.split("=", 1)[1].split("-", 1)[0])
-                    chunk = onnx_blob[start:]
-                    self.send_response(206)
-                    self.send_header("Content-Type", "application/octet-stream")
-                    self.send_header("Content-Range", f"bytes {start}-{len(onnx_blob)-1}/{len(onnx_blob)}")
-                    self.send_header("Content-Length", str(len(chunk)))
-                    self.end_headers()
-                    self.wfile.write(chunk)
-                    return
-                self.send_response(200)
-                self.send_header("Content-Type", "application/octet-stream")
-                self.send_header("Content-Length", str(len(onnx_blob)))
-                self.end_headers()
-                self.wfile.write(onnx_blob)
-                return
-
-            self.send_response(404)
-            self.end_headers()
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _MockModelHandler)
-    port = server.server_address[1]
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-
-    try:
-        paths = get_paths(tmp_path / "data")
-        app = create_app(paths.data_dir)
-        with TestClient(app) as client:
+    with loopback_server(routes) as (base_url, _counts):
+        app, client = make_client(tmp_path / "data")
+        paths = app.state.paths
+        with client:
             fname = "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx"
 
             # 1. Reject HTML responses cleanly
@@ -174,7 +104,7 @@ def test_r2_downloader_rejects_html_bad_onnx_and_supports_http_range_and_mirror(
                             [
                                 {
                                     "filename": fname,
-                                    "url": f"http://127.0.0.1:{port}/html/{fname}",
+                                    "url": f"{base_url}/html/{fname}",
                                     "sha256": onnx_sha,
                                     "size_bytes": len(onnx_blob),
                                 }
@@ -198,7 +128,7 @@ def test_r2_downloader_rejects_html_bad_onnx_and_supports_http_range_and_mirror(
                             [
                                 {
                                     "filename": fname,
-                                    "url": f"http://127.0.0.1:{port}/corrupt/{fname}",
+                                    "url": f"{base_url}/corrupt/{fname}",
                                     "sha256": corrupt_sha,
                                     "size_bytes": len(corrupt_blob),
                                 }
@@ -223,7 +153,7 @@ def test_r2_downloader_rejects_html_bad_onnx_and_supports_http_range_and_mirror(
             client.delete("/api/v1/models/speaker_embedding_onnx")
             r_cfg = client.put(
                 "/api/v1/settings",
-                json={"models": {"mirror_base_url": f"http://127.0.0.1:{port}/mirror"}},
+                json={"models": {"mirror_base_url": f"{base_url}/mirror"}},
             )
             assert r_cfg.status_code == 200
 
@@ -255,16 +185,12 @@ def test_r2_downloader_rejects_html_bad_onnx_and_supports_http_range_and_mirror(
             assert ready_model["smoke_tested"] is True
             assert ready_model["sha256"] == onnx_sha
             assert range_requests == [f"bytes={half}-"]
-    finally:
-        server.shutdown()
-        server.server_close()
 
 
 @pytest.mark.models
 def test_r2_live_download_and_cpu_smoke_test_verified_models(tmp_path: Path) -> None:
     """Downloads real models from Hugging Face (or verified cache), verifies SHA-256 & runs CPU ONNX inference."""
-    paths = get_paths(tmp_path / "data")
-    migrate(paths.db_file, paths.migrations_dir)
+    paths = make_paths(tmp_path / "data")
 
     # 1. Live download from Hugging Face + SHA-256 + ONNX CPU inference smoke test
     spk = install_local_model(paths, "speaker_embedding_onnx", verify_smoke=True)

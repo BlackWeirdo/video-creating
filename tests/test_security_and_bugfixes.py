@@ -13,21 +13,15 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 from fastapi.testclient import TestClient
 
-from _trend_helpers import PlanBatchWriterAdapter
+from support.ai import CleanFactChecker, IdenticalPlanWriter
+from support.db import make_paths
+from support.media import sample_clip
 from videocreator.ai.base import AIError, ProviderAuthError
 from videocreator.ai.retry import call_api_with_retry
 from videocreator.app import create_app
 from videocreator.config import load_settings, save_settings
-from videocreator.db import get_conn, migrate, query_all, query_one
+from videocreator.db import get_conn, query_all, query_one
 from videocreator.job_store import wake_expired_quota_jobs
-from videocreator.paths import get_paths
-from videocreator.pipeline.plan_schema import (
-    FactCheckResult,
-    PlannedShot,
-    PlatformCaption,
-    PlatformCaptions,
-    VideoPlanItem,
-)
 from videocreator.pipeline.render_batch import enqueue_batch_render
 from videocreator.pipeline.replan import replan_video
 from videocreator.posting import instagram, instagram_graph, tiktok
@@ -41,11 +35,12 @@ from videocreator.studio.session import create_studio_session, request_studio_re
 from videocreator.tg.callbacks import route_callback
 from videocreator.tg.pending_input import _update_caption
 
-SAMPLE_CLIP = Path(__file__).resolve().parent / "samples" / "clip1_6s.mp4"
+SAMPLE_CLIP = sample_clip("clip1")
 
 
 @pytest.mark.local
 def test_localhost_passwordless_csrf_protection_and_settings_validation(tmp_path: Path) -> None:
+    make_paths(tmp_path)
     app = create_app(data_dir=tmp_path, start_worker=False)
     with TestClient(app, base_url="http://127.0.0.1:8765") as client:
         # Passwordless GET and same-origin POST on localhost succeed
@@ -90,38 +85,9 @@ def test_localhost_passwordless_csrf_protection_and_settings_validation(tmp_path
         assert bad_cfg.status_code == 422
 
 
-class _IdenticalPlanWriter:
-    """Writer stand-in that always proposes the exact same shot set [1, 2] as the parent video."""
-
-    def __init__(self) -> None:
-        cap = PlatformCaption(text="Nhẫn bạc S925", hashtags=["#bac925"])
-        self._adapter = PlanBatchWriterAdapter(
-            [
-                VideoPlanItem(
-                    formula="hook-first",
-                    title="Kịch bản trùng lặp",
-                    shots=[
-                        PlannedShot(shot_id=1, start_s=0.0, duration_s=3.0, text="Mở đầu"),
-                        PlannedShot(shot_id=2, start_s=3.0, duration_s=3.0, text="Cận cảnh"),
-                    ],
-                    captions=PlatformCaptions(facebook=cap, instagram=cap, threads=cap, tiktok=cap),
-                )
-            ]
-        )
-
-    def generate_json(self, prompt: str, schema: type) -> object:
-        return self._adapter.generate_json(prompt, schema)
-
-
-class _CleanChecker:
-    def generate_json(self, prompt: str, schema: type[FactCheckResult]) -> FactCheckResult:
-        return FactCheckResult(unverified_claims=[])
-
-
 @pytest.mark.local
 def test_replan_refuses_identical_script_on_human_redo_and_auto_retry(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
 
     old_plan = {
         "formula": "hook-first",
@@ -163,8 +129,8 @@ def test_replan_refuses_identical_script_on_human_redo_and_auto_retry(tmp_path: 
     msg_human = replan_video(
         paths,
         v_human_redo,
-        writer_provider=_IdenticalPlanWriter(),
-        checker_provider=_CleanChecker(),
+        writer_provider=IdenticalPlanWriter(1, second_shot_id=2, duration_s=3.0),
+        checker_provider=CleanFactChecker(),
     )
     assert "Không thể làm lại" in msg_human
     redo_row = query_one(paths.db_file, "SELECT status, error, quality_notes FROM videos WHERE id = ?", (v_human_redo,))
@@ -189,8 +155,8 @@ def test_replan_refuses_identical_script_on_human_redo_and_auto_retry(tmp_path: 
     msg_auto = replan_video(
         paths,
         v_auto_redo,
-        writer_provider=_IdenticalPlanWriter(),
-        checker_provider=_CleanChecker(),
+        writer_provider=IdenticalPlanWriter(1, second_shot_id=2, duration_s=3.0),
+        checker_provider=CleanFactChecker(),
     )
     assert "Không thể tự làm lại" in msg_auto
     child_row = query_one(paths.db_file, "SELECT status FROM videos WHERE id = ?", (v_auto_redo,))
@@ -203,8 +169,7 @@ def test_replan_refuses_identical_script_on_human_redo_and_auto_retry(tmp_path: 
 
 @pytest.mark.local
 def test_studio_sandbox_detaches_node_modules_records_cost_and_protects_approved_video(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
 
     rel_ftg = "footage/clip1_6s.mp4"
     abs_ftg = paths.media_dir / rel_ftg
@@ -244,7 +209,7 @@ def test_studio_sandbox_detaches_node_modules_records_cost_and_protects_approved
     # Batch FFmpeg render must never pick up Studio videos
     assert enqueue_batch_render(paths.db_file) == []
 
-    res = run_studio_job(paths, sid, code_generator=_planning_agent, checker_provider=_CleanChecker())
+    res = run_studio_job(paths, sid, code_generator=_planning_agent, checker_provider=CleanFactChecker())
     assert res["status"] == "awaiting_confirm"
     assert observed_node_modules == [False]
     sess_row = query_one(paths.db_file, "SELECT cost_usd, video_id FROM studio_sessions WHERE id = ?", (sid,))
@@ -266,7 +231,7 @@ def test_studio_sandbox_detaches_node_modules_records_cost_and_protects_approved
         raise RuntimeError("Agent crashed")
 
     with pytest.raises(RuntimeError, match="Agent crashed"):
-        run_studio_job(paths, sid_fail, code_generator=_failing_agent, checker_provider=_CleanChecker())
+        run_studio_job(paths, sid_fail, code_generator=_failing_agent, checker_provider=CleanFactChecker())
     fail_sess = query_one(paths.db_file, "SELECT status, video_id FROM studio_sessions WHERE id = ?", (sid_fail,))
     assert fail_sess is not None and fail_sess["status"] == "failed"
     fail_vid = query_one(paths.db_file, "SELECT status FROM videos WHERE id = ?", (fail_sess["video_id"],))
@@ -354,8 +319,7 @@ def test_tiktok_publish_resume_and_instagram_expired_container_recovery(
         monkeypatch.setattr(instagram, "GRAPH_BASE_URL", f"{base_url}/graph")
         monkeypatch.setattr(instagram_graph, "GRAPH_BASE_URL", f"{base_url}/graph")
 
-        paths = get_paths(tmp_path)
-        migrate(paths.db_file)
+        paths = make_paths(tmp_path)
         cfg = load_settings(paths.config_file)
         cfg.tiktok.mode = "direct"
         save_settings(paths.config_file, cfg)
@@ -423,8 +387,7 @@ def test_tiktok_publish_resume_and_instagram_expired_container_recovery(
 
 @pytest.mark.local
 def test_wake_expired_quota_jobs_text_timestamp_and_retry_classification(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
     with get_conn(paths.db_file) as conn:
         conn.execute(
             "INSERT INTO provider_state (name, resting_until) VALUES ('claude_cli', '100')"
@@ -464,6 +427,7 @@ def test_wake_expired_quota_jobs_text_timestamp_and_retry_classification(tmp_pat
 
 @pytest.mark.local
 def test_caption_sync_account_slots_roundtrip_weekly_report_and_tg_empty_approvers(tmp_path: Path) -> None:
+    make_paths(tmp_path)
     app = create_app(data_dir=tmp_path, start_worker=False)
     paths = app.state.paths
     cfg = load_settings(paths.config_file)

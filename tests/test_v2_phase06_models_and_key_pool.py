@@ -5,18 +5,14 @@ import hashlib
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
+from support.db import make_client, make_paths
+from support.media import minimal_identity_onnx
 from videocreator.ai.key_pool import (
     acquire_api_key,
-    add_pooled_key,
     mark_pooled_key_cooldown,
-    update_pooled_key,
 )
-from videocreator.app import create_app
-from videocreator.db import migrate
 from videocreator.models_manager import separate_vocals_and_bgm, transcribe_media_segments
-from videocreator.paths import get_paths
 from videocreator.pipeline.ffmpeg import ALLOWED_FILTERS, run_ffmpeg, validate_filtergraph_allowed
 from videocreator.pipeline.probe import probe_duration
 from videocreator.secrets_store import SecretsStore
@@ -53,59 +49,12 @@ def _make_av_clip(dest: Path, *, channels: int = 2, duration_s: float = 2.4) -> 
     return dest
 
 
-def _make_minimal_identity_onnx(
-    input_name: str = "input",
-    output_name: str = "output",
-    dims: tuple[int, ...] = (1, 4, 16, 16),
-) -> bytes:
-    def _varint(v: int) -> bytes:
-        out = bytearray()
-        while True:
-            b = v & 0x7F
-            v >>= 7
-            if v:
-                out.append(b | 0x80)
-            else:
-                out.append(b)
-                break
-        return bytes(out)
-
-    def _f_varint(fnum: int, val: int) -> bytes:
-        return _varint((fnum << 3) | 0) + _varint(val)
-
-    def _f_bytes(fnum: int, data: bytes) -> bytes:
-        return _varint((fnum << 3) | 2) + _varint(len(data)) + data
-
-    def _f_str(fnum: int, s: str) -> bytes:
-        return _f_bytes(fnum, s.encode("utf-8"))
-
-    shape_bytes = b"".join(_f_bytes(1, _f_varint(1, d)) for d in dims)
-    tensor_type = _f_varint(1, 1) + _f_bytes(2, shape_bytes)
-    type_proto = _f_bytes(1, tensor_type)
-    vi_in = _f_str(1, input_name) + _f_bytes(2, type_proto)
-    vi_out = _f_str(1, output_name) + _f_bytes(2, type_proto)
-    node = (
-        _f_str(1, input_name)
-        + _f_str(2, output_name)
-        + _f_str(3, "id0")
-        + _f_str(4, "Identity")
-    )
-    graph = (
-        _f_bytes(1, node)
-        + _f_str(2, "g")
-        + _f_bytes(11, vi_in)
-        + _f_bytes(12, vi_out)
-    )
-    opset = _f_str(1, "") + _f_varint(2, 13)
-    return _f_varint(1, 7) + _f_bytes(7, graph) + _f_bytes(8, opset)
-
-
 def test_local_models_catalog_offline_install_and_delete_api(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path / "data")
+    app, client = make_client(tmp_path / "data")
+    paths = app.state.paths
     assert paths.models_dir.is_dir()
 
-    app = create_app(paths.data_dir)
-    with TestClient(app) as client:
+    with client:
         res = client.get("/api/v1/models")
         assert res.status_code == 200
         models = res.json()["models"]
@@ -124,7 +73,7 @@ def test_local_models_catalog_offline_install_and_delete_api(tmp_path: Path) -> 
         assert all(m["status"] == "not_installed" for m in models)
 
         # Bad SHA-256 should fail cleanly without marking ready
-        onnx_payload = _make_minimal_identity_onnx()
+        onnx_payload = minimal_identity_onnx()
         weights = tmp_path / "Kim_Vocal_2.onnx"
         weights.write_bytes(onnx_payload)
         bad = client.post(
@@ -153,8 +102,7 @@ def test_local_models_catalog_offline_install_and_delete_api(tmp_path: Path) -> 
 
 
 def test_audio_separation_stereo_mono_and_transcribe_segments(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path / "data")
-    migrate(paths.db_file, paths.migrations_dir)
+    paths = make_paths(tmp_path / "data")
     stereo_mp4 = _make_av_clip(tmp_path / "stereo.mp4", channels=2, duration_s=2.5)
     mono_mp4 = _make_av_clip(tmp_path / "mono.mp4", channels=1, duration_s=2.2)
 
@@ -191,9 +139,9 @@ def test_audio_separation_stereo_mono_and_transcribe_segments(tmp_path: Path) ->
 
 
 def test_api_key_pool_round_robin_cooldown_and_masking(tmp_path: Path) -> None:
-    paths = get_paths(tmp_path / "data")
-    app = create_app(paths.data_dir)
-    with TestClient(app) as client:
+    app, client = make_client(tmp_path / "data")
+    paths = app.state.paths
+    with client:
         # Legacy fallback when pool is empty
         secrets = SecretsStore(paths.secrets_file)
         secrets.set("GEMINI_API_KEY", "legacy-gemini-fallback-1234")
