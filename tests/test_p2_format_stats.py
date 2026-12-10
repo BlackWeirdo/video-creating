@@ -6,14 +6,12 @@ import json
 import random
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Type, TypeVar
 
 import pytest
 from fastapi.testclient import TestClient
-from pydantic import BaseModel
 
-from videocreator.ai.base import AIProvider
-from videocreator.app import create_app
+from support.ai import ConductorSuggestWriter
+from support.db import make_client, make_paths
 from videocreator.campaigns.conductor import run_conductor_tick
 from videocreator.campaigns.crud import create_campaign, list_campaign_items
 from videocreator.channels import update_channel_profile
@@ -26,62 +24,12 @@ from videocreator.scheduler import AppScheduler
 from videocreator.trends.formats import list_formats, update_format
 from videocreator.trends.suggest import (
     VALID_PROMO_ANGLES,
-    SuggestionCandidateSchema,
-    SuggestionsBatchSchema,
     make_suggestions,
     select_suggestion_candidates,
 )
 from videocreator.workspaces import create_workspace
 
 pytestmark = pytest.mark.local
-
-T = TypeVar("T", bound=BaseModel)
-
-
-class FirstCandidateSuggestWriter(AIProvider):
-    """Deterministic writer picking the first candidate `trend_item_id` in the prompt and deliberately returning angle='benefit'."""
-
-    name = "first_candidate_suggest_writer"
-
-    def __init__(self) -> None:
-        self.prompts: list[str] = []
-
-    def is_available(self) -> tuple[bool, str | None]:
-        return True, None
-
-    def generate_json(self, prompt: str, schema: Type[T], *, max_tokens: int = 4096) -> T:
-        self.prompts.append(prompt)
-        assert schema is SuggestionsBatchSchema
-        marker = '"trend_item_id": '
-        idx = prompt.find(marker)
-        tid = 1
-        if idx >= 0:
-            tail = prompt[idx + len(marker) :]
-            digits = ""
-            for ch in tail:
-                if ch.isdigit():
-                    digits += ch
-                else:
-                    break
-            if digits:
-                tid = int(digits)
-        out = SuggestionsBatchSchema(
-            suggestions=[
-                SuggestionCandidateSchema(
-                    trend_item_id=tid,
-                    text=f"Ý tưởng bám sát format cho trend #{tid}",
-                    formula_name="format-loop",
-                    # Always return 'benefit' so we prove `preferred_angle` overrides writer output!
-                    angle="benefit",
-                )
-            ]
-        )
-        return schema.model_validate(out.model_dump())
-
-    def describe_video(
-        self, video_path: Path, prompt: str, schema: Type[T], *, max_tokens: int = 4096
-    ) -> T:
-        raise NotImplementedError
 
 
 def _insert_format(db_file: Path, ws_id: int, name: str, *, trend_score: float = 1.0, status: str = "active") -> int:
@@ -101,7 +49,7 @@ def _insert_format(db_file: Path, ws_id: int, name: str, *, trend_score: float =
 def test_refresh_format_stats_scores_72h_filter_null_metrics_idempotency_and_formats_api(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_stats", start_worker=False)
+    app, _client = make_client(tmp_path / "data_stats")
     paths = app.state.paths
     ws_id = create_workspace(paths.db_file, name="Kênh Học Format", niche="Gia dụng")
     ws_zero = create_workspace(paths.db_file, name="Kênh Trung Vị Không", niche="Thử nghiệm")
@@ -414,8 +362,7 @@ def test_refresh_format_stats_scores_72h_filter_null_metrics_idempotency_and_for
 def test_choose_format_and_angle_epsilon_greedy_distribution_and_edge_cases(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_selector", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_selector")
     ws_empty = create_workspace(paths.db_file, name="Kênh Trống Format", niche="Đọc sách")
     ws_id = create_workspace(paths.db_file, name="Kênh Epsilon", niche="Công nghệ")
 
@@ -495,8 +442,7 @@ def test_choose_format_and_angle_epsilon_greedy_distribution_and_edge_cases(
 def test_select_suggestion_candidates_preferred_format_and_conductor_wiring_and_prompt_winners(
     tmp_path: Path,
 ) -> None:
-    app = create_app(data_dir=tmp_path / "data_conductor_loop", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_conductor_loop")
     ws_id = create_workspace(
         paths.db_file,
         name="Kênh Điều Phối Học",
@@ -606,7 +552,7 @@ def test_select_suggestion_candidates_preferred_format_and_conductor_wiring_and_
         for s in range(1, 500)
         if (lambda r: r.random() >= 0.3 and r.random() >= 0.3)(random.Random(s))
     )
-    writer = FirstCandidateSuggestWriter()
+    writer = ConductorSuggestWriter(fixed_angle="benefit")
     tick_res = run_conductor_tick(
         paths,
         now_dt=datetime(2026, 11, 27, 4, 0, tzinfo=timezone.utc),
@@ -653,7 +599,7 @@ def test_select_suggestion_candidates_preferred_format_and_conductor_wiring_and_
             """,
             (ws_fallback, analysis_json),
         )
-    writer_fb = FirstCandidateSuggestWriter()
+    writer_fb = ConductorSuggestWriter(fixed_angle="benefit")
     sids_fb = make_suggestions(
         paths,
         writer_provider=writer_fb,

@@ -5,81 +5,19 @@ import shutil
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Type, TypeVar
 
 import pytest
-from pydantic import BaseModel
 
-from videocreator.ai.base import AIProvider
+from support import seed
+from support.ai import ForbidAIProvider
+from support.db import make_paths
 from videocreator.campaigns.conductor import run_conductor_tick
 from videocreator.campaigns.crud import create_campaign, pause_campaign, update_campaign
 from videocreator.config import load_settings, save_settings
 from videocreator.db import DEFAULT_MIGRATIONS_DIR, get_conn, migrate, query_all, query_one
-from videocreator.paths import get_paths
-from videocreator.pipeline.ffmpeg import run_ffmpeg
 from videocreator.workspaces import create_workspace
 
 pytestmark = pytest.mark.local
-
-T = TypeVar("T", bound=BaseModel)
-
-
-class _ForbidWriter(AIProvider):
-    """Deterministic AIProvider asserting the writer is never invoked."""
-
-    name = "forbid_writer"
-
-    def is_available(self) -> tuple[bool, str | None]:
-        return True, None
-
-    def generate_json(self, prompt: str, schema: Type[T], *, max_tokens: int = 4096) -> T:
-        raise AssertionError("writer must not be called")
-
-    def describe_video(
-        self, video_path: Path, prompt: str, schema: Type[T], *, max_tokens: int = 4096
-    ) -> T:
-        raise AssertionError("vision must not be called")
-
-
-def _make_sample_video(dest: Path) -> Path:
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    run_ffmpeg(
-        [
-            "-f",
-            "lavfi",
-            "-i",
-            "color=c=0x0ea5e9:s=360x640:d=4.0",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "ultrafast",
-            "-pix_fmt",
-            "yuv420p",
-            "-an",
-            str(dest.resolve()),
-        ]
-    )
-    return dest
-
-
-def _seed_real_shot(paths, ws_id: int) -> int:
-    rel = f"footage/u1_ws_{ws_id}.mp4"
-    _make_sample_video(paths.media_dir / rel)
-    with get_conn(paths.db_file) as conn:
-        fid = int(
-            conn.execute(
-                "INSERT INTO footage (workspace_id, sha256, path, duration_s, width, height, status) VALUES (?, ?, ?, 4.0, 360, 640, 'ready')",
-                (ws_id, f"sha_u1_{ws_id}", rel),
-            ).lastrowid
-            or 0
-        )
-        return int(
-            conn.execute(
-                "INSERT INTO shots (footage_id, idx, start_s, end_s, description, has_product, quality) VALUES (?, 0, 0.0, 4.0, 'Cảnh quay thật', 1, 9)",
-                (fid,),
-            ).lastrowid
-            or 0
-        )
 
 
 def test_migration_052_adds_approved_stage_and_keeps_rows(tmp_path: Path) -> None:
@@ -204,11 +142,10 @@ def test_migration_052_adds_approved_stage_and_keeps_rows(tmp_path: Path) -> Non
 def test_conductor_shows_approved_without_posts_and_schedules_once_account_exists(
     tmp_path: Path,
 ) -> None:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
 
     ws_id = create_workspace(paths.db_file, name="Kênh U1", content_policy="full_ai")
-    _seed_real_shot(paths, ws_id)
+    seed.footage_shot(paths, ws_id)
     camp = create_campaign(paths.db_file, ws_id, name="Chiến dịch U1")
     cid = int(camp["id"])
 
@@ -235,7 +172,7 @@ def test_conductor_shows_approved_without_posts_and_schedules_once_account_exist
         )
 
     fixed_now = datetime(2026, 12, 10, 3, 0, tzinfo=timezone.utc)
-    forbid_writer = _ForbidWriter()
+    forbid_writer = ForbidAIProvider()
 
     # 1. Tick without any account: item moves to 'approved', 0 posts, auto_scheduled == 0
     stats1 = run_conductor_tick(paths, now_dt=fixed_now, writer_provider=forbid_writer)

@@ -7,11 +7,13 @@ from pathlib import Path
 
 import pytest
 
+from support import seed
+from support.db import make_paths
 from videocreator.campaigns.crud import create_campaign
 from videocreator.campaigns.digest import build_workspace_campaign_digest, send_campaign_digest
 from videocreator.config import load_settings, save_settings
-from videocreator.db import get_conn, migrate, query_one
-from videocreator.paths import AppPaths, get_paths
+from videocreator.db import get_conn, query_one
+from videocreator.paths import AppPaths
 from videocreator.tg.callbacks import route_callback
 from videocreator.tg.messages import KeyboardRows
 from videocreator.workspaces import create_workspace
@@ -20,37 +22,12 @@ pytestmark = pytest.mark.local
 
 
 def _make_tg_paths(tmp_path: Path) -> AppPaths:
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
     cfg = load_settings(paths.config_file)
     cfg.telegram.allowed_chat_ids = [-100999888]
     cfg.telegram.approver_user_ids = [101]
     save_settings(paths.config_file, cfg)
     return paths
-
-
-def _seed_real_shot(paths: AppPaths, workspace_id: int) -> int:
-    rel_path = f"footage/dg_real_ws{workspace_id}.mp4"
-    (paths.media_dir / rel_path).parent.mkdir(parents=True, exist_ok=True)
-    (paths.media_dir / rel_path).write_bytes(b"\x00" * 128)
-    with get_conn(paths.db_file) as conn:
-        fid = int(
-            conn.execute(
-                "INSERT INTO footage (workspace_id, path, sha256, status) VALUES (?, ?, ?, 'analysed')",
-                (workspace_id, rel_path, f"sha_dg_{workspace_id}"),
-            ).lastrowid
-            or 0
-        )
-        return int(
-            conn.execute(
-                """
-                INSERT INTO shots (footage_id, idx, start_s, end_s, description, has_product, quality)
-                VALUES (?, 0, 0.0, 4.0, 'Cảnh sản phẩm thật', 1, 8)
-                """,
-                (fid,),
-            ).lastrowid
-            or 0
-        )
 
 
 def test_digest_lists_campaign_videos_and_dg_ok_approves_only_clean_hard_gates_once(
@@ -64,8 +41,8 @@ def test_digest_lists_campaign_videos_and_dg_ok_approves_only_clean_hard_gates_o
         paths.db_file, name="Kênh Khác", niche="Khác", content_policy="hybrid_remix"
     )
 
-    shot_1 = _seed_real_shot(paths, ws_1)
-    shot_2 = _seed_real_shot(paths, ws_2)
+    shot_1 = seed.footage_shot(paths, ws_1)
+    shot_2 = seed.footage_shot(paths, ws_2)
 
     camp_1 = create_campaign(paths.db_file, ws_1, name="Chiến dịch Trà Xanh", daily_target=3)
     camp_2 = create_campaign(paths.db_file, ws_2, name="Chiến dịch Kênh Khác", daily_target=1)

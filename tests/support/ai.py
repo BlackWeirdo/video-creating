@@ -45,8 +45,9 @@ class ConductorSuggestWriter(AIProvider):
 
     name = "conductor_suggest_writer"
 
-    def __init__(self, shot_id: int | None = None) -> None:
+    def __init__(self, shot_id: int | None = None, *, fixed_angle: str | None = None) -> None:
         self.shot_id = shot_id
+        self.fixed_angle = fixed_angle
         self.prompts: list[str] = []
 
     def is_available(self) -> tuple[bool, str | None]:
@@ -69,13 +70,18 @@ class ConductorSuggestWriter(AIProvider):
             if digits:
                 tid = int(digits)
         rec = [self.shot_id] if self.shot_id is not None else []
+        angle = (
+            self.fixed_angle
+            if self.fixed_angle is not None
+            else ("benefit" if "QUẢNG BÁ CHUYỂN ĐỔI" in prompt else "")
+        )
         out = SuggestionsBatchSchema(
             suggestions=[
                 SuggestionCandidateSchema(
                     trend_item_id=tid,
                     text=f"Ý tưởng tự động cho trend #{tid}",
                     formula_name="conductor-auto",
-                    angle="benefit" if "QUẢNG BÁ CHUYỂN ĐỔI" in prompt else "",
+                    angle=angle,
                     recommended_shot_ids=rec,
                 )
             ]

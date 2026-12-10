@@ -299,6 +299,34 @@ def trend_item(
         )
 
 
+def pending_campaign_video(
+    db_file: Path,
+    ws_id: int,
+    *,
+    camp_id: int | None,
+    shot_id: int,
+    quality_score: float = 8.6,
+    unsupported_claims: list[str] | None = None,
+) -> int:
+    """Inserts a `pending_approval` video (plus `suggestions` + `content_items` when `camp_id` is set)."""
+    sid: int | None = None
+    if camp_id is not None:
+        sid = suggestion(db_file, ws_id, text="Ý tưởng campaign", status="accepted", content_kind="growth")
+    vid = video(
+        db_file,
+        workspace_id=ws_id,
+        suggestion_id=sid,
+        status="pending_approval",
+        plan={"title": "Video Kiểm Mức Tự Động", "shots": [{"shot_id": shot_id, "start_s": 0.0, "end_s": 3.0}]},
+        quality_score=quality_score,
+        qc_passed=True,
+        unsupported_claims=unsupported_claims,
+    )
+    if camp_id is not None and sid is not None:
+        content_item(db_file, campaign_id=camp_id, workspace_id=ws_id, kind="growth", stage="ready", suggestion_id=sid)
+    return vid
+
+
 def suggestion(
     db_file: Path,
     ws_id: int,

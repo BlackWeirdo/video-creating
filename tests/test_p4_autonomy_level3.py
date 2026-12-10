@@ -1,14 +1,13 @@
 """Real SQLite + FastAPI TestClient tests for WP-4.1 Campaign Autonomy Level 3 (D1–D4, no mocks)."""
 from __future__ import annotations
 
-import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from videocreator.app import create_app
+from support import seed
+from support.db import make_client, make_paths
 from videocreator.approvals import (
     approval_notify_hold_reason,
     split_held_videos,
@@ -39,84 +38,38 @@ def _seed_decided_video(
     approved_by: str | None = None,
     approved_at: str | None = None,
 ) -> int:
-    with get_conn(db_file) as conn:
-        sid = int(
-            conn.execute(
-                "INSERT INTO suggestions (workspace_id, text, formula_json, status, content_kind) VALUES (?, 'Ý tưởng kiểm mức 3', '{}', 'accepted', 'growth')",
-                (ws_id,),
-            ).lastrowid
-            or 0
-        )
-        vid = int(
-            conn.execute(
-                "INSERT INTO videos (workspace_id, suggestion_id, status, plan_json, approved_by, approved_at) VALUES (?, ?, ?, '{}', ?, ?)",
-                (ws_id, sid, status, approved_by, approved_at),
-            ).lastrowid
-            or 0
-        )
-        conn.execute(
-            "INSERT INTO content_items (campaign_id, workspace_id, kind, stage, suggestion_id, video_id) VALUES (?, ?, 'growth', 'posted', ?, ?)",
-            (camp_id, ws_id, sid, vid),
-        )
-        return vid
-
-
-def _seed_pending_video(
-    db_file: Path,
-    ws_id: int,
-    *,
-    camp_id: int | None,
-    shot_id: int,
-    quality_score: float = 8.6,
-    unsupported_claims: list[str] | None = None,
-) -> int:
-    plan_payload = json.dumps(
-        {
-            "title": "Video Mức 3",
-            "shots": [{"shot_id": shot_id, "start_s": 0.0, "end_s": 3.0}],
-        },
-        ensure_ascii=False,
+    sid = seed.suggestion(db_file, ws_id, text="Ý tưởng kiểm mức 3", status="accepted", content_kind="growth")
+    vid = seed.video(
+        db_file,
+        workspace_id=ws_id,
+        suggestion_id=sid,
+        status=status,
+        approved_by=approved_by,
+        approved_at=approved_at,
     )
-    claims_json = json.dumps(unsupported_claims or [], ensure_ascii=False)
-    with get_conn(db_file) as conn:
-        sid: int | None = None
-        if camp_id is not None:
-            sid = int(
-                conn.execute(
-                    "INSERT INTO suggestions (workspace_id, text, formula_json, status, content_kind) VALUES (?, 'Ý tưởng mức 3', '{}', 'accepted', 'growth')",
-                    (ws_id,),
-                ).lastrowid
-                or 0
-            )
-        vid = int(
-            conn.execute(
-                """
-                INSERT INTO videos (
-                    workspace_id, suggestion_id, status, plan_json,
-                    qc_json, preflight_json, quality_score, unsupported_claims_json
-                )
-                VALUES (?, ?, 'pending_approval', ?, '{"passed": true}', '{}', ?, ?)
-                """,
-                (ws_id, sid, plan_payload, quality_score, claims_json),
-            ).lastrowid
-            or 0
-        )
-        if camp_id is not None and sid is not None:
-            conn.execute(
-                "INSERT INTO content_items (campaign_id, workspace_id, kind, stage, suggestion_id) VALUES (?, ?, 'growth', 'ready', ?)",
-                (camp_id, ws_id, sid),
-            )
-        return vid
+    seed.content_item(
+        db_file,
+        campaign_id=camp_id,
+        workspace_id=ws_id,
+        kind="growth",
+        stage="posted",
+        suggestion_id=sid,
+        video_id=vid,
+    )
+    return vid
+
+
+_seed_pending_video = seed.pending_campaign_video
 
 
 def test_level3_eligibility_upgrade_guards_and_downgrade(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data_l3_elig", start_worker=False)
+    app, client = make_client(tmp_path / "data_l3_elig")
     paths = app.state.paths
     ws_id = create_workspace(paths.db_file, name="Kênh Mức 3", niche="Gia dụng")
     camp = create_campaign(paths.db_file, ws_id, name="Chiến dịch L3")
     cid = camp["id"]
 
-    with TestClient(app) as client:
+    with client:
         # 1. Cannot jump directly from level 1 to level 3
         r_jump = client.patch(f"/api/v1/campaigns/{cid}", json={"autonomy_level": 3})
         assert r_jump.status_code == 400
@@ -246,8 +199,7 @@ def test_level3_eligibility_upgrade_guards_and_downgrade(tmp_path: Path) -> None
 
 
 def test_level3_autopilot_quiet_mode_and_digest(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data_l3_run", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_l3_run")
 
     ws_id = create_workspace(
         paths.db_file,
@@ -265,21 +217,7 @@ def test_level3_autopilot_quiet_mode_and_digest(tmp_path: Path) -> None:
         workspace_id=ws_id,
     )
 
-    with get_conn(paths.db_file) as conn:
-        fid = int(
-            conn.execute(
-                "INSERT INTO footage (workspace_id, sha256, path, duration_s, width, height, status) VALUES (?, 'sha_l3', 'footage/l3.mp4', 4.0, 360, 640, 'ready')",
-                (ws_id,),
-            ).lastrowid
-            or 0
-        )
-        shot_id = int(
-            conn.execute(
-                "INSERT INTO shots (footage_id, idx, start_s, end_s, description, has_product, quality) VALUES (?, 0, 0.0, 3.0, 'Cảnh thật', 0, 9)",
-                (fid,),
-            ).lastrowid
-            or 0
-        )
+    shot_id = seed.footage_shot(paths, ws_id, has_product=0)
 
     camp_l2 = create_campaign(paths.db_file, ws_id, name="Campaign Mức 2")
     camp_l3 = create_campaign(paths.db_file, ws_id, name="Campaign Mức 3")
@@ -349,8 +287,7 @@ def test_level3_autopilot_quiet_mode_and_digest(tmp_path: Path) -> None:
 
 
 def test_split_held_videos_and_held_pending_text(tmp_path: Path) -> None:
-    app = create_app(data_dir=tmp_path / "data_split_held", start_worker=False)
-    paths = app.state.paths
+    paths = make_paths(tmp_path / "data_split_held")
 
     ws_id = create_workspace(
         paths.db_file,
@@ -358,21 +295,7 @@ def test_split_held_videos_and_held_pending_text(tmp_path: Path) -> None:
         niche="Gia dụng",
         content_policy="hybrid_remix",
     )
-    with get_conn(paths.db_file) as conn:
-        fid = int(
-            conn.execute(
-                "INSERT INTO footage (workspace_id, sha256, path, duration_s, width, height, status) VALUES (?, 'sha_held', 'footage/h.mp4', 4.0, 360, 640, 'ready')",
-                (ws_id,),
-            ).lastrowid
-            or 0
-        )
-        shot_id = int(
-            conn.execute(
-                "INSERT INTO shots (footage_id, idx, start_s, end_s, description, has_product, quality) VALUES (?, 0, 0.0, 3.0, 'Cảnh thật', 0, 9)",
-                (fid,),
-            ).lastrowid
-            or 0
-        )
+    shot_id = seed.footage_shot(paths, ws_id, has_product=0)
 
     camp_l3 = create_campaign(paths.db_file, ws_id, name="Campaign L3 Held")
     camp_l2 = create_campaign(paths.db_file, ws_id, name="Campaign L2 Sendable")

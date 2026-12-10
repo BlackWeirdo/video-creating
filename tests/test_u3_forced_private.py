@@ -1,20 +1,17 @@
 """Real SQLite + FFmpeg + loopback HTTP tests for forced-private TikTok and YouTube upload failures (no mocks)."""
 from __future__ import annotations
 
-import json
 import shutil
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
 
 import pytest
 
+from support.db import make_paths
+from support.http import LoopbackRequest, loopback_server
+from support.media import master_video, sample_clip
 from videocreator.config import load_settings, save_settings
-from videocreator.db import get_conn, migrate, query_one
-from videocreator.paths import get_paths
-from videocreator.pipeline.export import normalize_to_master
+from videocreator.db import get_conn, query_one
 from videocreator.posting import tiktok
 from videocreator.posting.base import PermanentPostError
 from videocreator.posting.youtube import YouTubePoster
@@ -22,7 +19,7 @@ from videocreator.secrets_store import SecretsStore
 
 pytestmark = pytest.mark.local
 
-SAMPLE_CLIP_1 = Path(__file__).resolve().parent / "samples" / "clip1_6s.mp4"
+SAMPLE_CLIP_1 = sample_clip("clip1")
 
 
 def _setup_tiktok_direct(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, api_base: str):
@@ -30,8 +27,7 @@ def _setup_tiktok_direct(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, api_ba
     monkeypatch.setattr(tiktok, "MAX_POLLS", 2)
     monkeypatch.setattr(tiktok, "POLL_SLEEP_S", 0.0)
 
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
     cfg = load_settings(paths.config_file)
     cfg.tiktok.mode = "direct"
     save_settings(paths.config_file, cfg)
@@ -71,72 +67,31 @@ def test_tiktok_direct_refuses_when_public_is_not_offered(
 ) -> None:
     state = {"init_calls": 0, "uploads": 0}
 
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, fmt: str, *args: Any) -> None:  # noqa: ARG002
-            return
+    def _on_init(req: LoopbackRequest) -> dict[str, Any]:
+        state["init_calls"] += 1
+        return {
+            "data": {"publish_id": "tt_priv_1", "upload_url": f"{req.base_url}/tiktok/upload"},
+            "error": {"code": "ok"},
+        }
 
-        def _json(self, status_code: int, payload: dict[str, Any]) -> None:
-            body = json.dumps(payload).encode("utf-8")
-            self.send_response(status_code)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+    def _on_upload(_req: LoopbackRequest) -> tuple[int, bytes, dict[str, str]]:
+        state["uploads"] += 1
+        return (201, b"", {})
 
-        def do_PUT(self) -> None:  # noqa: N802
-            length = int(self.headers.get("Content-Length") or 0)
-            _ = self.rfile.read(length)
-            state["uploads"] += 1
-            self.send_response(201)
-            self.end_headers()
+    routes = {
+        ("PUT", "/tiktok/upload"): _on_upload,
+        ("POST", "/tiktok/post/publish/creator_info/query/"): lambda _req: {
+            "data": {"privacy_level_options": ["FOLLOWER_OF_CREATOR", "SELF_ONLY"]},
+            "error": {"code": "ok"},
+        },
+        ("POST", "/tiktok/post/publish/video/init/"): _on_init,
+        ("POST", "/tiktok/post/publish/status/fetch/"): lambda _req: {
+            "data": {"status": "PUBLISH_COMPLETE", "publicaly_available_post_id": ["112233"]},
+            "error": {"code": "ok"},
+        },
+    }
 
-        def do_POST(self) -> None:  # noqa: N802
-            length = int(self.headers.get("Content-Length") or 0)
-            _ = self.rfile.read(length)
-            url = urlparse(self.path)
-            base = f"http://127.0.0.1:{self.server.server_address[1]}"
-            if url.path == "/tiktok/post/publish/creator_info/query/":
-                return self._json(
-                    200,
-                    {
-                        "data": {
-                            "privacy_level_options": [
-                                "FOLLOWER_OF_CREATOR",
-                                "SELF_ONLY",
-                            ]
-                        },
-                        "error": {"code": "ok"},
-                    },
-                )
-            if url.path == "/tiktok/post/publish/video/init/":
-                state["init_calls"] += 1
-                return self._json(
-                    200,
-                    {
-                        "data": {
-                            "publish_id": "tt_priv_1",
-                            "upload_url": f"{base}/tiktok/upload",
-                        },
-                        "error": {"code": "ok"},
-                    },
-                )
-            if url.path == "/tiktok/post/publish/status/fetch/":
-                return self._json(
-                    200,
-                    {
-                        "data": {
-                            "status": "PUBLISH_COMPLETE",
-                            "publicaly_available_post_id": ["112233"],
-                        },
-                        "error": {"code": "ok"},
-                    },
-                )
-            self.send_error(404)
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    try:
-        base_url = f"http://127.0.0.1:{server.server_address[1]}"
+    with loopback_server(routes) as (base_url, _counts):
         paths, secrets, video_file, acc, post = _setup_tiktok_direct(
             tmp_path, monkeypatch, f"{base_url}/tiktok"
         )
@@ -149,56 +104,29 @@ def test_tiktok_direct_refuses_when_public_is_not_offered(
         assert "SELF_ONLY" in msg
         assert state["init_calls"] == 0
         assert state["uploads"] == 0
-    finally:
-        server.shutdown()
-        server.server_close()
 
 
 def test_tiktok_unaudited_error_is_explained(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     state = {"init_status": 200}
+    routes = {
+        ("POST", "/tiktok/post/publish/creator_info/query/"): lambda _req: {
+            "data": {"privacy_level_options": ["PUBLIC_TO_EVERYONE"]},
+            "error": {"code": "ok"},
+        },
+        ("POST", "/tiktok/post/publish/video/init/"): lambda _req: (
+            int(state["init_status"]),
+            {
+                "error": {
+                    "code": "unaudited_client_can_only_post_to_private_accounts",
+                    "message": "Unaudited clients can only post to a private account.",
+                }
+            },
+        ),
+    }
 
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, fmt: str, *args: Any) -> None:  # noqa: ARG002
-            return
-
-        def _json(self, status_code: int, payload: dict[str, Any]) -> None:
-            body = json.dumps(payload).encode("utf-8")
-            self.send_response(status_code)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-        def do_POST(self) -> None:  # noqa: N802
-            length = int(self.headers.get("Content-Length") or 0)
-            _ = self.rfile.read(length)
-            url = urlparse(self.path)
-            if url.path == "/tiktok/post/publish/creator_info/query/":
-                return self._json(
-                    200,
-                    {
-                        "data": {"privacy_level_options": ["PUBLIC_TO_EVERYONE"]},
-                        "error": {"code": "ok"},
-                    },
-                )
-            if url.path == "/tiktok/post/publish/video/init/":
-                return self._json(
-                    int(state["init_status"]),
-                    {
-                        "error": {
-                            "code": "unaudited_client_can_only_post_to_private_accounts",
-                            "message": "Unaudited clients can only post to a private account.",
-                        }
-                    },
-                )
-            self.send_error(404)
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    try:
-        base_url = f"http://127.0.0.1:{server.server_address[1]}"
+    with loopback_server(routes) as (base_url, _counts):
         paths, secrets, video_file, acc, post = _setup_tiktok_direct(
             tmp_path, monkeypatch, f"{base_url}/tiktok"
         )
@@ -211,21 +139,16 @@ def test_tiktok_unaudited_error_is_explained(
             msg = str(exc_info.value)
             assert "chưa được TikTok duyệt" in msg
             assert "unaudited_client_can_only_post_to_private_accounts" in msg
-    finally:
-        server.shutdown()
-        server.server_close()
 
 
 def _setup_youtube_probe_env(tmp_path: Path):
-    paths = get_paths(tmp_path)
-    migrate(paths.db_file)
+    paths = make_paths(tmp_path)
 
     secrets = SecretsStore(paths.secrets_file)
     secrets.set("YT_TOK_U3", "yt-u3-access-token")
 
     master_rel = "output/video_yt_u3.mp4"
-    master_abs = paths.media_dir / master_rel
-    normalize_to_master(SAMPLE_CLIP_1, master_abs, preset="ultrafast")
+    master_abs = master_video(paths.media_dir / master_rel)
 
     with get_conn(paths.db_file) as conn:
         conn.execute(
@@ -250,40 +173,20 @@ def _setup_youtube_probe_env(tmp_path: Path):
 def test_youtube_non_public_upload_is_not_reported_as_posted(tmp_path: Path) -> None:
     state = {"post_calls": 0, "put_calls": 0}
 
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, fmt: str, *args: Any) -> None:  # noqa: ARG002
-            return
+    def _on_post(_req: LoopbackRequest) -> tuple[int, dict[str, Any]]:
+        state["post_calls"] += 1
+        return (500, {"error": "unexpected_post"})
 
-        def _json(self, status_code: int, payload: dict[str, Any]) -> None:
-            body = json.dumps(payload).encode("utf-8")
-            self.send_response(status_code)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+    def _on_put(_req: LoopbackRequest) -> dict[str, Any]:
+        state["put_calls"] += 1
+        return {"id": "yt_priv_1", "status": {"privacyStatus": "private"}}
 
-        def do_POST(self) -> None:  # noqa: N802
-            length = int(self.headers.get("Content-Length") or 0)
-            _ = self.rfile.read(length)
-            state["post_calls"] += 1
-            self.send_error(500)
+    routes = {
+        ("POST", "/*"): _on_post,
+        ("PUT", "/upload/session_1"): _on_put,
+    }
 
-        def do_PUT(self) -> None:  # noqa: N802
-            length = int(self.headers.get("Content-Length") or 0)
-            _ = self.rfile.read(length)
-            state["put_calls"] += 1
-            url = urlparse(self.path)
-            if url.path == "/upload/session_1":
-                return self._json(
-                    200,
-                    {"id": "yt_priv_1", "status": {"privacyStatus": "private"}},
-                )
-            self.send_error(404)
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    try:
-        base = f"http://127.0.0.1:{server.server_address[1]}"
+    with loopback_server(routes) as (base, _counts):
         paths, secrets, master_abs, acc = _setup_youtube_probe_env(tmp_path)
 
         with get_conn(paths.db_file) as conn:
@@ -316,41 +219,18 @@ def test_youtube_non_public_upload_is_not_reported_as_posted(tmp_path: Path) -> 
         assert "private" in str(exc2.value)
         assert state["post_calls"] == 0
         assert state["put_calls"] == 2
-    finally:
-        server.shutdown()
-        server.server_close()
 
 
 def test_youtube_public_or_missing_status_still_posts(tmp_path: Path) -> None:
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, fmt: str, *args: Any) -> None:  # noqa: ARG002
-            return
+    routes = {
+        ("PUT", "/upload/public_1"): lambda _req: {
+            "id": "yt_pub_1",
+            "status": {"privacyStatus": "public"},
+        },
+        ("PUT", "/upload/nostatus_1"): lambda _req: {"id": "yt_nostat_1"},
+    }
 
-        def _json(self, status_code: int, payload: dict[str, Any]) -> None:
-            body = json.dumps(payload).encode("utf-8")
-            self.send_response(status_code)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-        def do_PUT(self) -> None:  # noqa: N802
-            length = int(self.headers.get("Content-Length") or 0)
-            _ = self.rfile.read(length)
-            url = urlparse(self.path)
-            if url.path == "/upload/public_1":
-                return self._json(
-                    200,
-                    {"id": "yt_pub_1", "status": {"privacyStatus": "public"}},
-                )
-            if url.path == "/upload/nostatus_1":
-                return self._json(200, {"id": "yt_nostat_1"})
-            self.send_error(404)
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    try:
-        base = f"http://127.0.0.1:{server.server_address[1]}"
+    with loopback_server(routes) as (base, _counts):
         paths, secrets, master_abs, acc = _setup_youtube_probe_env(tmp_path)
 
         with get_conn(paths.db_file) as conn:
@@ -382,36 +262,19 @@ def test_youtube_public_or_missing_status_still_posts(tmp_path: Path) -> None:
         res_nostat = poster.publish(acc, "", master_abs, "Caption no status", post_nostat)
         assert res_nostat.status == "posted"
         assert res_nostat.external_post_id == "yt_nostat_1"
-    finally:
-        server.shutdown()
-        server.server_close()
 
 
 def test_tiktok_non_object_error_body_is_permanent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, fmt: str, *args: Any) -> None:  # noqa: ARG002
-            return
+    routes = {
+        ("POST", "/tiktok/post/publish/creator_info/query/"): lambda _req: (
+            401,
+            {"error": "invalid_token"},
+        ),
+    }
 
-        def do_POST(self) -> None:  # noqa: N802
-            length = int(self.headers.get("Content-Length") or 0)
-            _ = self.rfile.read(length)
-            url = urlparse(self.path)
-            if url.path == "/tiktok/post/publish/creator_info/query/":
-                body = json.dumps({"error": "invalid_token"}).encode("utf-8")
-                self.send_response(401)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-                return
-            self.send_error(404)
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    try:
-        base_url = f"http://127.0.0.1:{server.server_address[1]}"
+    with loopback_server(routes) as (base_url, _counts):
         paths, secrets, video_file, acc, post = _setup_tiktok_direct(
             tmp_path, monkeypatch, f"{base_url}/tiktok"
         )
@@ -419,6 +282,3 @@ def test_tiktok_non_object_error_body_is_permanent(
         with pytest.raises(PermanentPostError) as exc_info:
             poster.publish(acc, None, video_file, "Caption thử nghiệm", post)
         assert "401" in str(exc_info.value)
-    finally:
-        server.shutdown()
-        server.server_close()
