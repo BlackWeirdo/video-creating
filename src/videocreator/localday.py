@@ -1,12 +1,12 @@
 """App-configured local-day helpers (`schedule.timezone` midnight bounds and `YYYY-MM-DD` day key)."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 
 from videocreator.config import ScheduleConfig, load_settings
 from videocreator.paths import AppPaths
-from videocreator.timeutil import local_day, local_day_start_utc_iso, utc_now
+from videocreator.timeutil import UTC_ISO_FORMAT, local_day, utc_now, zone_or_default
 
 
 def app_timezone(db_file: Path) -> str:
@@ -24,9 +24,13 @@ def budget_day(db_file: Path, now_dt: datetime | None = None) -> str:
 
 def local_day_window_utc(db_file: Path, now_dt: datetime | None = None) -> tuple[str, str]:
     """UTC bounds `[start, next_start)` of today in the app timezone, comparable with stored `*_at` columns."""
-    tz_name = app_timezone(db_file)
-    now_utc = utc_now(now_dt)
+    tz = zone_or_default(app_timezone(db_file))
+    local_date = utc_now(now_dt).astimezone(tz).date()
+    start_utc = datetime.combine(local_date, time(0, 0), tzinfo=tz).astimezone(timezone.utc)
+    next_start_utc = datetime.combine(local_date + timedelta(days=1), time(0, 0), tzinfo=tz).astimezone(
+        timezone.utc
+    )
     return (
-        local_day_start_utc_iso(tz_name, now_utc),
-        local_day_start_utc_iso(tz_name, now_utc + timedelta(days=1)),
+        start_utc.strftime(UTC_ISO_FORMAT),
+        next_start_utc.strftime(UTC_ISO_FORMAT),
     )

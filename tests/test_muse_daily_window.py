@@ -196,3 +196,21 @@ def test_muse_status_today_counts_local_day(tmp_path: Path) -> None:
             "videos_failed": 1,
             "success_rate": 50.0,
         }
+
+
+def test_local_day_window_utc_spans_one_local_day_across_dst_changes(tmp_path: Path) -> None:
+    paths = make_paths(tmp_path / "dst_data")
+    cfg = load_settings(paths.config_file)
+    cfg.schedule.timezone = "Europe/Berlin"
+    save_settings(paths.config_file, cfg)
+
+    assert local_day_window_utc(
+        paths.db_file, datetime(2026, 10, 24, 22, 30, tzinfo=timezone.utc)
+    ) == ("2026-10-24T22:00:00Z", "2026-10-25T23:00:00Z")
+    assert local_day_window_utc(
+        paths.db_file, datetime(2026, 3, 28, 22, 30, tzinfo=timezone.utc)
+    ) == ("2026-03-27T23:00:00Z", "2026-03-28T23:00:00Z")
+    assert local_day_window_utc(
+        paths.db_file, datetime(2026, 6, 1, 10, 0, tzinfo=timezone.utc)
+    ) == ("2026-05-31T22:00:00Z", "2026-06-01T22:00:00Z")
+
