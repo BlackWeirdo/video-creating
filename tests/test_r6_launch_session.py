@@ -20,6 +20,7 @@ from videocreator.auth import (
     mint_launch_code,
 )
 from videocreator.desktop import wait_for_health
+from videocreator.job_store import is_queue_paused
 from videocreator.logging_setup import redact_text
 from videocreator.secrets_store import SecretsStore
 
@@ -237,3 +238,56 @@ def test_6_non_localhost_bind_does_not_accept_vc_session_cookie_in_place_of_basi
     finally:
         server.should_exit = True
         thread.join(timeout=5.0)
+
+
+def test_7_session_cookie_is_rejected_from_sibling_localhost_port(tmp_path: Path) -> None:
+    """Scenario 7 (K1): vc_session cookie is rejected when sent from a sibling localhost port
+    (`Sec-Fetch-Site: same-site`), while `same-origin`, `none`, missing `Sec-Fetch-Site`,
+    and `x-vc-token` header continue to work."""
+    paths = make_paths(tmp_path / "data")
+    token = "vc-launch-token-r6-scenario-7"
+    app = create_app(paths.data_dir, start_worker=False, bind_host="127.0.0.1", api_token=token)
+
+    sibling = {
+        "Origin": "http://127.0.0.1:3000",
+        "Sec-Fetch-Site": "same-site",
+        "Sec-Fetch-Mode": "cors",
+        "Cookie": f"vc_session={token}",
+    }
+
+    with TestClient(app, base_url="http://127.0.0.1:8765") as client:
+        r_sib_get = client.get("/api/v1/workspaces", headers=sibling)
+        assert r_sib_get.status_code == 401
+
+        r_sib_post = client.post("/api/v1/queue/pause", json={}, headers=sibling)
+        assert r_sib_post.status_code == 401
+        assert is_queue_paused(paths.db_file) is False
+
+        r_same_origin = client.get(
+            "/api/v1/workspaces",
+            headers={"Sec-Fetch-Site": "same-origin", "Cookie": f"vc_session={token}"},
+        )
+        assert r_same_origin.status_code == 200
+
+        r_nav_none = client.get(
+            "/",
+            headers={"Sec-Fetch-Site": "none", "Cookie": f"vc_session={token}"},
+        )
+        assert r_nav_none.status_code != 401
+
+        r_no_fetch_site = client.get(
+            "/api/v1/workspaces",
+            headers={"Cookie": f"vc_session={token}"},
+        )
+        assert r_no_fetch_site.status_code == 200
+
+        r_header_same_site = client.get(
+            "/api/v1/workspaces",
+            headers={
+                "x-vc-token": token,
+                "Origin": "http://127.0.0.1:3000",
+                "Sec-Fetch-Site": "same-site",
+            },
+        )
+        assert r_header_same_site.status_code == 200
+

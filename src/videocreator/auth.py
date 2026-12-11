@@ -23,6 +23,7 @@ PUBLIC_HEALTH_PATHS: frozenset[str] = frozenset({"/health", "/api/v1/health"})
 HMAC_WEBHOOK_PATHS: frozenset[str] = frozenset({"/api/v1/integrations/muse/webhook"})
 LAUNCH_PATH = "/__launch"
 LAUNCH_SESSION_COOKIE = "vc_session"
+SESSION_COOKIE_FETCH_SITES: frozenset[str] = frozenset({"", "same-origin", "none"})
 LAUNCH_CODE_TTL_S = 60.0
 TOKEN_EXEMPT_PATHS: frozenset[str] = frozenset(
     {
@@ -276,8 +277,13 @@ class NonLocalhostBasicAuthMiddleware(BaseHTTPMiddleware):
             ):
                 given_token = (request.headers.get(API_TOKEN_HEADER) or "").strip()
                 given_cookie = (request.cookies.get(LAUNCH_SESSION_COOKIE) or "").strip()
+                fetch_site = (request.headers.get("sec-fetch-site") or "").strip().lower()
                 header_ok = bool(given_token) and secrets.compare_digest(given_token, self.api_token)
-                cookie_ok = bool(given_cookie) and secrets.compare_digest(given_cookie, self.api_token)
+                cookie_ok = (
+                    fetch_site in SESSION_COOKIE_FETCH_SITES
+                    and bool(given_cookie)
+                    and secrets.compare_digest(given_cookie, self.api_token)
+                )
                 if not (header_ok or cookie_ok):
                     return Response(content="Unauthorized (missing or invalid API token)", status_code=401)
             return await call_next(request)
