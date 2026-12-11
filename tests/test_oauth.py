@@ -7,8 +7,10 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 import pytest
+from fastapi.testclient import TestClient
 
-from support.db import make_client
+from support.db import make_client, make_paths
+from videocreator.app import create_app
 from videocreator.db import get_conn, query_one
 from videocreator.posting.accounts import upsert_account
 from videocreator.posting.oauth import build_authorize_url, consume_oauth_state
@@ -248,3 +250,40 @@ def test_token_refresh_by_expiry_and_tiktok_inbox_confirmation(tmp_path: Path) -
         resp = client.get("/oauth/tiktok/start?lang=vi", follow_redirects=False)
         assert resp.status_code == 302
         assert "tiktok.com/v2/auth/authorize/" in resp.headers["location"]
+
+
+@pytest.mark.local
+def test_oauth_callback_renders_vietnamese_result_page_without_session(tmp_path: Path) -> None:
+    paths = make_paths(tmp_path / "oauth_cb_data")
+    app = create_app(
+        paths.data_dir,
+        start_worker=False,
+        bind_host="127.0.0.1",
+        api_token="vc-oauth-cb-token-r6-fix",
+    )
+    SecretsStore(paths.secrets_file).set("GOOGLE_CLIENT_SECRET", "yt-secret-value-987654")
+
+    with TestClient(app, base_url="http://127.0.0.1:8765") as client:
+        r_denied = client.get(
+            "/oauth/youtube/callback?error=access_denied",
+            follow_redirects=False,
+        )
+        assert r_denied.status_code == 400
+        assert "text/html" in r_denied.headers.get("content-type", "").lower()
+        assert r_denied.headers.get("cache-control") == "no-store"
+        assert "Chưa nối được kênh" in r_denied.text
+        assert "access_denied" in r_denied.text
+
+        r_bad_state = client.get(
+            "/oauth/youtube/callback?code=fake&state=nonexistent",
+            follow_redirects=False,
+        )
+        assert r_bad_state.status_code == 400
+        assert "text/html" in r_bad_state.headers.get("content-type", "").lower()
+        assert r_bad_state.headers.get("cache-control") == "no-store"
+        assert "Chưa nối được kênh" in r_bad_state.text
+        assert "State OAuth không hợp lệ hoặc đã được sử dụng" in r_bad_state.text
+        assert "fake" not in r_bad_state.text
+        assert "nonexistent" not in r_bad_state.text
+        assert "yt-secret-value-987654" not in r_bad_state.text
+

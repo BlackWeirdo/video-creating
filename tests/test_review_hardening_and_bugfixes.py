@@ -149,10 +149,9 @@ def test_oauth_callback_error_redirects_cleanly_with_secrets_present(tmp_path: P
             params={"code": "fake-code", "state": "nonexistent-state"},
             follow_redirects=False,
         )
-        assert resp.status_code == 303
-        loc = resp.headers.get("location", "")
-        assert loc.startswith("/accounts?err=")
-        assert "super-secret-oauth-value-12345" not in loc
+        assert resp.status_code == 400
+        assert "Chưa nối được kênh" in resp.text
+        assert "super-secret-oauth-value-12345" not in resp.text
 
 
 def test_vcx_export_encrypts_config_and_db_and_validates_before_overwrite(tmp_path: Path) -> None:
