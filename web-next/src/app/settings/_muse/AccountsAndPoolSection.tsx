@@ -4,7 +4,11 @@ import React, { useState } from "react";
 import { ExternalLink, Plus, RefreshCw, Trash2, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { apiFetch } from "@/lib/api";
-import { describeMuseLoginJob } from "@/lib/muse-helpers";
+import {
+  describeMuseLoginJob,
+  formatMuseLastTested,
+  formatMuseLiveStatus,
+} from "@/lib/muse-helpers";
 import type { MuseCombo, MusePoolAccount } from "@/app/muse/types";
 import { Card, CardTitleRow, SectionHeading } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -27,24 +31,60 @@ export function AccountsAndPoolSection({
   onError: (m: string) => void;
 }) {
   const [loginJobId, setLoginJobId] = useState("");
+  const [checkingAll, setCheckingAll] = useState(false);
   const [comboName, setComboName] = useState("");
   const [comboStrategy, setComboStrategy] = useState("round-robin");
   const [selectedAccIds, setSelectedAccIds] = useState<string[]>([]);
 
-  const startLogin = async () => {
+  const startLogin = async (targetSessionId?: string) => {
     onError("");
     try {
+      const payload = targetSessionId
+        ? { browser_type: "chrome", target_session_id: targetSessionId }
+        : { browser_type: "chrome" };
       const res = await apiFetch<{ job_id: string }>(
         "/api/v1/muse/admin/accounts/login",
         {
           method: "POST",
-          body: JSON.stringify({ browser_type: "chrome" }),
+          body: JSON.stringify(payload),
         }
       );
       setLoginJobId(res.job_id);
-      toast.info("Đã mở trình duyệt đăng nhập muse.ai — hãy đăng nhập, hệ thống tự bắt cookie.");
+      toast.info(
+        targetSessionId
+          ? "Đã mở trình duyệt đăng nhập lại muse.ai — hãy đăng nhập, hệ thống tự cập nhật cookie."
+          : "Đã mở trình duyệt đăng nhập muse.ai — hãy đăng nhập, hệ thống tự bắt cookie."
+      );
     } catch (err) {
       onError(err instanceof Error ? err.message : "Không mở được trình duyệt đăng nhập");
+    }
+  };
+
+  const checkAllAccounts = async () => {
+    if (checkingAll || accounts.length === 0) return;
+    onError("");
+    setCheckingAll(true);
+    let liveCount = 0;
+    try {
+      for (const acc of accounts) {
+        try {
+          const r = await apiFetch<{ valid: boolean }>(
+            `/api/v1/muse/admin/accounts/${acc.id}/test`,
+            { method: "POST" }
+          );
+          if (r.valid) liveCount += 1;
+        } catch {
+          // Keep checking the remaining accounts even if one request errors
+        }
+      }
+      await onReload();
+      toast.info(`${liveCount}/${accounts.length} tài khoản LIVE`);
+    } catch (err) {
+      const m = err instanceof Error ? err.message : "Lỗi kiểm tra toàn bộ tài khoản";
+      onError(m);
+      toast.error(m);
+    } finally {
+      setCheckingAll(false);
     }
   };
 
@@ -133,6 +173,16 @@ export function AccountsAndPoolSection({
             <Button type="button" size="sm" onClick={() => void startLogin()}>
               <UserPlus className="w-3.5 h-3.5" /> Đăng nhập thêm tài khoản
             </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={checkingAll || accounts.length === 0}
+              onClick={() => void checkAllAccounts()}
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${checkingAll ? "animate-spin" : ""}`} />
+              {checkingAll ? "Đang kiểm tra…" : "Kiểm tra tất cả"}
+            </Button>
             {loginJobId && (
               <Button
                 type="button"
@@ -152,7 +202,10 @@ export function AccountsAndPoolSection({
           </div>
         ) : (
           <div className="divide-y divide-[var(--border-subtle)]">
-            {accounts.map((acc) => (
+            {accounts.map((acc) => {
+              const liveMeta = formatMuseLiveStatus(acc.last_status);
+              const testedLabel = formatMuseLastTested(acc.last_tested);
+              return (
               <div
                 key={acc.id}
                 className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-[13px]"
@@ -170,6 +223,12 @@ export function AccountsAndPoolSection({
                   >
                     {acc.status}
                   </Badge>
+                  <Badge tone={liveMeta.tone}>{liveMeta.label}</Badge>
+                  {testedLabel && (
+                    <span className="text-[11.5px] text-[var(--text-muted)] tabular-nums">
+                      {testedLabel}
+                    </span>
+                  )}
                   {acc.proxy && <Badge tone="sky">{acc.proxy}</Badge>}
                   {acc.cooldown_remaining_ms > 0 && (
                     <span className="text-[12px] text-[var(--st-amber-tx)] tabular-nums">
@@ -178,6 +237,14 @@ export function AccountsAndPoolSection({
                   )}
                 </div>
                 <div className="flex flex-wrap gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => void startLogin(acc.id)}
+                  >
+                    Đăng nhập lại
+                  </Button>
                   <Button
                     type="button"
                     size="sm"
@@ -270,7 +337,8 @@ export function AccountsAndPoolSection({
                   </Button>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </Card>

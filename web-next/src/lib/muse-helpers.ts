@@ -101,3 +101,27 @@ export function describeMuseLoginJob(res: {
     message: "Đang chờ bạn đăng nhập trong cửa sổ Chrome…",
   };
 }
+
+export function formatMuseLiveStatus(lastStatus: string | null | undefined): MuseStatusLabel {
+  const norm = (lastStatus || "").trim().toLowerCase();
+  if (norm === "valid") {
+    return { label: "LIVE", tone: "emerald" };
+  }
+  if (norm === "invalid") {
+    return { label: "Cần đăng nhập lại", tone: "rose" };
+  }
+  return { label: "Chưa kiểm", tone: "neutral" };
+}
+
+export function formatMuseLastTested(lastTested: string | null | undefined): string {
+  const raw = (lastTested || "").trim();
+  if (!raw) return "";
+  const dt = new Date(raw);
+  if (Number.isNaN(dt.getTime())) return "";
+  const pad2 = (n: number) => String(n).padStart(2, "0");
+  const hh = pad2(dt.getHours());
+  const mm = pad2(dt.getMinutes());
+  const dd = pad2(dt.getDate());
+  const mo = pad2(dt.getMonth() + 1);
+  return `kiểm lúc ${hh}:${mm} ${dd}/${mo}`;
+}

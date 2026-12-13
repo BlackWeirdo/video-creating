@@ -3,6 +3,8 @@ import { describe, it } from "node:test";
 import {
   describeMuseLoginJob,
   estimateParallelCapacity,
+  formatMuseLastTested,
+  formatMuseLiveStatus,
   formatMuseTaskStatus,
   mapMuseErrorToVi,
 } from "../lib/muse-helpers.ts";
@@ -75,5 +77,34 @@ describe("muse-helpers", () => {
       kind: "pending",
       message: "Đang chờ bạn đăng nhập trong cửa sổ Chrome…",
     });
+  });
+
+  it("formats Muse live-check status badge and local check timestamp", () => {
+    assert.deepEqual(formatMuseLiveStatus("valid"), {
+      label: "LIVE",
+      tone: "emerald",
+    });
+    assert.deepEqual(formatMuseLiveStatus("invalid"), {
+      label: "Cần đăng nhập lại",
+      tone: "rose",
+    });
+    assert.deepEqual(formatMuseLiveStatus(""), {
+      label: "Chưa kiểm",
+      tone: "neutral",
+    });
+    assert.deepEqual(formatMuseLiveStatus(null), {
+      label: "Chưa kiểm",
+      tone: "neutral",
+    });
+    assert.deepEqual(formatMuseLiveStatus(undefined), {
+      label: "Chưa kiểm",
+      tone: "neutral",
+    });
+
+    const sampleIso = new Date(2026, 11, 13, 9, 5).toISOString();
+    assert.equal(formatMuseLastTested(sampleIso), "kiểm lúc 09:05 13/12");
+    assert.equal(formatMuseLastTested(""), "");
+    assert.equal(formatMuseLastTested(null), "");
+    assert.equal(formatMuseLastTested("not-a-date"), "");
   });
 });
