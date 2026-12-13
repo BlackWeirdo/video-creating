@@ -30,6 +30,7 @@ Set-Location muse-gateway
 git checkout 6050d45
 git apply c:\path\to\video-creating\tools\muse-gateway-patches\0001-vc-hardening.patch
 git apply c:\path\to\video-creating\tools\muse-gateway-patches\0002-login-capture-fresh-profile.patch
+git apply c:\path\to\video-creating\tools\muse-gateway-patches\0003-detect-logged-out-muse.patch
 npm ci
 npm test
 npm run build

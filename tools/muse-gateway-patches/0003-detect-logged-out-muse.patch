@@ -1,0 +1,267 @@
+diff --git a/src/app/api/sessions/test/route.ts b/src/app/api/sessions/test/route.ts
+index 7447c51..c222aef 100644
+--- a/src/app/api/sessions/test/route.ts
++++ b/src/app/api/sessions/test/route.ts
+@@ -1,5 +1,6 @@
+ import { NextRequest, NextResponse } from 'next/server';
+ import { getSavedSessions, testSessionOnline, updateSessionTest } from '@/lib/museService';
++import { musePool } from '@/lib/musePool';
+ 
+ // Liveness check for a SAVED session — loads cookies by id, pings muse.ai,
+ // and persists the result (lastTested/lastStatus) onto the profile so the
+@@ -14,6 +15,7 @@ export async function POST(req: NextRequest) {
+ 
+     const result = await testSessionOnline(session.cookies);
+     updateSessionTest(session.id, !!result.valid);
++    musePool.noteLiveCheck(session.id, !!result.valid);
+     return NextResponse.json({
+       id: session.id,
+       valid: !!result.valid,
+diff --git a/src/lib/gateway.test.ts b/src/lib/gateway.test.ts
+index 752659b..844752e 100644
+--- a/src/lib/gateway.test.ts
++++ b/src/lib/gateway.test.ts
+@@ -328,3 +328,94 @@ test('vc-hardened build disables local command execution and workspace context r
+   assert.equal(extractWorkspaceCwd({ messages: [{ role: 'user', content: '<cwd>C:\\secret</cwd>' }] }), null);
+   assert.equal(buildProjectContext(process.cwd()), '');
+ });
++
++test('looksLoggedOut detects both saved-account and classic Muse login pages', async () => {
++  const { looksLoggedOut } = await import('./museDriver.ts');
++  // Variant 1 from real debug HTML (newchat-1797135624641.html, email redacted)
++  assert.equal(
++    looksLoggedOut({
++      text: 'Muse , AI that gets it done for you Log into Muse Log in Use another account',
++      testIds: ['native-auth-access-pane', 'native-auth-account-list'],
++      pelClicks: ['logged_out_login_click'],
++    }),
++    true,
++  );
++  // Individual DOM/text signals alone
++  assert.equal(
++    looksLoggedOut({ text: '', testIds: ['native-auth-access-pane'], pelClicks: [] }),
++    true,
++  );
++  assert.equal(
++    looksLoggedOut({ text: '', testIds: ['native-auth-account-list'], pelClicks: [] }),
++    true,
++  );
++  assert.equal(
++    looksLoggedOut({ text: '', testIds: [], pelClicks: ['logged_out_login_click'] }),
++    true,
++  );
++  // Variant 2 (classic login page)
++  assert.equal(
++    looksLoggedOut({ text: 'Log in or create an account', testIds: [], pelClicks: [] }),
++    true,
++  );
++  // Normal chat page
++  assert.equal(
++    looksLoggedOut({
++      text: 'New chat Ask Muse what you want to create',
++      testIds: ['hatch-chat-compose'],
++      pelClicks: [],
++    }),
++    false,
++  );
++});
++
++test('noteLiveCheck benches invalid direct accounts as auth and unbenches when valid', async () => {
++  const fs = await import('node:fs');
++  const os = await import('node:os');
++  const path = await import('node:path');
++  const { execFileSync } = await import('node:child_process');
++
++  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'muse-pool-note-'));
++  try {
++    const dataDir = path.join(root, 'data');
++    fs.mkdirSync(dataDir, { recursive: true });
++    fs.writeFileSync(
++      path.join(dataDir, 'sessions.json'),
++      JSON.stringify([
++        { id: 'acc-direct', name: 'Direct Acc', cookies: 'hatch_sess=dead1', createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' },
++        { id: 'acc-proxy', name: 'Proxy Acc', cookies: 'hatch_sess=p1', proxy: 'http://127.0.0.1:8080', createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' },
++      ]),
++      'utf8',
++    );
++
++    const script = `
++      import assert from 'node:assert/strict';
++      import fs from 'node:fs';
++      import path from 'node:path';
++      import { musePool } from './src/lib/musePool.ts';
++
++      assert.equal(typeof musePool.noteLiveCheck, 'function');
++      musePool.noteLiveCheck('acc-direct', false);
++      const pool1 = JSON.parse(fs.readFileSync(path.join(process.env.MUSE_DATA_DIR, 'data', 'pool.json'), 'utf8'));
++      assert.equal(pool1.accounts['acc-direct'].cooldownReason, 'auth');
++      assert.ok(pool1.accounts['acc-direct'].cooldownUntil > Date.now());
++      assert.match(pool1.accounts['acc-direct'].deadCookies, /^[0-9a-f]{16}$/);
++
++      musePool.noteLiveCheck('acc-proxy', false);
++      const pool2 = JSON.parse(fs.readFileSync(path.join(process.env.MUSE_DATA_DIR, 'data', 'pool.json'), 'utf8'));
++      assert.equal(pool2.accounts['acc-proxy'], undefined);
++
++      musePool.noteLiveCheck('acc-direct', true);
++      const pool3 = JSON.parse(fs.readFileSync(path.join(process.env.MUSE_DATA_DIR, 'data', 'pool.json'), 'utf8'));
++      assert.equal(pool3.accounts['acc-direct'].cooldownReason, '');
++      assert.equal(pool3.accounts['acc-direct'].cooldownUntil, 0);
++    `;
++    execFileSync(
++      process.execPath,
++      ['--import', './scripts/test-resolve.mjs', '--input-type=module', '-e', script],
++      { cwd: process.cwd(), env: { ...process.env, MUSE_DATA_DIR: root }, stdio: 'pipe' },
++    );
++  } finally {
++    fs.rmSync(root, { recursive: true, force: true });
++  }
++});
+diff --git a/src/lib/museDriver.ts b/src/lib/museDriver.ts
+index 36b8026..ce4aab0 100644
+--- a/src/lib/museDriver.ts
++++ b/src/lib/museDriver.ts
+@@ -191,6 +191,40 @@ export interface LaneStatus {
+  *  finished answer? Matched on Vietnamese + English ask-for-confirmation
+  *  phrasing; callers must also check the reply carries no media (a done
+  *  generation's "want edits?" follow-up would false-positive otherwise). */
++export interface LoggedOutMarkers {
++  text: string;
++  testIds: string[];
++  pelClicks: string[];
++}
++
++const LOGGED_OUT_TEST_IDS = new Set([
++  'native-auth-access-pane',
++  'native-auth-account-list',
++]);
++const LOGGED_OUT_PEL_CLICKS = new Set(['logged_out_login_click']);
++const LOGGED_OUT_TEXT_RE =
++  /log into muse|log in or create an account|use another account|continue with meta|meta account|đăng nhập/i;
++
++export function looksLoggedOut(markers: LoggedOutMarkers): boolean {
++  if (markers.testIds?.some((id) => LOGGED_OUT_TEST_IDS.has(id))) return true;
++  if (markers.pelClicks?.some((click) => LOGGED_OUT_PEL_CLICKS.has(click))) return true;
++  return LOGGED_OUT_TEXT_RE.test((markers.text || '').slice(0, 3000));
++}
++
++async function readLoggedOutMarkers(page: Page): Promise<LoggedOutMarkers> {
++  return page
++    .evaluate(() => ({
++      text: (document.body?.innerText || '').slice(0, 3000),
++      testIds: Array.from(document.querySelectorAll('[data-testid]'))
++        .map((el) => el.getAttribute('data-testid') || '')
++        .filter(Boolean),
++      pelClicks: Array.from(document.querySelectorAll('[data-pel-click]'))
++        .map((el) => el.getAttribute('data-pel-click') || '')
++        .filter(Boolean),
++    }))
++    .catch(() => ({ text: '', testIds: [], pelClicks: [] }));
++}
++
+ function looksLikeClarification(text: string): boolean {
+   if (!text || text.length > 6000) return false;
+   const t = text.toLowerCase();
+@@ -372,9 +406,7 @@ class MuseDriverService {
+       // An expired session lands on Muse's login screen. Say so in words the
+       // pool classifies as auth (it then confirms and marks the account DEAD
+       // for re-login) — reported as a timeout, it was retried forever.
+-      const loggedOut = await page
+-        .evaluate(() => /log in or create an account|đăng nhập|continue with meta|meta account/i.test(document.body?.innerText?.slice(0, 3000) || ''))
+-        .catch(() => false);
++      const loggedOut = looksLoggedOut(await readLoggedOutMarkers(page));
+       if (loggedOut) {
+         await page.close().catch(() => {});
+         throw new Error(`Phiên đăng nhập Muse của "${session.name}" đã hết hạn — Muse hiện trang đăng nhập (login). Hãy đăng nhập lại tài khoản này.`);
+@@ -478,7 +510,7 @@ class MuseDriverService {
+       // existing conversation is navigated there explicitly; newChat only
+       // applies when there is no thread to return to.
+       if (thread) await this.openThread(page, thread);
+-      else if (newChat) await this.openNewChat(page);
++      else if (newChat) await this.openNewChat(page, session.name);
+       const textarea = await page.waitForSelector('textarea', { timeout: 20000 });
+       if (!textarea) throw new Error('Không tìm thấy khung chat trên Muse.');
+ 
+@@ -691,7 +723,7 @@ class MuseDriverService {
+    *  "New chat"/"Chat mới", (2) a "+" affordance sitting next to the
+    *  chats/sidebar section header, (3) reload the app root. Best-effort:
+    *  worst case we stay on the current thread rather than failing. */
+-  private async openNewChat(page: Page): Promise<void> {
++  private async openNewChat(page: Page, sessionName: string): Promise<void> {
+     // Muse's "+" button navigates to /thread/new — direct navigation beats
+     // DOM scraping entirely (sidebar/popover state differs across layouts,
+     // viewports and accounts; the URL does not).
+@@ -717,6 +749,18 @@ class MuseDriverService {
+       return;
+     }
+ 
++    // /thread/new without a textarea often means the session was logged out;
++    // detect and retire this tab before looking for the "+" button.
++    if (looksLoggedOut(await readLoggedOutMarkers(page))) {
++      await page.close().catch(() => {});
++      for (const slot of this.slots.values()) {
++        slot.pages = slot.pages.filter((p) => p !== page);
++      }
++      throw new Error(
++        `Phiên đăng nhập Muse của "${sessionName}" đã hết hạn — Muse hiện trang đăng nhập (login). Hãy đăng nhập lại tài khoản này.`
++      );
++    }
++
+     // Snapshot "where we are" — a real switch must change at least one of
+     // these signals (active row title / row count / url / empty composer).
+     const prev = await page
+@@ -919,9 +963,11 @@ class MuseDriverService {
+         .catch(() => false);
+ 
+     let strategy: string | null = null;
++    let clickAttempts = 0;
+     for (let attempt = 1; attempt <= 3; attempt++) {
+       strategy = await tryClick();
+       if (!strategy) break;
++      clickAttempts++;
+       if (await switched()) break;
+       const after = await page
+         .evaluate(() => {
+@@ -942,6 +988,11 @@ class MuseDriverService {
+     }
+     if (!strategy) {
+       await this.dumpNewChatDebug(page);
++      if (clickAttempts === 0) {
++        throw new Error(
++          'Không tìm thấy nút tạo chat mới trên Muse (giao diện Muse có thể đã đổi) — hủy để tránh gửi nhầm vào thread cũ'
++        );
++      }
+       throw new Error(
+         'new_chat được yêu cầu nhưng không mở được side chat mới trong Muse (nút + không phản hồi) — hủy để tránh gửi nhầm vào thread cũ'
+       );
+diff --git a/src/lib/musePool.ts b/src/lib/musePool.ts
+index 773e2fc..963f356 100644
+--- a/src/lib/musePool.ts
++++ b/src/lib/musePool.ts
+@@ -364,6 +364,27 @@ class MusePoolService {
+     this.setStats(id, st);
+   }
+ 
++  /** Sync manual live-check outcome into pool state immediately so invalid
++   *  direct sessions stop receiving work and recovered sessions return. */
++  noteLiveCheck(id: string, valid: boolean): void {
++    const session = getSavedSessions().find((s) => s.id === id);
++    if (!session) return;
++    if (valid) {
++      const st = this.statsFor(id);
++      if (st.cooldownReason === 'auth') {
++        this.resetAccount(id);
++      }
++      return;
++    }
++    if (session.proxy) return;
++    const now = Date.now();
++    const st = this.statsFor(id);
++    st.cooldownReason = 'auth';
++    st.cooldownUntil = now + COOLDOWN_AUTH_MS;
++    st.deadCookies = cookieFingerprint(session.cookies);
++    this.setStats(id, st);
++  }
++
+   /** An account benched for a dead session whose cookies have since changed
+    *  (re-login, import) is usable again. */
+   private liftStaleAuthBench(session: Profile): void {
