@@ -40,6 +40,11 @@ from videocreator.timeutil import UTC_ISO_FORMAT, parse_iso_utc, utc_now, utc_no
 logger = logging.getLogger("videocreator.muse_gateway.dispatcher")
 
 _NO_MEDIA_PREFIX = "Muse returned no media:"
+_AUTH_RELOGIN_WAIT_S = 1800
+_AUTH_RELOGIN_MARKERS: tuple[str, ...] = (
+    "muse hiện trang đăng nhập",
+    "không có tài khoản muse nào khả dụng",
+)
 _REGION_BLOCK_MARKERS: tuple[str, ...] = (
     "quốc gia/khu vực",
     "quốc gia hoặc khu vực",
@@ -219,6 +224,22 @@ def handle_remote_task_failure(
         return res
 
     lower = (error_msg or "").lower()
+
+    if any(k in lower for k in _AUTH_RELOGIN_MARKERS):
+        raw_err = (error_msg or "").strip()[:300]
+        res = update_muse_task(
+            paths.db_file,
+            tid,
+            status="waiting_quota",
+            gateway_task_id=None,
+            error=(
+                f"Muse cần đăng nhập lại: {raw_err}. "
+                "Vào Cài đặt → Muse Gateway → Đăng nhập lại; task sẽ tự chạy tiếp."
+            ),
+            retry_after=_utc_iso_after(_AUTH_RELOGIN_WAIT_S),
+        )
+        assert res is not None
+        return res
 
     if any(k in lower for k in ("quota", "rate limit", "429", "cooldown", "limit reached")):
         res = update_muse_task(

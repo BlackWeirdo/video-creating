@@ -200,6 +200,21 @@ def build_fake_muse_app(state: FakeMuseGatewayState) -> FastAPI:
                 "real person, or preserve an exact real face from a reference photo."
             )
             return t
+        if "FAIL_LOGGED_OUT" in prompt:
+            t["status"] = "failed"
+            t["error"] = (
+                'Phiên đăng nhập Muse của "acc-1" đã hết hạn — Muse hiện trang đăng nhập (login). '
+                "Hãy đăng nhập lại tài khoản này."
+            )
+            return t
+        if "FAIL_NO_ACCOUNT" in prompt:
+            t["status"] = "failed"
+            t["error"] = "Không có tài khoản Muse nào khả dụng."
+            return t
+        if "FAIL_MODEL_REFUSED" in prompt:
+            t["status"] = "failed"
+            t["error"] = "model refused"
+            return t
 
         t["status"] = "succeeded"
         kind = t["kind"]

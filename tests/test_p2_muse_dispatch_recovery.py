@@ -34,6 +34,7 @@ from videocreator.pipeline.assets.muse_hooks import (
     list_stale_asset_request_task_ids,
     reconcile_stale_asset_requests,
 )
+from videocreator.timeutil import parse_iso_utc, utc_now
 from videocreator.workspaces import create_workspace
 
 pytestmark = pytest.mark.local
@@ -657,3 +658,42 @@ def test_remote_mode_retries_without_disabling_account(tmp_path: Path) -> None:
             )
             == []
         )
+
+
+def test_logged_out_and_no_account_errors_wait_for_relogin_without_burning_attempts(
+    tmp_path: Path,
+) -> None:
+    with FakeMuseGatewayServer(tmp_path) as gw:
+        paths = _init_paths_for_fake(tmp_path, gw.base_url)
+        t_logged_out = create_muse_task(
+            paths.db_file, workspace_id=1, kind="video", prompt="Cảnh FAIL_LOGGED_OUT"
+        )
+        t_no_acc = create_muse_task(
+            paths.db_file, workspace_id=1, kind="video", prompt="Cảnh FAIL_NO_ACCOUNT"
+        )
+        t_refused = create_muse_task(
+            paths.db_file, workspace_id=1, kind="video", prompt="Cảnh FAIL_MODEL_REFUSED"
+        )
+
+        run_muse_dispatcher_tick(paths)  # submit all 3
+        before_fail_dt = utc_now()
+        run_muse_dispatcher_tick(paths)  # poll failures
+
+        for tid in (int(t_logged_out["id"]), int(t_no_acc["id"])):
+            row = get_muse_task(paths.db_file, tid)
+            assert row is not None
+            assert row["status"] == "waiting_quota"
+            assert int(row["attempt"]) == 0
+            assert row["gateway_task_id"] is None
+            retry_dt = parse_iso_utc(row["retry_after"])
+            assert retry_dt is not None
+            delta_s = (retry_dt - before_fail_dt).total_seconds()
+            assert 1700 <= delta_s <= 1900
+            err = str(row["error"] or "")
+            assert err.startswith("Muse cần đăng nhập lại:")
+            assert "Vào Cài đặt → Muse Gateway → Đăng nhập lại; task sẽ tự chạy tiếp." in err
+
+        refused_row = get_muse_task(paths.db_file, int(t_refused["id"]))
+        assert refused_row is not None
+        assert refused_row["status"] == "failed"
+        assert int(refused_row["attempt"]) == 0
