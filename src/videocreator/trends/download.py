@@ -14,6 +14,7 @@ from videocreator.db import get_conn, query_all, query_one
 from videocreator.localday import local_day_window_utc
 from videocreator.logging_setup import redact_text
 from videocreator.paths import AppPaths, REPO_ROOT, find_ffmpeg_binary, find_yt_dlp_command
+from videocreator.pipeline.ffmpeg import no_window_creationflags
 from videocreator.pipeline.probe import ProbeError, probe_video
 from videocreator.timeutil import UTC_ISO_FORMAT, utc_now
 
@@ -84,6 +85,7 @@ def _default_yt_dlp_download(url: str, dest_path: Path) -> bool:
             errors="replace",
             timeout=240,
             check=False,
+            creationflags=no_window_creationflags(),
         )
         ok = proc.returncode == 0 and dest_path.exists() and dest_path.stat().st_size > 0
         if not ok:
@@ -122,6 +124,7 @@ def update_bundled_yt_dlp() -> str:
             errors="replace",
             timeout=180,
             check=False,
+            creationflags=no_window_creationflags(),
         )
         combined = "\n".join(
             part.strip() for part in (proc.stdout or "", proc.stderr or "") if part and part.strip()

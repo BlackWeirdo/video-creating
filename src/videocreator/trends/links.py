@@ -19,6 +19,7 @@ from videocreator.localday import budget_day
 from videocreator.jobs import QuotaWaitRequested
 from videocreator.jsonutil import loads_or
 from videocreator.paths import AppPaths
+from videocreator.pipeline.ffmpeg import no_window_creationflags
 from videocreator.trends.analyse_queue import (
     enqueue_trend_analysis,
     other_analysis_jobs_pending,
@@ -69,7 +70,7 @@ def read_video_metadata(url: str) -> dict[str, Any]:
     try:
         proc = subprocess.run(
             cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=YTDLP_TIMEOUT_S, check=False,
+            timeout=YTDLP_TIMEOUT_S, check=False, creationflags=no_window_creationflags(),
         )
     except subprocess.TimeoutExpired as exc:
         raise ValueError("Nền tảng không trả lời kịp. Hãy thử lại sau.") from exc

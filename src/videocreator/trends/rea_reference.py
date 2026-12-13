@@ -11,6 +11,7 @@ from typing import Any
 
 from videocreator.logging_setup import redact_text
 from videocreator.paths import find_ffmpeg_binary, find_rea_video_binary
+from videocreator.pipeline.ffmpeg import no_window_creationflags
 
 logger = logging.getLogger("videocreator.trends.analyse")
 
@@ -171,6 +172,7 @@ def run_rea_decompose_reference(video_path: Path, out_dir: Path) -> dict[str, An
             errors="replace",
             timeout=REA_DECOMPOSE_TIMEOUT_S,
             check=False,
+            creationflags=no_window_creationflags(),
         )
     except subprocess.TimeoutExpired as exc:
         raise ReaVideoError("rea-video chạy quá 30 phút nên đã dừng.") from exc

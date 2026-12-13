@@ -7,6 +7,7 @@ from typing import Any
 
 from videocreator.ai.cli_base import find_claude_binary
 from videocreator.ai.quota import clear_provider_rest, mark_provider_error
+from videocreator.pipeline.ffmpeg import no_window_creationflags
 
 
 def check_claude_cli_health(db_file: Path) -> dict[str, Any]:
@@ -26,6 +27,7 @@ def check_claude_cli_health(db_file: Path) -> dict[str, Any]:
             errors="replace",
             timeout=15,
             check=False,
+            creationflags=no_window_creationflags(),
         )
         version_str = (proc.stdout or proc.stderr).strip()
         if proc.returncode == 0 and version_str:

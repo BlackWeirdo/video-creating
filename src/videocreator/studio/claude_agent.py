@@ -9,6 +9,7 @@ from typing import Any, Callable
 from videocreator.ai.budget import record_usage
 from videocreator.ai.cli_base import classify_cli_error, find_claude_binary
 from videocreator.config import Settings
+from videocreator.pipeline.ffmpeg import no_window_creationflags
 from videocreator.studio.prompts import SKILLS_DIR
 
 AGENT_TOOLS = "Read,Write,Edit,Glob,Grep"
@@ -48,7 +49,7 @@ def make_claude_generator(db_file: Path, settings: Settings) -> CodeGenerator:
         try:
             proc = subprocess.run(
                 cmd, input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                cwd=str(session_dir), timeout=900, check=False,
+                cwd=str(session_dir), timeout=900, check=False, creationflags=no_window_creationflags(),
             )
         except subprocess.TimeoutExpired as exc:
             raise RuntimeError("Studio agent quá 15 phút không trả lời") from exc

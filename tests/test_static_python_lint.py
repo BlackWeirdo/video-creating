@@ -282,3 +282,28 @@ def test_python_src_has_zero_f401_unused_imports() -> None:
             if bound not in used and not bound.startswith("_"):
                 violations.append(f"{rel}:{lineno}: F401 '{bound}' imported but unused")
     assert violations == [], "Unused imports detected in src/:\n" + "\n".join(violations)
+
+
+def test_every_subprocess_call_in_src_hides_its_console_window() -> None:
+    """Every subprocess call in `src/videocreator/` must pass `creationflags` (or `**kwargs`) to avoid Windows console flash."""
+    src_root = REPO_ROOT / "src" / "videocreator"
+    subprocess_funcs = {"run", "Popen", "call", "check_call", "check_output"}
+    offenders: list[str] = []
+    for py_file in sorted(src_root.rglob("*.py")):
+        rel = py_file.relative_to(REPO_ROOT).as_posix()
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=rel)
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            if not (
+                isinstance(func, ast.Attribute)
+                and isinstance(func.value, ast.Name)
+                and func.value.id == "subprocess"
+                and func.attr in subprocess_funcs
+            ):
+                continue
+            has_flag = any(kw.arg == "creationflags" or kw.arg is None for kw in node.keywords)
+            if not has_flag:
+                offenders.append(f"{rel}:{node.lineno}")
+    assert offenders == [], "Subprocess calls missing creationflags:\n" + "\n".join(offenders)

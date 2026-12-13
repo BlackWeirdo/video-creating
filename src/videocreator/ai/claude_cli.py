@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from videocreator.ai.base import AIError, ProviderAuthError, RouteKind, SchemaValidationError, T
 from videocreator.ai.budget import record_usage
 from videocreator.ai.cli_base import classify_cli_error, find_claude_binary, pydantic_to_strict_json_schema
+from videocreator.pipeline.ffmpeg import no_window_creationflags
 from videocreator.pipeline.probe import probe_video
 from videocreator.pipeline.thumbs import extract_thumbnail
 
@@ -95,6 +96,7 @@ class ClaudeCLIProvider:
                     cwd=str(workdir),
                     timeout=self.timeout_s,
                     check=False,
+                    creationflags=no_window_creationflags(),
                 )
             except subprocess.TimeoutExpired as exc:
                 raise AIError(f"claude_cli timed out after {self.timeout_s}s") from exc

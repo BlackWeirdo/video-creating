@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from videocreator.paths import REPO_ROOT
+from videocreator.pipeline.ffmpeg import no_window_creationflags
 from videocreator.pipeline.subtitles import FONTS_DIR
 from videocreator.studio.remotion_files import (
     INDEX_TS,
@@ -119,13 +120,13 @@ def ensure_workspace(*, timeout_s: int = 900) -> None:
     proc = subprocess.run(
         [npm, "install", "--no-audit", "--no-fund"],
         cwd=studio_root, capture_output=True, text=True, encoding="utf-8", errors="replace",
-        timeout=timeout_s, stdin=subprocess.DEVNULL, shell=False,
+        timeout=timeout_s, stdin=subprocess.DEVNULL, shell=False, creationflags=no_window_creationflags(),
     )
     if proc.returncode == 0 and _remotion_cli_path().exists():
         proc = subprocess.run(
             [_node_binary(), str(_remotion_cli_path()), "browser", "ensure"],
             cwd=studio_root, capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=timeout_s, stdin=subprocess.DEVNULL,
+            timeout=timeout_s, stdin=subprocess.DEVNULL, creationflags=no_window_creationflags(),
         )
     if proc.returncode != 0 or not workspace_ready():
         raise StudioEnvError(f"Cài Remotion thất bại: {(proc.stderr or proc.stdout)[-600:]}")
@@ -233,6 +234,7 @@ def render_session(session_dir: Path, out_path: Path, *, timeout_s: int = 1800) 
                     timeout=timeout_s,
                     stdin=subprocess.DEVNULL,
                     env=env,
+                    creationflags=no_window_creationflags(),
                 )
             except subprocess.TimeoutExpired as exc:
                 raise StudioRenderError(f"remotion render quá {timeout_s} giây") from exc

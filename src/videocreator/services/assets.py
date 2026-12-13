@@ -10,6 +10,7 @@ from typing import Any, Literal
 
 from videocreator.db import get_conn, record_audit
 from videocreator.paths import AppPaths, find_ffmpeg_binary
+from videocreator.pipeline.ffmpeg import no_window_creationflags
 from videocreator.workspaces import DEFAULT_WORKSPACE_ID, require_workspace
 
 logger = logging.getLogger("videocreator.services.assets")
@@ -38,6 +39,7 @@ def probe_audio_duration(file_path: Path) -> float:
         errors="replace",
         timeout=20,
         check=False,
+        creationflags=no_window_creationflags(),
     )
     if proc.returncode != 0:
         raise ValueError(f"ffprobe failed on audio file {file_path.name}: {proc.stderr[:200]}")
