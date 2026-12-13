@@ -95,6 +95,7 @@ export function AccountsAndPoolSection({
         status: string;
         deduped?: boolean;
         error?: string;
+        sessionId?: string;
       }>(`/api/v1/muse/admin/accounts/login/${loginJobId}`);
       const outcome = describeMuseLoginJob(res);
       if (outcome.kind === "added" || outcome.kind === "refreshed") {
@@ -104,6 +105,15 @@ export function AccountsAndPoolSection({
           toast.success(outcome.message);
         } else {
           toast.info(outcome.message);
+        }
+        if (res.sessionId) {
+          try {
+            await apiFetch(`/api/v1/muse/admin/accounts/${res.sessionId}/test`, {
+              method: "POST",
+            });
+          } catch {
+            // Live-check failure must not block the login-success notification
+          }
         }
         await onReload();
       } else if (outcome.kind === "failed") {
@@ -259,7 +269,7 @@ export function AccountsAndPoolSection({
                         toast.info(
                           r.valid
                             ? `Tài khoản ${acc.name} đang LIVE!`
-                            : `Tài khoản ${acc.name} cần đăng nhập lại.`
+                            : `Tài khoản ${acc.name} đã hết phiên — bấm “Đăng nhập lại”.`
                         );
                         await onReload();
                       } catch (e2) {
@@ -298,6 +308,7 @@ export function AccountsAndPoolSection({
                     type="button"
                     size="sm"
                     variant="ghost"
+                    title="Mở Muse bằng cookie đang lưu để xem. Đăng nhập trong cửa sổ này không cập nhật tài khoản — dùng “Đăng nhập lại”."
                     onClick={async () => {
                       onError("");
                       try {
